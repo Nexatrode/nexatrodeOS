@@ -49,3 +49,7 @@ The framebuffer test covers both reports, every cost/count/position field,16 con
 Private profile: `.cache/sunfish-native-wifi/private/native-ruleset-ingress-window-v1`. The committed-source byte-identical build, selected stack budget,304 rejected capability mutations, actual eight NC archive mappings, whole loader/report/CapDL reproduction and boot-envelope checks gate the final readiness manifest. The pinned SDK is reused. The selected stack audit excludes TLS, indirect calls and other descendants and is not whole-program worst-case certification. Original delivered profiles/manifests remain immutable.
 
 After readiness, manually cold temporary boot the new `fastboot.img`, wait at least one minute, and photograph the complete **RULESET INGRESS COSTS** panel. No device action is automatic. This boot first establishes trustworthy request timing, then attributes successful checked work and preserves nearby records. It is not a claimed scheduling fix or a promise of WLAN startup.
+
+## Settled device result
+
+[IMG_9824](sunfish-ruleset-ingress-IMG_9824.md) establishes fresh pre-acceptance waits21.540/199.483ms with no missing timing, arrival loss or continuity breaks. Ruleset3's144-byte prefix is two client closes;20 validations take122.380ms. Larger967.172/428.681ms acceptance-to-publication waits remain. EFS2 completion is late again in this boot; WLAN/WLFW remain0. The original image manifest remains immutable and describes pre-device readiness.
