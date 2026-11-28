@@ -14,7 +14,7 @@ NAME='largekeep27';PASSWORD='disposableimportalpha'
 spec=importlib.util.spec_from_file_location('local_pack',ROOT/'experiments/comaps-native/local_pack.py');packs=importlib.util.module_from_spec(spec);spec.loader.exec_module(packs)
 def ctl(*a):return subprocess.run([CTL,*map(str,a)],capture_output=True,text=True,timeout=35)
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--guest',type=Path,required=True);ap.add_argument('--mobile',action='store_true');ap.add_argument('--resume',action='store_true');ap.add_argument('--development-sources',action='store_true');a=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--guest',type=Path,required=True);ap.add_argument('--mobile',action='store_true');ap.add_argument('--resume',action='store_true');ap.add_argument('--development-sources',action='store_true');ap.add_argument('--profile-label',help='measure one same-source import in this disposable fixture');a=ap.parse_args()
     stage=a.guest.resolve();assert stage.is_relative_to(ROOT/('build/mobile-browser' if a.mobile else 'build/desktop-apps')) and (stage/'.disposable-build').is_file()
     m=json.loads((stage/'build.json').read_text());session=json.loads((stage/'session.json').read_text());assert m['map_large_import'] and m['map_files'] and m['map_import'] and m['saved_data_used'] is session['saved_data_used'] is False
     data=Path(session['bundle']).resolve()/'Data';assert data.parent.parent==stage and data.parent.suffix=='.utm'
@@ -213,11 +213,30 @@ def main():
         connect()
         if not a.mobile:until(lambda:'TRIO|LOCK_COMPLETE|epoch=1' in (data/'trace.log').read_text(errors='replace'),180,awake=False)
         if a.resume:
-            if not active():unlock()
+            if a.mobile:until(lambda:ui()[0]==0x4e584445534b3031 and trusted()[0],180,awake=False)
+            if not active():
+                if a.mobile:screen('resume-locked',['SWIPE','UNLOCK'])
+                unlock()
             open_maps()
         elif a.mobile:
             until(lambda:ui()[0] and trusted()[0],awake=False);screen('enrollment',['SET PASSPHRASE']);word(PASSWORD);key('ret');screen('confirmation',['same passphrase']);word(PASSWORD);key('ret');screen('enrolled',['swipe']);unlock();open_maps()
         else:lc.enroll();open_maps()
+        if a.profile_label:
+            assert a.profile_label.replace('-','').isalnum() and st()[968]==7 and st()[967]==0,'profile runs start from the same fresh public map disk'
+            picker();assert choose(0)==2;started=time.monotonic();tap(100,220)
+            last_profile=0
+            def progress():
+                nonlocal last_profile
+                now=time.monotonic();state=st()
+                if now-last_profile>10:
+                    print(json.dumps(dict(elapsed=now-started,state=state[961],phase=state[962],progress=state[971],source_us=state[989],gap_us=state[990],vault_io_us=state[1000],vault_other_us=state[1001],io_calls=state[1002])),flush=True);last_profile=now
+                return state[961]==5 and state[13]==0
+            until(progress,900)
+            measured=st();assert measured[967]==1 and measured[984]==3065244 and measured[985]==8388608
+            fields=('total_us','source_us','gap_us','validate_us','write_us','readback_us','readback_hash_us','source_calls','source_bytes','write_ops','readback_ops','commit_us','vault_io_us','vault_other_us','vault_io_calls','vault_blocks')
+            report=dict(passed=True,mobile=a.mobile,label=a.profile_label,wall_seconds=time.monotonic()-started,metrics=dict(zip(fields,measured[988:1004])),peak_buffered=measured[984],workspace=measured[985],loader_sha256=m['loader_sha256'],source_sha256=hashlib.sha256((stage/'local-packs/liechtenstein-paged-v1.nxregion').read_bytes()).hexdigest(),saved_data_used=False)
+            target=stage/'import-profile';target.mkdir(exist_ok=True);(target/(a.profile_label+'.json')).write_text(json.dumps(report,indent=2)+'\n')
+            screen('profile-'+a.profile_label,['Local Liechtenstein']);print(json.dumps(report),flush=True);return
         assert st()[960]==0x4e584d494d503031
         initial_version=st()[967];assert initial_version in (0,1);initial_mask=7 if not initial_version else 15;source_row=0 if not initial_version else 1
         assert st()[968]==initial_mask

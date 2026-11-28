@@ -15,7 +15,11 @@ static void files_release(void){
 }
 static bool files_read(uint64_t off,void*out,unsigned n){
  microkit_mr_set(0,files_token[0]);microkit_mr_set(1,files_token[1]);microkit_mr_set(2,off);microkit_mr_set(3,n);microkit_msginfo r=microkit_ppcall(3,microkit_msginfo_new(FILES_READ,4));struct files_chunk*c=(void*)files_chunk;
- if(microkit_msginfo_get_label(r)||c->length!=n)return false;memcpy(out,c->bytes,n);return true;
+ if(microkit_msginfo_get_label(r)||c->length!=n)return false;
+#ifdef MAP_LARGE_IMPORT
+ if(microkit_msginfo_get_count(r)==4){struct map_import_times*t=&page()->import_times;t->vault_io_us+=microkit_mr_get(0);t->vault_other_us+=microkit_mr_get(1);t->vault_io_calls+=microkit_mr_get(2);t->vault_blocks+=microkit_mr_get(3);}
+#endif
+ memcpy(out,c->bytes,n);return true;
 }
 static void files_step(void){
  if(!busy||!files_source)return;

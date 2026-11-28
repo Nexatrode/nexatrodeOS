@@ -678,3 +678,46 @@ in read/write/readback phases and interrupted catalogue commits. Run
 source, UI progress/cancellation, interrupted install restart, OS lock/unlock,
 versioned updates, saved places, place/road search and pan/zoom. Verification
 records are in `docs/maps-large-files-verification.json` when live tests complete.
+
+### Import I/O profiling and bounded ciphertext read-ahead
+
+The import timing handoff now separates source RPC elapsed time, time between
+source chunks, page validation, destination writes, readback, readback hashing
+and catalogue commit. Source RPCs also return nested Vault storage-request counts
+and elapsed storage/other-handler time. The Vault storage figures are a subset
+of source time; do not add them to it. Guest elapsed times include scheduling.
+No file data, passphrase, grant token or backing-record ID is logged.
+
+An instrumented 13.8 MB import issued 14,686 single-sector encrypted-storage reads
+for 4,555 selected-file reads. Each old attachment read reloaded its authenticated
+header and requested record; logical-file segment boundaries can split a request
+as well. Storage waits dominated. Geometry validation, hashing and the public-map
+destination were comparatively small.
+
+The large-Files Vault now retains two ten-sector **ciphertext** windows (81,960
+bytes including bookkeeping). Repeated header accesses keep one window hot while
+the other follows sequential data. Misses read at most ten 4 KiB sectors using the
+existing fixed block-transfer buffer, clipped to the device and buffer bounds.
+Returned chunks still pass the original namespace, generation, owner, total-length
+and authenticated-record checks. No decrypted payload or authorization decision
+is cached. Every write/flush and wrapped-key eviction invalidates the windows.
+The provider still grants only the selected file and returns at most 3 KiB per
+IPC; the import workspace remains 8 MiB.
+
+`rustc --edition=2024 --test rust/src/files_read_cache.rs` checks header/sequential
+access, bounded fills, tail ranges, replacement, invalidation and zeroing.
+`tests/maps_large_utm.py --guest ... [--mobile] --profile-label NAME` records one
+same-package import in `import-profile/NAME.json`; it requires a fresh public map
+disk with no installed local region. Source provisioning and preview precede the
+timed interval. The ordinary harness without `--profile-label` still runs the
+complete cancellation, lock, update, restart, saved-place and map-interaction
+matrix. `--resume` uses only an already-enrolled disposable fixture.
+
+For comparisons with an intentionally archived older desktop binary,
+`tests/desktop_apps_run.py --boot-only --profile-frozen-runtime` accepts only a
+marked `maps-import-profile` stage, checks the archived loader and every ELF, and
+requires an archived source snapshot. Its normal source checks remain the default.
+This diagnostic option does not reuse an installed user's disk. The measurements
+and runtime hashes for this change are recorded separately in
+`docs/maps-import-performance-verification.json`. Host load was not controlled;
+optimized samples were cold guest restarts of the same prepared package.

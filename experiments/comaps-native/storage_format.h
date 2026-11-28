@@ -32,6 +32,11 @@ struct map_io_times {
     uint64_t requests,wait_us,max_wait_us,copy_us,max_copy_us,issue_us,max_issue_us;
     uint64_t dispatch_us,viewer_us,empty_irqs,bins[8],worst[4],ack_us,max_ack_us;
 };
+struct map_import_times {
+ uint64_t total_us,source_us,gap_us,validate_us,write_us,readback_us,readback_hash_us;
+ uint64_t source_calls,source_bytes,write_ops,readback_ops,commit_us;
+ uint64_t vault_io_us,vault_other_us,vault_io_calls,vault_blocks;
+};
 struct map_store_page {
     uint64_t sequence, command, region, length, generation, result, complete, chunk, progress, read_us, hash_us,requested_us,done_us;
     struct map_io_times io;
@@ -41,6 +46,7 @@ struct map_store_page {
     uint64_t catalog_generation,import_phase,cancel_sequence;
 #ifdef MAP_LARGE_IMPORT
     uint64_t peak_buffered;
+    struct map_import_times import_times;
 #endif
 #endif
 };

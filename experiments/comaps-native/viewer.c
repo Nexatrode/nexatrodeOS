@@ -161,7 +161,8 @@ static void profile(uint64_t start,uint64_t *phases,uint64_t rendered,uint64_t n
     struct files_state *fp=(void*)files_state;p[976]=fp->open;p[977]=fp->status;p[978]=fp->serial;p[979]=fp->reads;p[980]=fp->denied;
 #endif
     #ifdef MAP_LARGE_IMPORT
-    p[984]=ip->peak_buffered;p[985]=MAP_FILE_LIMIT;p[986]=sizeof(maps);p[987]=sizeof(region_names);
+    p[984]=ip->peak_buffered;p[985]=MAP_FILE_LIMIT;p[986]=sizeof(maps);p[987]=sizeof(region_names);memcpy((void*)(p+988),&ip->import_times,sizeof(ip->import_times));
+    _Static_assert(988*8+sizeof(ip->import_times)<=8192,"bounded import timing observations");
 #endif
     p[960]=0x4e584d494d503031ULL;p[961]=import_state;p[962]=ip->import_phase;p[963]=ip->catalog_generation;p[968]=0;
     for(unsigned i=0;i<4;i++){p[964+i]=import_regions[i].version;if(import_regions[i].present)p[968]|=1u<<i;}

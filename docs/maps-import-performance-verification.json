@@ -1,0 +1,485 @@
+{
+  "passed": true,
+  "date": "2026-11-28",
+  "base_commit": "05e6402e15dba531bc527bf1f6207d7b9cc5f2bd",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "vcpus": 4,
+  "hypervisor": "UTM HVF, ARM64",
+  "source_package_bytes": 13816320,
+  "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+  "cache_bytes": 81960,
+  "import_workspace_bytes": 8388608,
+  "largest_page_bytes": 3065244,
+  "finding": "Selected-file source reads dominated. Uncached reads reopened the authenticated attachment header and requested record for every small chunk; segment boundaries can split a read. Vault storage waits alone were 66% of desktop and 93% of mobile staging time. Destination I/O and validation were small.",
+  "change": "Two fixed ten-sector ciphertext windows retain repeated headers and sequential data. Fills use at most ten 4 KiB sectors of the existing transfer buffer, clipped to device and buffer capacity. All original owner/namespace/generation/length/authentication checks remain on returned chunks. Writes, flushes and wrapped-key eviction invalidate the cache. No decrypted payload or authorization decision is cached.",
+  "metric_scope": "Source elapsed includes nested Vault storage/other-handler time; do not add these categories. Other-handler time includes authentication/copies and scheduling, not a pure crypto benchmark. Total staging excludes preview and catalogue commit; reported wall time covers confirm through installed-and-loaded state. Source provisioning and passphrase setup/unlock are outside the timed interval. Optimized cold runs reboot the guest and reset only its disposable public map disk. Initial preview naturally warms a small prefix, bounded by the fixed cache.",
+  "baseline_provenance": "Instrumented uncached runtime images were archived before installing optimized images. The two Vault Rust source files were captured before the read-ahead hook; their hashes and the actual archived loader hash are verified. Desktop metadata was finalized while sources evolved; its older backend was independently checked for absent cache symbols. Frozen-runtime boot is explicitly guarded and creates a fresh disposable VM; normal boot source checks remain strict.",
+  "host_context": "Host load and concurrent builds/VM activity varied; no controlled idle-host comparison. One instrumented baseline per profile and three cold optimized runs per profile. Counts and byte-identical source packages support the causal comparison; wall-time speedups are observed for this host, not universal guarantees.",
+  "tests": {
+    "cache_module_tests_passed": 2,
+    "paged_installer_asan_ubsan": true,
+    "legacy_import_tests_passed": 3,
+    "selected_file_reader_tests_passed": 1,
+    "reserved_photo_owner_tests_passed": 2,
+    "vault_library_tests_passed": 39,
+    "files_catalogue_tests_passed": 2,
+    "desktop_mobile_negative_authority_contracts": true,
+    "nonfixture_arm64_vault_cargo_check": true,
+    "full_desktop_mobile_recovery_matrix": true
+  },
+  "profiles": {
+    "desktop": {
+      "baseline": {
+        "passed": true,
+        "mobile": false,
+        "label": "baseline",
+        "wall_seconds": 234.75996045803186,
+        "metrics": {
+          "total_us": 234649478,
+          "source_us": 234464576,
+          "gap_us": 11002,
+          "validate_us": 66927,
+          "write_us": 23262,
+          "readback_us": 16865,
+          "readback_hash_us": 59205,
+          "source_calls": 4555,
+          "source_bytes": 13791756,
+          "write_ops": 153,
+          "readback_ops": 153,
+          "commit_us": 631,
+          "vault_io_us": 155683062,
+          "vault_other_us": 1729094,
+          "vault_io_calls": 14686,
+          "vault_blocks": 14686
+        },
+        "peak_buffered": 3065244,
+        "workspace": 8388608,
+        "loader_sha256": "aafa773cecfa9b522666c7c2790ead6fbba86daf81e0be12957c8a17b62d872f",
+        "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+        "saved_data_used": false
+      },
+      "optimized_cold_runs": [
+        {
+          "passed": true,
+          "mobile": false,
+          "label": "optimized",
+          "wall_seconds": 9.29462754202541,
+          "metrics": {
+            "total_us": 9189978,
+            "source_us": 8999291,
+            "gap_us": 7613,
+            "validate_us": 61107,
+            "write_us": 34315,
+            "readback_us": 16148,
+            "readback_hash_us": 65036,
+            "source_calls": 4555,
+            "source_bytes": 13791756,
+            "write_ops": 153,
+            "readback_ops": 153,
+            "commit_us": 1381,
+            "vault_io_us": 3924015,
+            "vault_other_us": 974166,
+            "vault_io_calls": 452,
+            "vault_blocks": 4520
+          },
+          "peak_buffered": 3065244,
+          "workspace": 8388608,
+          "loader_sha256": "2f854ebd0ad2ac6eac8033834485928ec87d6f5385d216b4005bcea16a7d07a7",
+          "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+          "saved_data_used": false
+        },
+        {
+          "passed": true,
+          "mobile": false,
+          "label": "optimized-cold2",
+          "wall_seconds": 9.16252200002782,
+          "metrics": {
+            "total_us": 9054811,
+            "source_us": 8877083,
+            "gap_us": 7132,
+            "validate_us": 60835,
+            "write_us": 29576,
+            "readback_us": 17828,
+            "readback_hash_us": 56297,
+            "source_calls": 4555,
+            "source_bytes": 13791756,
+            "write_ops": 153,
+            "readback_ops": 153,
+            "commit_us": 1372,
+            "vault_io_us": 3945934,
+            "vault_other_us": 923766,
+            "vault_io_calls": 452,
+            "vault_blocks": 4520
+          },
+          "peak_buffered": 3065244,
+          "workspace": 8388608,
+          "loader_sha256": "2f854ebd0ad2ac6eac8033834485928ec87d6f5385d216b4005bcea16a7d07a7",
+          "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+          "saved_data_used": false
+        },
+        {
+          "passed": true,
+          "mobile": false,
+          "label": "optimized-cold3",
+          "wall_seconds": 9.871387416031212,
+          "metrics": {
+            "total_us": 9716255,
+            "source_us": 9497383,
+            "gap_us": 9552,
+            "validate_us": 62876,
+            "write_us": 64372,
+            "readback_us": 18764,
+            "readback_hash_us": 56980,
+            "source_calls": 4555,
+            "source_bytes": 13791756,
+            "write_ops": 153,
+            "readback_ops": 153,
+            "commit_us": 952,
+            "vault_io_us": 3978653,
+            "vault_other_us": 981541,
+            "vault_io_calls": 452,
+            "vault_blocks": 4520
+          },
+          "peak_buffered": 3065244,
+          "workspace": 8388608,
+          "loader_sha256": "2f854ebd0ad2ac6eac8033834485928ec87d6f5385d216b4005bcea16a7d07a7",
+          "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+          "saved_data_used": false
+        }
+      ],
+      "optimized_median_seconds": 9.29462754202541,
+      "observed_speedup": 25.257597402001423,
+      "baseline_rust_source_snapshot_sha256": {
+        "rust/src/vault_files.rs": "8673b1b69efe3f9266ae92f31b5e60fc692c4756998c4bdb255ccf180751c865",
+        "rust/src/vault_disk.rs": "5122bd1348720ddf154a78a7c51c44e16bf2c406debaafb16ff9a46162fd6523"
+      },
+      "recovery": {
+        "passed": true,
+        "uuid": "4DDC158A-8547-4645-981B-61CF099F8BC3",
+        "checks": [
+          "trusted Files picker lists encrypted-library source packs; cancelling selection imports nothing",
+          "provider denies forged grants, directory enumeration, oversized and out-of-range reads; backing out revokes the selected grant",
+          "bounded encrypted background reads publish progress and accept cancellation without installing a region",
+          "cancel waits for the current payload DMA, retains the previous catalogue and preserves encrypted saved places",
+          "cold restart during an inactive-bank page write retains the old catalogue and saved places",
+          "OS lock scrubs picker state and selected authority; unlock reconstructs Files and restores private saved places",
+          "locking during encrypted reads and inactive payload writes revokes access, resets the worker and recovers the prior durable catalogue",
+          "selected paged Files source installs/updates with unchanged encrypted saved places and no legacy inbox staging",
+          "cold restart, stale-pack rejection and another OS lock/unlock retain installed maps and unchanged saved-place ciphertext",
+          "six repeated trusted-picker/source switches pass real GPU readback and retained-texture damage checks"
+        ],
+        "lock_observations": [
+          {
+            "initial_phase": 5,
+            "trigger_phase": 5,
+            "trigger_state": 8,
+            "trigger_progress": 1272536,
+            "source_disk_slowed": false,
+            "picker_erased": true
+          },
+          {
+            "initial_phase": 30,
+            "trigger_phase": 30,
+            "trigger_state": 3,
+            "trigger_progress": 118784,
+            "source_disk_slowed": true,
+            "picker_erased": true
+          },
+          {
+            "initial_phase": 31,
+            "trigger_phase": 31,
+            "trigger_state": 3,
+            "trigger_progress": 262144,
+            "source_disk_slowed": false,
+            "picker_erased": true
+          },
+          {
+            "initial_phase": 16,
+            "trigger_phase": 16,
+            "trigger_state": 0,
+            "trigger_progress": 0,
+            "source_disk_slowed": false,
+            "picker_erased": true
+          }
+        ],
+        "samples": [
+          {
+            "label": "v1",
+            "peak_workspace": 3065244,
+            "workspace_limit": 8388608,
+            "decoded_candidates": 17563824,
+            "search_catalogue": 884736,
+            "loaded_region": 4,
+            "names": 3275
+          },
+          {
+            "label": "v2",
+            "peak_workspace": 3065244,
+            "workspace_limit": 8388608,
+            "decoded_candidates": 17563824,
+            "search_catalogue": 884736,
+            "loaded_region": 4,
+            "names": 3275
+          },
+          {
+            "label": "restarted",
+            "peak_workspace": 0,
+            "workspace_limit": 8388608,
+            "decoded_candidates": 17563824,
+            "search_catalogue": 884736,
+            "loaded_region": 4,
+            "names": 3275
+          }
+        ],
+        "install_timings": [
+          {
+            "version": 1,
+            "install_seconds": 10.80560670804698
+          },
+          {
+            "version": 2,
+            "install_seconds": 10.270948834018782
+          }
+        ],
+        "loader_sha256": "2f854ebd0ad2ac6eac8033834485928ec87d6f5385d216b4005bcea16a7d07a7",
+        "runtime_rebuild_identical": true,
+        "all_compiled_source_fingerprints_verified": true,
+        "current_noncompiled_changes": [
+          "tests/desktop_apps_run.py",
+          "experiments/comaps-native/README.md"
+        ],
+        "executed_harness_sha256": "f98d0cfeeed458e2e9531e0990610ca7d7f7fe530750bf7afb62379cfcb5a764",
+        "current_harness_sha256": "f98d0cfeeed458e2e9531e0990610ca7d7f7fe530750bf7afb62379cfcb5a764"
+      }
+    },
+    "mobile": {
+      "baseline": {
+        "passed": true,
+        "mobile": true,
+        "label": "baseline",
+        "wall_seconds": 155.83359329099767,
+        "metrics": {
+          "total_us": 155650775,
+          "source_us": 155105651,
+          "gap_us": 32259,
+          "validate_us": 191376,
+          "write_us": 105354,
+          "readback_us": 46442,
+          "readback_hash_us": 147940,
+          "source_calls": 4555,
+          "source_bytes": 13791756,
+          "write_ops": 153,
+          "readback_ops": 153,
+          "commit_us": 1301,
+          "vault_io_us": 145056438,
+          "vault_other_us": 3236461,
+          "vault_io_calls": 14686,
+          "vault_blocks": 14686
+        },
+        "peak_buffered": 3065244,
+        "workspace": 8388608,
+        "loader_sha256": "c282714faea107b7d691b475c72891d4a1a3639e5aad21c1bca1a942579d4dc5",
+        "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+        "saved_data_used": false
+      },
+      "optimized_cold_runs": [
+        {
+          "passed": true,
+          "mobile": true,
+          "label": "optimized",
+          "wall_seconds": 5.199938875040971,
+          "metrics": {
+            "total_us": 5084995,
+            "source_us": 4913477,
+            "gap_us": 6924,
+            "validate_us": 66704,
+            "write_us": 22235,
+            "readback_us": 11506,
+            "readback_hash_us": 58330,
+            "source_calls": 4555,
+            "source_bytes": 13791756,
+            "write_ops": 153,
+            "readback_ops": 153,
+            "commit_us": 5422,
+            "vault_io_us": 3882027,
+            "vault_other_us": 766793,
+            "vault_io_calls": 452,
+            "vault_blocks": 4520
+          },
+          "peak_buffered": 3065244,
+          "workspace": 8388608,
+          "loader_sha256": "fcbf186e2705748953fec176b0c0436c2275d5c6db5e8f6493f0e2778467e44b",
+          "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+          "saved_data_used": false
+        },
+        {
+          "passed": true,
+          "mobile": true,
+          "label": "optimized-cold2",
+          "wall_seconds": 5.158414416015148,
+          "metrics": {
+            "total_us": 5024763,
+            "source_us": 4862398,
+            "gap_us": 6779,
+            "validate_us": 59962,
+            "write_us": 18651,
+            "readback_us": 12676,
+            "readback_hash_us": 58504,
+            "source_calls": 4555,
+            "source_bytes": 13791756,
+            "write_ops": 153,
+            "readback_ops": 153,
+            "commit_us": 1189,
+            "vault_io_us": 3906807,
+            "vault_other_us": 747986,
+            "vault_io_calls": 452,
+            "vault_blocks": 4520
+          },
+          "peak_buffered": 3065244,
+          "workspace": 8388608,
+          "loader_sha256": "fcbf186e2705748953fec176b0c0436c2275d5c6db5e8f6493f0e2778467e44b",
+          "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+          "saved_data_used": false
+        },
+        {
+          "passed": true,
+          "mobile": true,
+          "label": "optimized-cold3",
+          "wall_seconds": 5.206928750034422,
+          "metrics": {
+            "total_us": 5069150,
+            "source_us": 4891302,
+            "gap_us": 8927,
+            "validate_us": 66932,
+            "write_us": 22716,
+            "readback_us": 13053,
+            "readback_hash_us": 59422,
+            "source_calls": 4555,
+            "source_bytes": 13791756,
+            "write_ops": 153,
+            "readback_ops": 153,
+            "commit_us": 1184,
+            "vault_io_us": 3899614,
+            "vault_other_us": 719531,
+            "vault_io_calls": 452,
+            "vault_blocks": 4520
+          },
+          "peak_buffered": 3065244,
+          "workspace": 8388608,
+          "loader_sha256": "fcbf186e2705748953fec176b0c0436c2275d5c6db5e8f6493f0e2778467e44b",
+          "source_sha256": "f3057e79cef08e4ec987d75137dcfbc1303fc61af8be8c1e1aa3ba0369291613",
+          "saved_data_used": false
+        }
+      ],
+      "optimized_median_seconds": 5.199938875040971,
+      "observed_speedup": 29.96835098177377,
+      "baseline_rust_source_snapshot_sha256": {
+        "rust/src/vault_files.rs": "8673b1b69efe3f9266ae92f31b5e60fc692c4756998c4bdb255ccf180751c865",
+        "rust/src/vault_disk.rs": "5122bd1348720ddf154a78a7c51c44e16bf2c406debaafb16ff9a46162fd6523"
+      },
+      "recovery": {
+        "passed": true,
+        "uuid": "FEC2E95D-A387-4658-989C-6B28F66D22C8",
+        "checks": [
+          "trusted Files picker lists encrypted-library source packs; cancelling selection imports nothing",
+          "provider denies forged grants, directory enumeration, oversized and out-of-range reads; backing out revokes the selected grant",
+          "bounded encrypted background reads publish progress and accept cancellation without installing a region",
+          "cancel waits for the current payload DMA, retains the previous catalogue and preserves encrypted saved places",
+          "cold restart during an inactive-bank page write retains the old catalogue and saved places",
+          "OS lock scrubs picker state and selected authority; unlock reconstructs Files and restores private saved places",
+          "locking during encrypted reads and inactive payload writes revokes access, resets the worker and recovers the prior durable catalogue",
+          "selected paged Files source installs/updates with unchanged encrypted saved places and no legacy inbox staging",
+          "cold restart, stale-pack rejection and another OS lock/unlock retain installed maps and unchanged saved-place ciphertext"
+        ],
+        "lock_observations": [
+          {
+            "initial_phase": 5,
+            "trigger_phase": 5,
+            "trigger_state": 8,
+            "trigger_progress": 1272536,
+            "source_disk_slowed": false,
+            "picker_erased": true
+          },
+          {
+            "initial_phase": 30,
+            "trigger_phase": 30,
+            "trigger_state": 3,
+            "trigger_progress": 610304,
+            "source_disk_slowed": true,
+            "picker_erased": true
+          },
+          {
+            "initial_phase": 31,
+            "trigger_phase": 31,
+            "trigger_state": 3,
+            "trigger_progress": 262144,
+            "source_disk_slowed": false,
+            "picker_erased": true
+          },
+          {
+            "initial_phase": 16,
+            "trigger_phase": 16,
+            "trigger_state": 0,
+            "trigger_progress": 0,
+            "source_disk_slowed": false,
+            "picker_erased": true
+          }
+        ],
+        "samples": [
+          {
+            "label": "v1",
+            "peak_workspace": 3065244,
+            "workspace_limit": 8388608,
+            "decoded_candidates": 17563824,
+            "search_catalogue": 884736,
+            "loaded_region": 4,
+            "names": 3275
+          },
+          {
+            "label": "v2",
+            "peak_workspace": 3065244,
+            "workspace_limit": 8388608,
+            "decoded_candidates": 17563824,
+            "search_catalogue": 884736,
+            "loaded_region": 4,
+            "names": 3275
+          },
+          {
+            "label": "restarted",
+            "peak_workspace": 0,
+            "workspace_limit": 8388608,
+            "decoded_candidates": 17563824,
+            "search_catalogue": 884736,
+            "loaded_region": 4,
+            "names": 3275
+          }
+        ],
+        "install_timings": [
+          {
+            "version": 1,
+            "install_seconds": 5.2274507080437616
+          },
+          {
+            "version": 2,
+            "install_seconds": 5.160563291981816
+          }
+        ],
+        "loader_sha256": "fcbf186e2705748953fec176b0c0436c2275d5c6db5e8f6493f0e2778467e44b",
+        "runtime_rebuild_identical": true,
+        "all_compiled_source_fingerprints_verified": true,
+        "current_noncompiled_changes": [
+          "experiments/comaps-native/README.md"
+        ],
+        "executed_harness_sha256": "f98d0cfeeed458e2e9531e0990610ca7d7f7fe530750bf7afb62379cfcb5a764",
+        "current_harness_sha256": "f98d0cfeeed458e2e9531e0990610ca7d7f7fe530750bf7afb62379cfcb5a764"
+      }
+    }
+  },
+  "limits": [
+    "Prepared paged region format and disk layout limits are unchanged.",
+    "Cache is private to the Vault and active only for the selected-file read path; other applications do not gain new file access.",
+    "This does not establish whole-device memory erasure or hardware-backed rollback protection.",
+    "Saved user wallet/chats, their VM images and Pixel Wi-Fi work were not accessed for these tests."
+  ]
+}

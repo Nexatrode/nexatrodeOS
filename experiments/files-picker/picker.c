@@ -140,13 +140,21 @@ microkit_msginfo protected(microkit_channel ch,microkit_msginfo m){
  if(label==FILES_RELEASE){files_revoke(&grant);publish(3);return microkit_msginfo_new(0,0);}
  if(label!=FILES_READ){state()->denied++;return microkit_msginfo_new(1,0);}
  // A read can straddle two encrypted attachment chunks (e.g. 4096-byte header).
- unsigned copied=0;while(copied<amount){uint64_t at=off+copied;microkit_mr_set(0,grant.id);
+ uint64_t timings[4]={0};unsigned copied=0;while(copied<amount){uint64_t at=off+copied;microkit_mr_set(0,grant.id);
 #ifdef MAP_LARGE_IMPORT
   microkit_mr_set(1,at);microkit_mr_set(2,amount-copied);microkit_msginfo r=vault(0x45b,3);uint32_t*p=(void*)files_vault_transfer;unsigned within=0,take=amount-copied;
 #else
   microkit_mr_set(1,at/FILES_CHUNK);microkit_mr_set(2,UINT64_MAX);microkit_msginfo r=vault(0x438,3);uint32_t*p=(void*)files_vault_transfer;unsigned within=at%FILES_CHUNK,take=amount-copied;
 #endif
+#ifdef MAP_LARGE_IMPORT
+  if(microkit_msginfo_get_label(r)==0x300&&microkit_msginfo_get_count(r)==4)for(unsigned i=0;i<4;i++)timings[i]+=microkit_mr_get(i);
+#endif
   if(microkit_msginfo_get_label(r)!=0x300||*p>FILES_CHUNK||within>=*p){files_revoke(&grant);memset(out,0,4096);publish(4);return microkit_msginfo_new(1,0);}if(take>*p-within)take=*p-within;memcpy(out->bytes+copied,(uint8_t*)(p+1)+within,take);copied+=take;memset(p,0,4096);
  }
- out->length=copied;state()->reads++;microkit_notify(2);return microkit_msginfo_new(0,0);
+ out->length=copied;state()->reads++;microkit_notify(2);
+#ifdef MAP_LARGE_IMPORT
+ for(unsigned i=0;i<4;i++)microkit_mr_set(i,timings[i]);return microkit_msginfo_new(0,4);
+#else
+ return microkit_msginfo_new(0,0);
+#endif
 }

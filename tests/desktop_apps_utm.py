@@ -334,7 +334,7 @@ def main():
         manifest['maps_private_scope']=('OS unlock; vault-derived Maps-only key; two authenticated ciphertext banks; scrubbed managed renderer and reset disk service on full lock' if a.wrapped_session else 'separate app-scoped passphrase; random wrapped key; two authenticated ciphertext banks; locks on hide and 60s idle; not full-session key eviction')
         manifest['sources'].update({str(x.relative_to(ROOT)):sha(x) for x in [ROOT/'rust/src/record_crypto.rs',ROOT/'rust/src/vault_key_prototype.rs',ROOT/'rust/src/entropy_rng.rs',ROOT/'tests/comaps_private_utm.py',ROOT/'tests/comaps_private_contract_test.py']})
     if a.map_files:manifest['sources'].update({str(x.relative_to(ROOT)):sha(x) for x in list((ROOT/'experiments/files-picker').glob('*'))+[ROOT/'tests/maps_files_test.py',ROOT/'tests/maps_files_contract_test.py',ROOT/'tests/maps_files_store_test.c',ROOT/'tests/maps_files_utm.py',ROOT/'rust/src/vault_protocol.rs'] if x.is_file()})
-    if a.map_large_import:manifest['sources'].update({str(x.relative_to(ROOT)):sha(x) for x in [ROOT/'rust/src'/n for n in ('lib.rs','files_catalogue.rs','vault_files.rs','vault_photo_access.rs')]+[ROOT/'tests'/n for n in ('maps_large_utm.py','maps_large_test.py','maps_large_store_test.c')]})
+    if a.map_large_import:manifest['sources'].update({str(x.relative_to(ROOT)):sha(x) for x in [ROOT/'rust/src'/n for n in ('lib.rs','files_catalogue.rs','vault_files.rs','files_read_cache.rs','vault_photo_access.rs')]+[ROOT/'tests'/n for n in ('maps_large_utm.py','maps_large_test.py','maps_large_store_test.c')]})
     (out/'build.json').write_text(json.dumps(manifest,indent=2)+'\n')
 
 if __name__=='__main__':main()

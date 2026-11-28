@@ -11,11 +11,18 @@ ROOT=Path(__file__).resolve().parents[1]
 CTL='/Applications/UTM.app/Contents/MacOS/utmctl'
 def ctl(*args):return subprocess.run([CTL,*map(str,args)],capture_output=True,text=True,timeout=30)
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,required=True);p.add_argument('--template',type=Path,required=True);p.add_argument('--boot-only',action='store_true');p.add_argument('--leave-running',action='store_true');p.add_argument('--gpu-navigation',action='store_true');p.add_argument('--boot-hidden',action='store_true',help='prepare a boot-only disposable VM in the background; interactive checks still need an unlocked Mac');p.add_argument('--native-input-probe',action='store_true',help='display-only agent mouse bypass and host event trace in this disposable VM');p.add_argument('--gpu-command-trace',action='store_true',help='timestamped GPU command/fence diagnostics in this disposable VM; never input events');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,required=True);p.add_argument('--template',type=Path,required=True);p.add_argument('--boot-only',action='store_true');p.add_argument('--profile-frozen-runtime',action='store_true',help='benchmark an archived disposable profiling runtime while its sources evolve');p.add_argument('--leave-running',action='store_true');p.add_argument('--gpu-navigation',action='store_true');p.add_argument('--boot-hidden',action='store_true',help='prepare a boot-only disposable VM in the background; interactive checks still need an unlocked Mac');p.add_argument('--native-input-probe',action='store_true',help='display-only agent mouse bypass and host event trace in this disposable VM');p.add_argument('--gpu-command-trace',action='store_true',help='timestamped GPU command/fence diagnostics in this disposable VM; never input events');a=p.parse_args()
     guest=a.guest.resolve();assert guest.is_relative_to(ROOT/'build/desktop-apps')
     m=json.loads((guest/'build.json').read_text());assert m['saved_data_used'] is False and m['development_storage_key'] is not bool(m.get('wrapped_session'))
     assert hashlib.sha256((guest/'loader.img').read_bytes()).hexdigest()==m['loader_sha256']
-    for path,h in m['sources'].items():assert hashlib.sha256((ROOT/path).read_bytes()).hexdigest()==h,path
+    if a.profile_frozen_runtime:
+        assert guest.name=='maps-import-profile' and (guest/'.disposable-build').is_file() and a.boot_only
+        assert hashlib.sha256((guest/'profile-baseline-runtime/loader.img').read_bytes()).hexdigest()==m['loader_sha256']
+        snapshot=json.loads((guest/'profile-baseline-runtime/source-snapshot.json').read_text())
+        assert snapshot and all(hashlib.sha256((guest/'profile-baseline-runtime'/Path(n).name).read_bytes()).hexdigest()==h for n,h in snapshot.items())
+        assert all(hashlib.sha256((guest/n).read_bytes()).hexdigest()==h for n,h in m['artifacts'].items())
+    else:
+        for path,h in m['sources'].items():assert hashlib.sha256((ROOT/path).read_bytes()).hexdigest()==h,path
     if a.boot_hidden:assert a.boot_only,'hidden boot does not run interactive checks'
     state=plistlib.loads(subprocess.check_output(['ioreg','-n','Root','-d','1','-a'],timeout=10));state=[state] if isinstance(state,dict) else state
     if not a.boot_hidden:
@@ -60,7 +67,7 @@ def main():
     (bundle/'config.plist').write_bytes(plistlib.dumps(cfg));monitor=QmpPipe(mp)
     session={'uuid':tag,'bundle':str(bundle),'saved_data_used':False,'test_passed':False,
              'validation_scope':'boot only; native input not checked' if a.boot_only else 'automated QMP app input',
-             'native_input_trace':a.native_input_probe,'gpu_command_trace':a.gpu_command_trace,'loader_sha256':m['loader_sha256'],'gpu_verify':m.get('gpu_verify',False)};(guest/'session.json').write_text(json.dumps(session,indent=2)+'\n')
+             'profile_frozen_runtime':a.profile_frozen_runtime,'native_input_trace':a.native_input_probe,'gpu_command_trace':a.gpu_command_trace,'loader_sha256':m['loader_sha256'],'gpu_verify':m.get('gpu_verify',False)};(guest/'session.json').write_text(json.dumps(session,indent=2)+'\n')
     registered=started=success=False
     try:
         print('Disposable desktop apps VM '+tag,flush=True);subprocess.run(['open','-g','-a','UTM',str(bundle)],check=True)

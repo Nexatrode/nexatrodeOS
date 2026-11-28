@@ -35,6 +35,8 @@ static void microkit_dbg_puts(const char*s){(void)s;}
 typedef struct{unsigned label,count;} microkit_msginfo;
 static uint64_t mr[4];static void microkit_mr_set(unsigned i,uint64_t v){mr[i]=v;}
 static microkit_msginfo microkit_msginfo_new(unsigned l,unsigned n){return(microkit_msginfo){l,n};}
+static uint64_t microkit_mr_get(unsigned i){return mr[i];}
+static unsigned microkit_msginfo_get_count(microkit_msginfo m){return m.count;}
 static unsigned microkit_msginfo_get_label(microkit_msginfo m){return m.label;}
 static microkit_msginfo microkit_ppcall(unsigned,microkit_msginfo);
 #include "../experiments/comaps-native/large_store.h"
@@ -73,6 +75,9 @@ int main(int argc,char**argv){assert(argc==2);FILE*f=fopen(argv[1],"rb");assert(
  base();select_source();struct map_segment seg=bundle_directory.segments[1];uint8_t original[4];memcpy(original,source+4096+seg.offset+4,4);memset(source+4096+seg.offset+4,255,4);map_sha256(source+4096+seg.offset,seg.length,source+4096+256+80+16);rehash();select_source();begin();pump();assert(error==MAP_STORE_CORRUPT&&!installed());
  memcpy(source+4096+seg.offset+4,original,4);map_sha256(source+4096+seg.offset,seg.length,source+4096+256+80+16);rehash();
  base();select_source();begin();pump();assert(!error&&import_ready&&revoked&&!installed());assert(page()->peak_buffered<=MAP_FILE_LIMIT&&page()->peak_buffered<source_size);
+ uint64_t expected_bytes=MAP_DIRECTORY_BYTES;for(unsigned i=0;i<MAP_PAGE_COUNT+1;i++)expected_bytes+=bundle_directory.segments[i].length;
+ assert(page()->import_times.source_bytes==expected_bytes&&page()->import_times.source_calls>=expected_bytes/FILES_CHUNK);
+ assert(page()->import_times.write_ops==page()->import_times.readback_ops&&page()->import_times.write_ops>MAP_PAGE_COUNT);
  // Payload is staged and verified, but every commit cut is old or complete new.
  for(unsigned cut=0;cut<=3;cut++){
   map_local_catalog_write(disk+MAP_IMPORT_CATALOG,local_regions,1);memcpy(disk+MAP_IMPORT_CATALOG+4096,disk+MAP_IMPORT_CATALOG,4096);local_generation=1;local_bank=0;import_ready=true;finished=false;pending=false;control.cancel_sequence=0;control.command=MAP_IMPORT_COMMIT;assert(local_request(MAP_IMPORT_COMMIT));

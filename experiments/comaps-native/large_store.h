@@ -29,6 +29,7 @@ static bool bundle_validate(unsigned which){
 static void bundle_write_next(void){
  size_t n=target_length-offset;if(n>CHUNK)n=CHUNK;size_t aligned=(n+511)&~(size_t)511;
  memset((void*)(map_disk_dma+MAP_IO_PAYLOAD_OFFSET),0,aligned);dma_write((void*)(map_disk_dma+MAP_IO_PAYLOAD_OFFSET),(void*)(map_store_bytes+offset),n);
+ page()->import_times.write_ops++;
  if(!submit(1,MAP_IMPORT_EXTENT(region,import_bank)+bundle_at+offset,aligned))done(MAP_STORE_IO);
 }
 static void bundle_start_segment(void){
@@ -39,23 +40,28 @@ static void bundle_start_segment(void){
 }
 static void bundle_source_step(void){
  if(import_cancelled()){import_ready=import_probed=false;done(MAP_STORE_CANCELLED);return;}
+ uint64_t began=us();if(bundle_yield_at)page()->import_times.gap_us+=began-bundle_yield_at;bundle_yield_at=0;
  size_t n=target_length-offset;unsigned boundary=FILES_CHUNK-(unsigned)((4096+bundle_at+offset)%FILES_CHUNK);if(n>boundary)n=boundary;
  if(!files_read(4096+bundle_at+offset,(void*)(map_store_bytes+offset),n)){done(MAP_STORE_INVALID);return;}offset+=n;page()->progress=bundle_at+offset;
- if(offset<target_length)return;
+ page()->import_times.source_us+=us()-began;page()->import_times.source_calls++;page()->import_times.source_bytes+=n;
+ if(offset<target_length){bundle_yield_at=us();return;}
+ uint64_t validating=us();
  uint8_t hash[32];map_sha256((void*)map_store_bytes,target_length,hash);
  if(memcmp(hash,bundle_hash,32)||!bundle_validate(bundle_segment)){done(MAP_STORE_CORRUPT);return;}
- phase=31;page()->import_phase=phase;offset=0;bundle_write_next();
+ page()->import_times.validate_us+=us()-validating;bundle_phase_at=us();phase=31;page()->import_phase=phase;offset=0;bundle_write_next();
 }
 static bool bundle_complete(void){
  if(phase!=31&&phase!=32)return false;
  if(import_cancelled()){import_ready=import_probed=false;done(MAP_STORE_CANCELLED);return true;}
  size_t n=target_length-offset;if(n>amount)n=amount;
- if(phase==31){offset+=n;page()->progress=bundle_at+offset;if(offset<target_length){bundle_write_next();return true;}phase=32;page()->import_phase=phase;offset=0;target_offset=MAP_IMPORT_EXTENT(region,import_bank)+bundle_at;read_next();return true;}
+ if(phase==31){offset+=n;page()->progress=bundle_at+offset;if(offset<target_length){bundle_write_next();return true;}page()->import_times.write_us+=us()-bundle_phase_at;bundle_phase_at=us();phase=32;page()->import_phase=phase;page()->import_times.readback_ops++;offset=0;target_offset=MAP_IMPORT_EXTENT(region,import_bank)+bundle_at;read_next();return true;}
  dma_read((void*)(map_store_bytes+offset),(void*)(map_disk_dma+MAP_IO_PAYLOAD_OFFSET),n);offset+=n;page()->progress=bundle_at+offset;
- if(offset<target_length){read_next();return true;}
+ if(offset<target_length){page()->import_times.readback_ops++;read_next();return true;}
+ page()->import_times.readback_us+=us()-bundle_phase_at;uint64_t checking=us();
  uint8_t hash[32];map_sha256((void*)map_store_bytes,target_length,hash);if(memcmp(hash,bundle_hash,32)){done(MAP_STORE_CORRUPT);return true;}
+ page()->import_times.readback_hash_us+=us()-checking;
  if(++bundle_segment<=MAP_PAGE_COUNT+1){bundle_start_segment();return true;}
- files_release();import_ready=true;target_length=import_pack.length;page()->progress=target_length;microkit_dbg_puts("MAPBUNDLE|STAGED|all pages and search verified\n");done(MAP_STORE_OK);return true;
+ page()->import_times.total_us=us()-bundle_started;files_release();import_ready=true;target_length=import_pack.length;page()->progress=target_length;microkit_dbg_puts("MAPBUNDLE|STAGED|all pages and search verified\n");done(MAP_STORE_OK);return true;
 }
 static bool bundle_directory_loaded(void){
  if(page()->command!=MAP_STORE_DIRECTORY)return true;

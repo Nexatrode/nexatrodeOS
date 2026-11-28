@@ -2,7 +2,7 @@
 """Audit a completed disposable run against the final rebuilt runtime.
 
 During development the UI harness can run before documentation/test fingerprints
-are finalized. This audit accepts only those two noncompiled source differences;
+are finalized. This audit accepts only documentation and fixture-harness source differences;
 it requires identical installed/final loaders and every ELF, plus current
 compiled-source fingerprints. Documentation/harness changes are recorded separately. It never installs an image or opens a regular VM disk.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def audit(stage):
- stage=stage.resolve();assert stage in (ROOT/'build/mobile-browser/maps-large-files',ROOT/'build/desktop-apps/maps-large-files') and (stage/'.disposable-build').is_file()
+ stage=stage.resolve();assert stage in tuple(ROOT/'build'/mode/name for mode in ('mobile-browser','desktop-apps') for name in ('maps-large-files','maps-import-profile')) and (stage/'.disposable-build').is_file()
  m=json.loads((stage/'build.json').read_text());session=json.loads((stage/'session.json').read_text());data=Path(session['bundle']).resolve()/'Data'
  assert data.parent.parent==stage and data.parent.suffix=='.utm' and m['saved_data_used'] is session['saved_data_used'] is False
  assert m['map_large_import'] and not any((data/n).is_symlink() for n in ('blank.img','maps.img','loader.img'))
@@ -20,9 +20,9 @@ def audit(stage):
  assert old['artifacts']==m['artifacts'] and all(sha(stage/n)==h for n,h in m['artifacts'].items())
  assert old['sources'].keys()==m['sources'].keys()
  differences=[n for n,h in old['sources'].items() if m['sources'][n]!=h]
- assert set(differences)<= {'experiments/comaps-native/README.md','tests/maps_large_utm.py'},differences
+ assert set(differences)<= {'experiments/comaps-native/README.md','tests/maps_large_utm.py','tests/desktop_apps_run.py'},differences
  current_differences=[n for n,h in m['sources'].items() if sha(ROOT/n)!=h]
- assert set(current_differences)<= {'experiments/comaps-native/README.md','tests/maps_large_utm.py'},current_differences
+ assert set(current_differences)<= {'experiments/comaps-native/README.md','tests/maps_large_utm.py','tests/desktop_apps_run.py'},current_differences
  out=stage/'large-files-verification';run=json.loads((out/'validation.json').read_text());assert run['loader_sha256']==m['loader_sha256'] and run['saved_data_used'] is False
  assert run['source_bytes']==13816320 and run['region_versions'][3]==2 and len(run['checks'])>=9 and len(run['lock_observations'])==4 and all(x['picker_erased'] for x in run['lock_observations'])
  resumed=run.get('initial_version',0)==1

@@ -1,8 +1,28 @@
+#[path="files_read_cache.rs"] mod files_read_cache;
+static mut FILES_BLOCK_CACHE:files_read_cache::ReadAhead=files_read_cache::ReadAhead::new();
+fn files_drop_read_ahead(){unsafe{(&mut *core::ptr::addr_of_mut!(FILES_BLOCK_CACHE)).clear();}}
+#[derive(Default)]
+struct FilesIoStats {calls:u64,blocks:u64,io_us:u64}
+static mut FILES_IO_STATS:FilesIoStats=FilesIoStats{calls:0,blocks:0,io_us:0};
+static mut FILES_IO_MEASURING:bool=false;
+fn files_now_us()->u64{let (ticks,freq):(u64,u64);unsafe{core::arch::asm!("mrs {},cntpct_el0",out(reg)ticks);core::arch::asm!("mrs {},cntfrq_el0",out(reg)freq);}ticks/freq*1000000+(ticks%freq)*1000000/freq}
 // Included only in the opt-in large-Files Vault binary.
 use personal_os_rust_server::files_catalogue::{self,Entry};
 static mut FILES_UPLOAD:Option<Entry>=None;
 static mut FILES_CACHE:Option<(u64,Entry)>=None;
 impl Vault {
+ fn files_cached_block(&mut self,block:usize)->Result<[u8;BLOCK_SIZE],MessageLabel>{
+  let mut out=[0;BLOCK_SIZE];
+  if unsafe{(&mut *core::ptr::addr_of_mut!(FILES_BLOCK_CACHE)).lookup(block,&mut out)}{return Ok(out);}
+  let capacity=self.block.capacity_blocks()?;if block>=capacity{return Err(REPLY_STORAGE);}
+  let count=(capacity-block).min(files_read_cache::READ_AHEAD_BLOCKS).min(self.block.data_size/BLOCK_SIZE);
+  if count==0{return Err(REPLY_STORAGE);}
+  self.block.transfer_at(BLOCK_READ,block,0,count as u16)?;
+  let data=self.block.data;
+  let cache=unsafe{&mut *core::ptr::addr_of_mut!(FILES_BLOCK_CACHE)};
+  if !cache.install(block,count,|i|unsafe{core::ptr::read_volatile(data.add(i))})||!cache.lookup(block,&mut out){return Err(REPLY_STORAGE);}
+  Ok(out)
+ }
  fn files_metadata(&mut self,id:u64)->Result<Entry,MessageLabel>{
   if let Some((cached,e))=unsafe{&*core::ptr::addr_of!(FILES_CACHE)} {if *cached==id{return Ok(e.clone());}}
   let page=files_transfer();set_mr(0,id);self.history_request_on_page(MessageInfo::new(vault_protocol::REQUEST_HISTORY_READ,1),page)?;

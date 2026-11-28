@@ -160,7 +160,7 @@ def main():
         extra=[ROOT/'experiments/mobile-browser/maps_lock.c',ROOT/'experiments/mobile-browser/maps_session.py',ROOT/'experiments/desktop-simplex/session.h',ROOT/'experiments/slint-notes/src/device_lock_utm.rs',ROOT/'rust/src/vault_crypto.rs',ROOT/'rust/src/vault_disk.rs',ROOT/'tests/mobile_maps_session_utm.py',ROOT/'experiments/ghc-microkit/simplex_vault_gate.c',ROOT/'tests/build_simplex_vault_gate.py']
         manifest['sources'].update({str(x.relative_to(ROOT)):digest(x) for x in extra})
     if a.map_files:manifest['sources'].update({str(x.relative_to(ROOT)):digest(x) for x in list((ROOT/'experiments/files-picker').glob('*'))+[ROOT/'tests/maps_files_test.py',ROOT/'tests/maps_files_contract_test.py',ROOT/'tests/maps_files_store_test.c',ROOT/'tests/maps_files_utm.py',ROOT/'rust/src/vault_protocol.rs'] if x.is_file()})
-    if a.map_large_import:manifest['sources'].update({str(x.relative_to(ROOT)):digest(x) for x in [ROOT/'rust/src'/n for n in ('lib.rs','files_catalogue.rs','vault_files.rs','vault_photo_access.rs')]+[ROOT/'tests'/n for n in ('maps_large_utm.py','maps_large_test.py','maps_large_store_test.c')]})
+    if a.map_large_import:manifest['sources'].update({str(x.relative_to(ROOT)):digest(x) for x in [ROOT/'rust/src'/n for n in ('lib.rs','files_catalogue.rs','vault_files.rs','files_read_cache.rs','vault_photo_access.rs')]+[ROOT/'tests'/n for n in ('maps_large_utm.py','maps_large_test.py','maps_large_store_test.c')]})
     (out/'build.json').write_text(json.dumps(manifest,indent=2)+'\n');print('PASS mobile browser with existing phone apps; disposable '+('wrapped OS vault' if a.maps_os_unlock else 'development key'),flush=True)
 
 def validate(system,observe=False):

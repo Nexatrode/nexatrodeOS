@@ -477,6 +477,7 @@ impl Vault {
         unsafe { core::slice::from_raw_parts_mut(files_transfer().cast::<u8>(),4096).fill(0); }
         #[cfg(feature="utm-files-large")]
         unsafe {
+            files_drop_read_ahead();
             if let Some(e)=&mut *core::ptr::addr_of_mut!(FILES_UPLOAD){e.clear();}
             if let Some((_,e))=&mut *core::ptr::addr_of_mut!(FILES_CACHE){e.clear();}
             *core::ptr::addr_of_mut!(FILES_UPLOAD)=None;*core::ptr::addr_of_mut!(FILES_CACHE)=None;
@@ -787,6 +788,8 @@ impl Vault {
     }
 
     fn read_disk_block(&mut self, block: usize) -> Result<[u8; BLOCK_SIZE], MessageLabel> {
+        #[cfg(feature="utm-files-large")]
+        if unsafe{FILES_IO_MEASURING}{return self.files_cached_block(block);}
         self.block.transfer_at(BLOCK_READ, block, 0, 1)?;
         let mut bytes = [0; BLOCK_SIZE];
         unsafe {
@@ -2622,7 +2625,12 @@ impl Handler for Vault {
             let page=files_transfer();
             #[cfg(feature="utm-files-large")]
             if (0x45a..=0x45e).contains(&request.label()) {
-                let result=self.files_large(request);if result.is_err(){unsafe{&mut *page}.set_payload(&[]);}
+                let measuring=request.label()==0x45b;
+                let began=files_now_us();if measuring{unsafe{*core::ptr::addr_of_mut!(FILES_IO_STATS)=FilesIoStats::default();FILES_IO_MEASURING=true;}}
+                let result=self.files_large(request);
+                if measuring {unsafe{FILES_IO_MEASURING=false;}}
+                if measuring&&result.is_ok(){let st=unsafe{&*core::ptr::addr_of!(FILES_IO_STATS)};set_mr(0,st.io_us);set_mr(1,(files_now_us()-began).saturating_sub(st.io_us));set_mr(2,st.calls);set_mr(3,st.blocks);return Ok(MessageInfo::new(REPLY_OK,4));}
+                if result.is_err(){unsafe{&mut *page}.set_payload(&[]);}
                 return Ok(result.unwrap_or_else(|label|MessageInfo::new(label,0)));
             }
             let result=match (request.label(),request.count()) {
@@ -3058,6 +3066,10 @@ impl BlockClient {
         data_offset: usize,
         count: u16,
     ) -> Result<(), MessageLabel> {
+        #[cfg(feature="utm-files-large")]
+        let files_io_start=files_now_us();
+        #[cfg(feature="utm-files-large")]
+        if code!=BLOCK_READ{files_drop_read_ahead();}
         self.wait_until_ready()?;
         if self.capacity == 0 {
             return Err(REPLY_STORAGE);
@@ -3137,6 +3149,8 @@ impl BlockClient {
                 {
                     return Err(REPLY_STORAGE);
                 }
+                #[cfg(feature="utm-files-large")]
+                unsafe{if FILES_IO_MEASURING{let st=&mut *core::ptr::addr_of_mut!(FILES_IO_STATS);st.calls+=1;st.blocks+=count as u64;st.io_us+=files_now_us()-files_io_start;}}
                 return Ok(());
             }
             sel4::r#yield();
