@@ -63,3 +63,7 @@ cd /Volumes/untitled/sel4-personal-os &&
 ```
 
 Wait at least one minute for **RULESET REPLY SCHEDULING** to settle, then photograph the entire panel, including both small turn blocks and the bottom first-ruleset identity/WLAN/WLFW rows. No device command is run automatically.
+
+## Settled device result
+
+[IMG_9827](sunfish-ruleset-reply-scheduling-IMG_9827.md) separates admission and publication: ruleset2 has two FlowBusy failures and328.317ms dispatch→queue, then310.473ms queue→publication; ruleset3 queues first try and waits389.127ms after queueing. Every sampled queued target is fitting/ready. Credit/receive-return/control publications take the earlier turns; no blocked or uncertain callbacks, no omitted or incomplete turns. Both later receipts remain late, both EFS completions precede close in this boot, and WLAN/WLFW remain0. Original delivery artifacts remain immutable.
