@@ -17,14 +17,23 @@ def package(spatial,search,profile,name,region,version,output,*,routing=None):
     assert len(segments)==65
     q=profile['search'];segments.append(dict(q,offset=at,bounds=[0.,0.,0.,0.]));at+=(q['bytes']+511)&~511
     if routing is not None:
-        assert q.get('header_sha256');rp=Path(routing).resolve();assert rp.is_relative_to(HERE.parents[1]/'build') and not Path(routing).is_symlink();n=rp.stat().st_size;assert 128<=n<=3*1024*1024
-        raw=rp.read_bytes();assert raw[:8]==b'NXWALK01';graph_version,nodes,arcs,ns,es,hs=struct.unpack_from('<6I',raw,8);assert graph_version in (1,2) and 2<=nodes<=65536 and 0<arcs<=196608 and (ns,es,hs)==(16,8,128)
-        names,stride=struct.unpack_from('<II',raw,32);assert graph_version==1 or (0<names<=4096 and stride==64)
-        assert n==128+nodes*16+arcs*8+(arcs*4+names*64 if graph_version==2 else 0)
+        assert q.get('header_sha256');rp=Path(routing).resolve();assert rp.is_relative_to(HERE.parents[1]/'build') and not Path(routing).is_symlink();n=rp.stat().st_size;assert 128<=n<=local.LIMIT
+        raw=rp.read_bytes()
+        if raw[:8]==b'NXWPG001':
+            version_graph,nodes,arcs,names,page_bytes,pages,np,ap,sp,reserved,length=struct.unpack_from('<10IQ',raw,8)
+            assert version_graph==1 and 2<=nodes<=131072 and 0<arcs<=262144 and 0<names<=4096 and page_bytes==16384 and pages<=504 and pages==np+ap+sp and not reserved and n==length==(pages+1)*page_bytes
+            assert struct.unpack_from('<4d',raw,56)==tuple(profile['bounds'][i]-profile['origin'][i%2] for i in range(4)) and struct.unpack_from('<2d',raw,88)==tuple(profile['origin'])
+            for i in range(pages):assert hashlib.sha256(raw[(i+1)*page_bytes:(i+2)*page_bytes]).digest()==raw[256+i*32:288+i*32]
+        else:
+            assert n<=3*1024*1024 and raw[:8]==b'NXWALK01';graph_version,nodes,arcs,ns,es,hs=struct.unpack_from('<6I',raw,8);assert graph_version in (1,2) and 2<=nodes<=65536 and 0<arcs<=196608 and (ns,es,hs)==(16,8,128)
+            names,stride=struct.unpack_from('<II',raw,32);assert graph_version==1 or (0<names<=4096 and stride==64)
+            assert n==128+nodes*16+arcs*8+(arcs*4+names*64 if graph_version==2 else 0)
         segments.append(dict(offset=at,bytes=n,sha256=hashlib.sha256(rp.read_bytes()).hexdigest(),bounds=profile['bounds']));at+=(n+511)&~511
     assert DIRECTORY<at<=LIMIT
-    struct.pack_into('<8sIIQ2d4d16sQ',directory,0,b'NXMPGD01',3 if routing is not None else 2 if q.get('header_sha256') else 1,65,at,*profile['origin'],*profile['bounds'],local.identity(name),version)
+    paged_routing=routing is not None and raw[:8]==b'NXWPG001'
+    struct.pack_into('<8sIIQ2d4d16sQ',directory,0,b'NXMPGD01',4 if paged_routing else 3 if routing is not None else 2 if q.get('header_sha256') else 1,65,at,*profile['origin'],*profile['bounds'],local.identity(name),version)
     if q.get('header_sha256'):directory[96:128]=bytes.fromhex(q['header_sha256'])
+    if paged_routing:directory[128:160]=hashlib.sha256(raw[:16384]).digest()
     for i,s in enumerate(segments):SEGMENT.pack_into(directory,256+i*80,s['offset'],s['bytes'],bytes.fromhex(s['sha256']),*s['bounds'])
     header=bytearray(4096);struct.pack_into('<8sIIQQ16s64s32s',header,0,b'NXMRPK02',2,region,version,at,local.identity(name),local.name_bytes(name),hashlib.sha256(directory).digest());header[256:288]=hashlib.sha256(header[:256]).digest()
     # Build-time packaging streams public files as well; no whole-container read.

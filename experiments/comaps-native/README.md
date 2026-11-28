@@ -879,3 +879,53 @@ capacity overflow, and independently verifies every route arc and instruction.
 `tests/maps_directions_utm.py --guest ... [--mobile]` exercises the actual shared
 UI, Files import, controls, place browsing, cancellation, lock and restart using
 only marked disposable fixtures.
+
+### Full imported-region walking graph
+
+`walk_index.py --full-region` exports the complete supported walking subset of
+the pinned PBF within the imported profile bounds, rather than the earlier
+Vaduz/Schaan crop. `walk-region-source.json` pins 100,068 nodes, 210,694 arcs and
+1,032 names in a 5,079,040-byte `NXWPG001` file. Coverage is the imported
+Liechtenstein extent; it does not promise a path at every point, infer missing
+OSM links, or route across an unimported border. Access/barrier exclusions remain
+the conservative preview policy described above.
+
+The graph contains a 16 KiB header and 309 independently hashed 16 KiB data
+pages, ordered spatially. Container directory v4 pins the header digest as well
+as the full segment digest. Import verifies all pages and canonical adjacency
+before durable publication, using the existing fixed 8 MiB segment workspace.
+At runtime the worker reads the header and requests missing node, edge and name
+pages through IRQ-driven disk I/O. A fixed 64-slot LRU holds at most 1 MiB of page
+payload, independent of graph/file size. Older graph/container versions remain
+readable. The fixed node-state capacity is 131,072; graph limits are 262,144 arcs,
+4,096 names and 504 data pages. Oversized/malformed data is rejected explicitly.
+
+The worker cooperatively scans endpoints and initializes state, settles at most
+128 vertices per activation and yields during reconstruction/directions. It
+retains no pointers into evictable cache slots. Revisions cancel delayed reads
+and calculations; each supplied page is hashed and structurally checked before
+use. The routing job and page cache use 4,451,416 bytes, excluding the 3 MiB
+legacy compatibility cache, the separate header, existing import workspace,
+renderer geometry/frame and UI result copy. Total fixed routing allocations are
+reported by the worker separately from the 1 MiB active paged cache.
+
+The shared UI labels **Full-region walking** and outlines the imported coverage.
+It distinguishes **Outside imported walking coverage**, **More than 100 m from
+supported paths**, **No connected walking route**, capacity limits and damaged
+data. These are manually planned offline directions, with no GPS/live guidance.
+Clear/hide/lock still invalidates route state; full OS lock erases the managed
+worker including its page cache and graph work arrays.
+
+`tests/maps_walk_paged_test.py` compares real full-region routes with independent
+Dijkstra results and tests cache bounds, yielding, direction totals, cancellation,
+coverage errors, corrupt pages and interrupted import recovery under sanitizers.
+`tests/maps_region_routing_utm.py --guest ... [--mobile]` tests the same graph in
+fresh desktop/mobile fixtures without personal wallet or chat data.
+
+Full-region fixtures need room for two encrypted 22.95 MB sample packs and
+record overhead. Use `--vault-mib 128` with `tests/desktop_apps_run.py` or
+`tests/mobile_browser_utm.py`; the default remains 64 MiB. This option creates
+a fresh disk. Never grow a populated vault in place: its history records are
+anchored at the partition end. The earlier memory figures above describe their
+original 65,536-node snapshots; the current larger node-state cap is accounted
+for in the full-region job figures and runtime verification report.

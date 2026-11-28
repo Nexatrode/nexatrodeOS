@@ -55,6 +55,9 @@ static bool route_button(unsigned value){
  return my>=(int)BOTTOM-ROUTE_PANEL&&my<(int)BOTTOM;
 }
 static void route_draw_path(void){
+ if(viewer_routing_paged){double left=viewer_bounds[0]-viewer_origin[0],right=viewer_bounds[2]-viewer_origin[0],bottom=viewer_bounds[1]-viewer_origin[1],top=viewer_bounds[3]-viewer_origin[1];
+  line(sx(left),sy(bottom),sx(right),sy(bottom),2,0x376c7d);line(sx(left),sy(top),sx(right),sy(top),2,0x376c7d);line(sx(left),sy(bottom),sx(left),sy(top),2,0x376c7d);line(sx(right),sy(bottom),sx(right),sy(top),2,0x376c7d);
+ }
  if(route_display.status==WALK_READY)for(unsigned i=1;i<route_display.count;i++){struct walk_point a=route_display.points[i-1],b=route_display.points[i];line(sx(a.x),sy(a.y),sx(b.x),sy(b.y),7,0xffffff);line(sx(a.x),sy(a.y),sx(b.x),sy(b.y),4,0x008eaf);}
  if(route_display.status==WALK_READY&&route_step<route_display.steps){const struct walk_direction*d=&route_display.directions[route_step];for(unsigned i=d->first+1;i<=d->last;i++){struct walk_point a=route_display.points[i-1],b=route_display.points[i];line(sx(a.x),sy(a.y),sx(b.x),sy(b.y),8,0xffffff);line(sx(a.x),sy(a.y),sx(b.x),sy(b.y),5,0xe47a22);}}
  for(unsigned i=0;i<2;i++)if(route_have&(1u<<i)){int x=sx(route_ends[i].x),y=sy(route_ends[i].y);if(x>=10&&x<W-10&&y>=TOP+10&&y<(int)BOTTOM-10){fill(x-9,y-9,19,19,i?0xe75a63:0x169c70);text(x-5,y+5,13,0xffffff,i?"B":"A");}}
@@ -67,7 +70,8 @@ static void route_draw_panel(void){
   text(18,BOTTOM-18,14,0x92e3e0,"Previous");text(W/3+8,BOTTOM-18,14,0x92e3e0,"Fit route");text(2*W/3+16,BOTTOM-18,14,0x92e3e0,"Next");return;
  }
  int top=BOTTOM-ROUTE_PANEL;fill(6,top,W-12,ROUTE_PANEL-6,0x102c3a);fill(6,top,W-12,2,0x34cddd);text(16,top+24,19,0xe9f7fb,"Walking route");text(W-39,top+24,24,0x92e3e0,"×");
- const char*status=route_pick==1?"Tap the map to choose start":route_pick==2?"Tap the map to choose destination":route_busy||route_step_pending?"Calculating offline…":route_display.status==WALK_NO_PATH?"No connected walking route":route_display.status==WALK_TOO_FAR?"Outside walk area / more than 100 m from paths":route_display.status==WALK_CAPACITY?"Route exceeds directions capacity":route_display.status==WALK_BAD_GRAPH?"Walking data unavailable or damaged":"Vaduz / Schaan · choose endpoints";
+ const char*status=route_pick==1?"Tap the map to choose start":route_pick==2?"Tap the map to choose destination":route_busy||route_step_pending?"Calculating offline…":route_display.status==WALK_NO_PATH?"No connected walking route":route_display.status==WALK_OUTSIDE?"Outside imported walking coverage":route_display.status==WALK_TOO_FAR?"More than 100 m from supported paths":route_display.status==WALK_CAPACITY?"Route exceeds directions capacity":route_display.status==WALK_BAD_GRAPH?"Walking data damaged · reinstall region":viewer_routing_paged?"Full imported region · choose endpoints":"Local walking area · choose endpoints";
+ if(route_busy||route_step_pending){snprintf(label,sizeof(label),"Calculating offline · %u nodes checked",route_display.visited);status=label;}
  if(route_display.status==WALK_READY){snprintf(label,sizeof(label),"%.0f m · ~%.0f min at 5 km/h · snaps %.0f/%.0f m",route_display.cm/100.,ceil(route_display.cm/8333.333),route_display.snap_start_cm/100.,route_display.snap_end_cm/100.);if(route_step<route_display.steps){const struct walk_direction*d=&route_display.directions[route_step];snprintf(label,sizeof(label),"%u. %s %s",route_step+1,walk_action(d->kind),d->name);}status=label;}
  clipped_text(16,top+43,12,0x91b5c5,status,W-30,false);
  for(unsigned i=0;i<2;i++){int x=12+i*(W/2-2);fill(x,top+50,W/2-20,32,route_pick==i+1?0x286376:0x183c4a);snprintf(label,sizeof(label),"%s: %s",i?"To":"Start",selected_feature?"use this place":(route_have&(1u<<i))?route_labels[i]:"choose");clipped_text(x+8,top+72,13,0x92e3e0,label,W/2-36,false);}
@@ -75,7 +79,7 @@ static void route_draw_panel(void){
  const char*buttons[]={"Swap","Fit route","Steps"};for(unsigned i=0;i<3;i++){int x=12+i*(W-24)/3;bool enabled=i==0?route_have==3:route_display.status==WALK_READY;fill(x,top+128,(W-30)/3,34,enabled?0x183c4a:0x152b35);text(x+10,top+151,14,enabled?0x92e3e0:0x758b96,buttons[i]);}
 }
 static bool route_valid(const struct walk_result*r){
- if(r->count>WALK_PATH||r->steps>WALK_STEPS||r->status>WALK_BAD_GRAPH)return false;
+ if(r->count>WALK_PATH||r->steps>WALK_STEPS||r->status>WALK_OUTSIDE)return false;
  if(r->status!=WALK_READY)return !r->count&&!r->steps;
  if(!r->count||!r->steps)return false;uint64_t cm=0;unsigned at=0;
  for(unsigned i=0;i<r->steps;i++){const struct walk_direction*d=&r->directions[i];if(d->first!=at||d->last<at||d->last>=r->count||d->kind>WALK_ARRIVE||!memchr(d->name,0,WALK_NAME))return false;at=d->last;cm+=d->cm;if(i+1==r->steps&&(d->kind!=WALK_ARRIVE||d->first!=d->last||d->cm))return false;}

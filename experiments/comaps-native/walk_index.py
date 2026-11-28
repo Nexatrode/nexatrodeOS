@@ -70,10 +70,17 @@ def extract(source,bounds):
  Reader().apply_file(str(source));return nodes,ways,barriers,excluded
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,required=True);p.add_argument('--profile',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--legacy',action='store_true',help='reproduce the original unnamed version-one graph');a=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,required=True);p.add_argument('--profile',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--legacy',action='store_true',help='reproduce the original unnamed version-one graph');p.add_argument('--full-region',action='store_true',help='paged graph covering the entire imported profile bounds');a=p.parse_args()
+ assert not(a.legacy and a.full_region)
  pin=json.loads((Path(__file__).parent/'address-source.json').read_text());assert hashlib.sha256(a.source.read_bytes()).hexdigest()==pin['sha256']
  profile=json.loads(a.profile.read_text());bounds=[9.48,47.10,9.56,47.20] # Vaduz/Schaan local preview region; explicit map boundary.
- nodes,ways,barriers,excluded=extract(a.source,bounds);order,arcs,names=graph(nodes,ways,barriers,excluded,named=True);info=write(nodes,order,arcs,profile['origin'],a.output,None if a.legacy else names)
+ if a.full_region:
+  b=profile['bounds'];bounds=[b[0],math.degrees(math.atan(math.sinh(math.radians(b[1])))),b[2],math.degrees(math.atan(math.sinh(math.radians(b[3]))))]
+ nodes,ways,barriers,excluded=extract(a.source,bounds);order,arcs,names=graph(nodes,ways,barriers,excluded,named=True)
+ if a.full_region:
+  from walk_pages import package
+  info=package(nodes,order,arcs,names,profile,a.output)
+ else:info=write(nodes,order,arcs,profile['origin'],a.output,None if a.legacy else names)
  info.update(source=pin['source'],source_sha256=pin['sha256'],bounds_lon_lat=bounds,origin=profile['origin'],license=pin['license'],attribution=pin['attribution'],policy='walk-preview-v1',barrier_nodes=len(barriers),excluded_restriction_ways=len(excluded))
  a.output.with_suffix('.json').write_text(json.dumps(info,indent=2)+'\n');a.output.with_suffix('.nodes.json').write_text(json.dumps(dict(ids=order,coordinates=[nodes[n] for n in order]))+'\n');print(json.dumps(info,indent=2))
 if __name__=='__main__':main()

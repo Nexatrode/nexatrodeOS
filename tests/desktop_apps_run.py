@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 CTL='/Applications/UTM.app/Contents/MacOS/utmctl'
 def ctl(*args):return subprocess.run([CTL,*map(str,args)],capture_output=True,text=True,timeout=30)
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,required=True);p.add_argument('--template',type=Path,required=True);p.add_argument('--boot-only',action='store_true');p.add_argument('--profile-frozen-runtime',action='store_true',help='benchmark an archived disposable profiling runtime while its sources evolve');p.add_argument('--leave-running',action='store_true');p.add_argument('--gpu-navigation',action='store_true');p.add_argument('--boot-hidden',action='store_true',help='prepare a boot-only disposable VM in the background; interactive checks still need an unlocked Mac');p.add_argument('--native-input-probe',action='store_true',help='display-only agent mouse bypass and host event trace in this disposable VM');p.add_argument('--gpu-command-trace',action='store_true',help='timestamped GPU command/fence diagnostics in this disposable VM; never input events');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,required=True);p.add_argument('--template',type=Path,required=True);p.add_argument('--boot-only',action='store_true');p.add_argument('--profile-frozen-runtime',action='store_true',help='benchmark an archived disposable profiling runtime while its sources evolve');p.add_argument('--leave-running',action='store_true');p.add_argument('--gpu-navigation',action='store_true');p.add_argument('--boot-hidden',action='store_true',help='prepare a boot-only disposable VM in the background; interactive checks still need an unlocked Mac');p.add_argument('--native-input-probe',action='store_true',help='display-only agent mouse bypass and host event trace in this disposable VM');p.add_argument('--gpu-command-trace',action='store_true',help='timestamped GPU command/fence diagnostics in this disposable VM; never input events');p.add_argument('--vault-mib',type=int,choices=(64,128,256),default=64,help='size of a fresh disposable vault disk; never resize an existing vault');a=p.parse_args()
     guest=a.guest.resolve();assert guest.is_relative_to(ROOT/'build/desktop-apps')
     m=json.loads((guest/'build.json').read_text());assert m['saved_data_used'] is False and m['development_storage_key'] is not bool(m.get('wrapped_session'))
     assert hashlib.sha256((guest/'loader.img').read_bytes()).hexdigest()==m['loader_sha256']
@@ -49,7 +49,7 @@ def main():
     shutil.copyfile(guest/'loader.img',data/'loader.img')
     shutil.copyfile(guest/'build.json',data/'build-manifest.json')
     if (guest/'runtime.json').is_file():shutil.copyfile(guest/'runtime.json',data/'runtime.json')
-    with (data/'blank.img').open('wb') as f:f.truncate(64*1024*1024)
+    with (data/'blank.img').open('wb') as f:f.truncate(a.vault_mib*1024*1024)
     subprocess.run(['sgdisk','--clear','--new=1:2048:0','--typecode=1:0700',str(data/'blank.img')],check=True,stdout=subprocess.DEVNULL)
     if m.get('map_storage'):
         from map_storage_fixture import configure

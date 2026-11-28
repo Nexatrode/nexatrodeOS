@@ -39,6 +39,7 @@ struct map_import_times {
 };
 struct map_store_page {
     uint64_t route_revision,route_reply,route_us;
+    uint64_t route_reads,route_evictions,route_cache_bytes,route_phase,route_memory;
     float route_endpoints[4];
     uint64_t query_revision,query_reply,query_count,query_pages,query_us;
     char query_text[49];

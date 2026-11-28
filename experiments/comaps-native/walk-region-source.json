@@ -1,0 +1,39 @@
+{
+  "bytes": 5079040,
+  "sha256": "f0349af9f15243c4da762e4e81022425982126d57f64a6fd7ece57b235a7de40",
+  "header_sha256": "559afda1c4bc8d176ca77878ee36c54955b36ac46ecddfaa8b76a9a1e36d3445",
+  "nodes": 100068,
+  "arcs": 210694,
+  "names": 1032,
+  "format": "NXWPG001",
+  "page_bytes": 16384,
+  "pages": 309,
+  "node_pages": 98,
+  "arc_pages": 206,
+  "name_pages": 5,
+  "coverage": "full imported Liechtenstein bounds; supported OSM paths only",
+  "bounds_local": [
+    -0.08198574245999879,
+    -0.1633559180000006,
+    0.08198574247000145,
+    0.16335591790000592
+  ],
+  "origin": [
+    9.55365843738,
+    53.6129597844
+  ],
+  "source": "https://download.geofabrik.de/europe/liechtenstein-261101.osm.pbf",
+  "source_sha256": "a2b39f601f22f8f9fb76a1f6d134ac64a97a919036767ac30e1e14a0e144df2e",
+  "bounds_lon_lat": [
+    9.47167269492,
+    47.04843011404653,
+    9.63564417985,
+    47.27058053626016
+  ],
+  "license": "ODbL-1.0",
+  "attribution": "\u00a9 OpenStreetMap contributors",
+  "policy": "walk-preview-v1",
+  "barrier_nodes": 458,
+  "excluded_restriction_ways": 0,
+  "limitations": "Manual offline walking preview using supported OSM paths within the entire imported profile bounds. No GPS, live guidance, cross-region routing or unsupported access evaluation."
+}

@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <math.h>
-#define WALK_NODES 65536u
+#define WALK_NODES 131072u
 #define WALK_ARCS 196608u
 #define WALK_BYTES (3u*1024*1024)
 #define WALK_PATH 4096u
@@ -21,7 +21,7 @@ struct walk_arc {uint32_t to,cm;};
 struct walk_graph {const struct walk_node*node;const struct walk_arc*arc;unsigned nodes,arcs;const uint32_t*arc_names;const char*names;unsigned name_count;};
 struct walk_point {float x,y;};
 static inline struct walk_point walk_point_from_view(unsigned width,unsigned top,unsigned bottom,double cx,double cy,double units,double x,double y){return (struct walk_point){cx+(x-width*.5)*units,cy+((top+(double)bottom)*.5-y)*units};}
-enum {WALK_IDLE=0,WALK_WORK=1,WALK_READY=2,WALK_NO_PATH=3,WALK_TOO_FAR=4,WALK_CAPACITY=5,WALK_CANCELLED=6,WALK_BAD_GRAPH=7};
+enum {WALK_IDLE=0,WALK_WORK=1,WALK_READY=2,WALK_NO_PATH=3,WALK_TOO_FAR=4,WALK_CAPACITY=5,WALK_CANCELLED=6,WALK_BAD_GRAPH=7,WALK_OUTSIDE=8};
 enum {WALK_START=0,WALK_CONTINUE,WALK_LEFT,WALK_RIGHT,WALK_UTURN,WALK_ARRIVE};
 struct walk_direction {uint32_t first,last,cm,kind;char name[WALK_NAME];};
 struct walk_result {uint64_t revision,cm;uint32_t status,count,visited,total,snap_start_cm,snap_end_cm;struct walk_point points[WALK_PATH];uint32_t steps;struct walk_direction directions[WALK_STEPS];};

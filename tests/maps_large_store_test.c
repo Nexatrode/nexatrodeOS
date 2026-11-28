@@ -62,7 +62,7 @@ int main(int argc,char**argv){assert(argc==2);FILE*f=fopen(argv[1],"rb");assert(
  // Canonical directory rejects offsets, capacities, nonfinite coordinates,
  // truncated extents, reserved data and version inconsistencies.
  uint8_t gooddir[MAP_DIRECTORY_BYTES],mutdir[MAP_DIRECTORY_BYTES];memcpy(gooddir,source+4096,sizeof(gooddir));struct map_directory decoded;assert(map_directory_read(gooddir,&decoded));
- const unsigned bad_offsets[]={0,8,12,16,128,256,256+sizeof(decoded.segments)};
+ const unsigned bad_offsets[]={0,8,12,16,decoded.routing_paged?160:128,256,256+sizeof(decoded.segments)};
  for(unsigned i=0;i<sizeof(bad_offsets)/sizeof(*bad_offsets);i++){memcpy(mutdir,gooddir,sizeof(mutdir));mutdir[bad_offsets[i]]^=1;assert(!map_directory_read(mutdir,&decoded));}
  memcpy(mutdir,gooddir,sizeof(mutdir));double nan=NAN;memcpy(mutdir+24,&nan,8);assert(!map_directory_read(mutdir,&decoded));
  memcpy(mutdir,gooddir,sizeof(mutdir));uint64_t over=MAP_FILE_LIMIT+1;memcpy(mutdir+264,&over,8);assert(!map_directory_read(mutdir,&decoded));

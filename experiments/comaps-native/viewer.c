@@ -204,6 +204,7 @@ static void profile(uint64_t start,uint64_t *phases,uint64_t rendered,uint64_t n
  p[687]=route_display.steps;p[688]=route_step<route_display.steps?route_step+1:0;p[689]=route_steps;p[690]=route_offset;p[691]=174;
  memcpy((void*)(p+858),route_labels,sizeof(route_labels));memset((void*)(p+696),0,WALK_NAME);
  p[692]=p[693]=p[694]=p[695]=0;if(route_step<route_display.steps){const struct walk_direction*d=&route_display.directions[route_step];p[692]=d->kind;p[693]=d->cm;p[694]=d->first;p[695]=d->last;memcpy((void*)(p+696),d->name,WALK_NAME);}
+ p[874]=viewer_routing_paged;p[875]=ip->route_reads;p[876]=ip->route_evictions;p[877]=ip->route_cache_bytes;p[878]=ip->route_phase;p[879]=ip->route_memory;
 #endif
     _Static_assert(901*sizeof(uint64_t)+sizeof(load_io)<=8192,"bounded disk timing summary");
     p[900]=0x4e584d494f303031ULL;memcpy((void*)(p+901),&load_io,sizeof(load_io));
@@ -577,7 +578,11 @@ static void draw(void) {
 #ifdef MAP_STORAGE
     text(12,27,20,0xe9f7fb,map_regions[loaded_region<MAP_REGION_COUNT?loaded_region:requested_region].name);
     char load_status[64];snprintf(load_status,sizeof(load_status),"Loading %u/%u · tap region to cancel",spatial_next,spatial_count);
-    text(12,51,13,0x91b5c5,storage_state==1?load_status:storage_state==3?"Saving selection…":storage_state==2?"Load failed · tap region":"Offline · regions");
+    text(12,51,13,0x91b5c5,storage_state==1?load_status:storage_state==3?"Saving selection…":storage_state==2?"Load failed · tap region":
+#ifdef MAP_LARGE_IMPORT
+    viewer_routing_paged?"Full-region walking":
+#endif
+    "Offline · regions");
 #else
     text(16,27,22,0xe9f7fb,"Gibraltar");text(16,51,14,0x91b5c5,"CoMaps · offline");
 #endif

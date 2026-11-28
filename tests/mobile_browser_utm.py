@@ -17,13 +17,14 @@ def stage(path):
     for name,sha in manifest['sources'].items():assert digest(ROOT/name)==sha,'rebuild changed source: '+name
     return path,manifest
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,required=True);p.add_argument('--template',type=Path,required=True);p.add_argument('--leave-running',action='store_true');p.add_argument('--boot-only',action='store_true');p.add_argument('--reuse',action='store_true',help='reuse only this verified generated disposable VM');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,required=True);p.add_argument('--template',type=Path,required=True);p.add_argument('--leave-running',action='store_true');p.add_argument('--boot-only',action='store_true');p.add_argument('--reuse',action='store_true',help='reuse only this verified generated disposable VM');p.add_argument('--vault-mib',type=int,choices=(64,128,256),default=64,help='size of a fresh disposable vault disk; never resize an existing vault');a=p.parse_args()
     guest,m=stage(a.guest);assert a.reuse or not (guest/'session.json').exists(),'use --reuse for this existing disposable fixture'
     assert not host_locked(),'unlock the Mac for the disposable UTM test'
     os.umask(0o077)
     if a.reuse:
         old_state=json.loads((guest/'session.json').read_text());tag=old_state['uuid'];bundle=Path(old_state['bundle']).resolve();data=bundle/'Data'
         assert not old_state['saved_data_used'] and bundle.parent==guest and bundle.name=='Mobile-Browser-'+tag[:8]+'.utm'
+        assert (data/'blank.img').stat().st_size==a.vault_mib*1024*1024,'existing disposable size differs; do not grow a populated vault'
         installed=json.loads((data/'build-manifest.json').read_text())
         assert installed.get('maps_os_unlock',False)==m.get('maps_os_unlock',False) and installed.get('map_import',False)==m.get('map_import',False) and installed.get('map_files',False)==m.get('map_files',False) and installed.get('map_large_import',False)==m.get('map_large_import',False),'refuse cross-format disk reuse'
         old_cfg=plistlib.loads((bundle/'config.plist').read_bytes())
@@ -53,7 +54,7 @@ def main():
     shutil.copyfile(guest/'loader.img',data/'loader.img')
     shutil.copyfile(guest/'build.json',data/'build-manifest.json')
     if not a.reuse:
-        with (data/'blank.img').open('wb') as f:f.truncate(64*1024*1024)
+        with (data/'blank.img').open('wb') as f:f.truncate(a.vault_mib*1024*1024)
         subprocess.run(['sgdisk','--clear','--new=1:2048:0','--typecode=1:0700',str(data/'blank.img')],stdout=subprocess.DEVNULL,check=True)
     if m.get('map_storage'):
         from map_storage_fixture import configure

@@ -8,6 +8,7 @@
 #include "search.h"
 #include "address_search.h"
 #include "walk.h"
+#include "walk_paged.h"
 static struct map_directory bundle_directory,runtime_directory;
 static uint8_t bundle_directory_raw[MAP_DIRECTORY_BYTES];
 static unsigned runtime_region=MAP_REGION_COUNT;
@@ -26,7 +27,10 @@ static bool bundle_validate(unsigned which){
   }return true;
  }
  double bounds[]={bundle_directory.bounds[0]-bundle_directory.origin[0]-.001,bundle_directory.bounds[1]-bundle_directory.origin[1]-.001,bundle_directory.bounds[2]-bundle_directory.origin[0]+.001,bundle_directory.bounds[3]-bundle_directory.origin[1]+.001};unsigned count;
- if(which==MAP_PAGE_COUNT+2)return bundle_directory.routing&&walk_graph_read(NULL,p,target_length,bounds);
+ if(which==MAP_PAGE_COUNT+2){
+  if(bundle_directory.routing_paged){double b[4];for(unsigned i=0;i<4;i++)b[i]=bundle_directory.bounds[i]-bundle_directory.origin[i%2];uint8_t hash[32];if(target_length<WPG_PAGE)return false;map_sha256(p,WPG_PAGE,hash);return !memcmp(hash,bundle_directory.routing_root,32)&&wpg_file_read(p,target_length,b,bundle_directory.origin);}
+  return bundle_directory.routing&&walk_graph_read(NULL,p,target_length,bounds);
+ }
  if(bundle_directory.address_index){
   static struct map_address_header h;uint8_t hash[32];if(target_length<MAP_ADDRESS_HEADER||!map_address_header_read(&h,p,MAP_ADDRESS_HEADER)||target_length!=MAP_ADDRESS_HEADER+(size_t)h.pages*MAP_ADDRESS_PAGE)return false;
   map_sha256(p,MAP_ADDRESS_HEADER,hash);if(memcmp(hash,bundle_directory.search_root,32))return false;

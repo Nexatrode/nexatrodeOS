@@ -101,7 +101,7 @@ static void complete(void) {
     uint16_t next=u[1];if(next==used){page()->io.empty_irqs++;return;}
     atomic_thread_fence(memory_order_seq_cst);
     uint32_t *entry=(void*)(dma+0x204+(used%8)*8);
-    unsigned expected=(phase==1||phase==2||phase==5||phase==8||phase==10||phase==12||phase==32)?(unsigned)amount+1:1;
+    unsigned expected=(phase==1||phase==2||phase==5||phase==8||phase==10||phase==12||phase==32||phase==34)?(unsigned)amount+1:1;
     if(!busy||(uint16_t)(next-used)!=1||entry[0]!=0||entry[1]!=expected||dma[0x310]!=0){online=false;if(busy)done(MAP_STORE_IO);return;}
     used=next;
     struct map_io_times *io=&page()->io;uint64_t waited=irq_at-submitted_at;io->wait_us+=waited;
@@ -109,6 +109,7 @@ static void complete(void) {
     if(waited>io->max_wait_us){io->max_wait_us=waited;io->worst[0]=submitted_at;io->worst[1]=irq_at;io->worst[2]=amount;io->worst[3]=phase;}
 #ifdef MAP_IMPORT
     #ifdef MAP_LARGE_IMPORT
+    if(phase==34){dma_read((void*)map_store_bytes,dma+0x1000,WPG_PAGE);walk_page_complete();return;}
     if(bundle_complete())return;
     #endif
     if(local_complete())return;
@@ -186,7 +187,7 @@ void notified(microkit_channel channel) {
 #endif
 #ifdef MAP_IMPORT
     #ifdef MAP_LARGE_IMPORT
-    if(p->command==MAP_STORE_DIRECTORY)walk_cached=false;
+    if(p->command==MAP_STORE_DIRECTORY)walk_cached=walk_paged_cached=false;
     if((p->command==MAP_STORE_ROUTE||p->command==MAP_STORE_ROUTE_STEP)&&p->region<MAP_REGION_COUNT){region=p->region;walk_request();return;}
     if(bundle_request(p->command))return;
     #endif
