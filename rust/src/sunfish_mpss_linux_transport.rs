@@ -240,6 +240,11 @@ impl<I: BootIo> BootTransport<I> {
 /* RULESET_CONTROL_BEGIN */
                 #[cfg(feature="sunfish-ruleset-control-window")]
                 ruleset_control:crate::qcom_glink_fifo::RulesetControlTrace::default(),
+/* RULESET_INGRESS_BEGIN */
+                #[cfg(feature="sunfish-ruleset-ingress-window")]
+                ruleset_ingress:crate::qcom_glink_fifo::RulesetIngress::default(),
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
 
                 #[cfg(feature = "sunfish-registry-prearm-io-trace")]

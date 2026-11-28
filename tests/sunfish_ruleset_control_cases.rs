@@ -22,7 +22,7 @@ fn ruleset_control_wire_and_complete_io_match_parent_with_grant_credit_and_close
 #[test]
 fn ruleset_control_request_arrival_bounds_are_original_and_clockless_stays_unknown(){
  for clocked in [false,true]{let(p,mut o,mut i,a,b)=rf_pending(clocked);
-  for(n,index)in [1,6].iter().enumerate(){let q=o.ruleset_control_trace().requests[n].unwrap();assert_eq!(q.record,o.startup_prerequisites().reads[*index].unwrap().record_sequence());if clocked{assert!(q.bounds.unwrap().first_visible.is_some());}else{assert!(q.bounds.is_none()||q.bounds.unwrap().first_visible.is_none());}}
+  for(n,index)in [1,6].iter().enumerate(){let q=o.ruleset_control_trace().requests[n].unwrap();assert_eq!(q.record,o.startup_prerequisites().reads[*index].unwrap().record_sequence());if clocked&&cfg!(feature="sunfish-ruleset-ingress-window"){assert!(q.bounds.unwrap().first_visible.is_some());}else{assert!(q.bounds.is_none()||q.bounds.unwrap().first_visible.is_none());}}
   let q=o.ruleset_control_trace().requests;mc_close(&p,&mut o,&mut i,0x24);assert_eq!(o.ruleset_control_trace().requests,q);
   acknowledge_outgoing_glink(&p,&mut o,&mut i,&b);assert_eq!(o.ruleset_control_trace().done_mask,2);acknowledge_outgoing_glink(&p,&mut o,&mut i,&a);assert_eq!(o.ruleset_control_trace().done_mask,3);
  }
@@ -48,7 +48,7 @@ fn ruleset_control_efs_first_opens_context_before_ruleset_and_keeps_original_bou
  let e=o.ruleset_control_trace().entries[0].unwrap();assert_eq!((e.flags,e.command,e.tag,e.d>>24),(0,9,0xa,4));
  o.service_tftp_server_check_step(&mut s,&mut i).unwrap();o.notified(8,&mut i).unwrap();let efs=p.take_tx();acknowledge_outgoing_glink(&p,&mut o,&mut i,&efs);
  let first=rf_send(&p,&mut o,&mut i,&mut s,0x21);acknowledge_outgoing_glink(&p,&mut o,&mut i,&first);let a=rf_send(&p,&mut o,&mut i,&mut s,0x21);let b=rf_send(&p,&mut o,&mut i,&mut s,0x23);
- for q in o.ruleset_control_trace().requests{assert!(q.unwrap().bounds.unwrap().first_visible.is_some());}
+ for q in o.ruleset_control_trace().requests{if cfg!(feature="sunfish-ruleset-ingress-window"){assert!(q.unwrap().bounds.unwrap().first_visible.is_some());}else{assert!(q.unwrap().bounds.is_none());}}
  acknowledge_outgoing_glink(&p,&mut o,&mut i,&a);acknowledge_outgoing_glink(&p,&mut o,&mut i,&b);assert_eq!(o.ruleset_control_trace().done_mask,3);
 }
 #[cfg(feature="sunfish-ruleset-control-window")]

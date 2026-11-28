@@ -123,4 +123,5 @@ include!("sunfish_startup_coverage_cases.rs");
 include!("sunfish_ruleset_handoff_cases.rs");
 include!("sunfish_ruleset_fifo_cases.rs");
 include!("sunfish_ruleset_control_cases.rs");
+include!("sunfish_ruleset_ingress_cases.rs");
 }

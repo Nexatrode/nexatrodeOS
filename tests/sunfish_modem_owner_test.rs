@@ -1941,8 +1941,10 @@ fn owner_announces_servreg_and_returns_bounded_domain_map_through_fifo() {
                 } else if cfg!(feature="sunfish-post-elf-mcfg-trace") {
                     (Some(110), Some(150), Some(170), Some(200))
                 } else {(Some(100), Some(140), Some(150), Some(160))};
+                #[cfg(not(feature="sunfish-ruleset-ingress-window"))]
                 assert_eq!((trace.received, trace.queued, trace.published, trace.done), clocks);
                 let extra = u64::from(cfg!(feature="sunfish-post-elf-mcfg-trace"))*10;
+                #[cfg(not(feature="sunfish-ruleset-ingress-window"))]
                 assert_eq!(trace.dispatch, qcom_modem_owner::ElfDispatchTiming {
                     receive_pass_end: Some(110+extra),
                     registry_entered: Some(120+extra),
@@ -1950,6 +1952,15 @@ fn owner_announces_servreg_and_returns_bounded_domain_map_through_fifo() {
                     #[cfg(feature = "sunfish-wlan-elf-registry-turns")]
                     turns: trace.dispatch.turns,
                 });
+                #[cfg(feature="sunfish-ruleset-ingress-window")]
+                {
+                    // The live history adds optional CPU clock reads from attach
+                    // onward. Verify the real event boundaries and ordering rather
+                    // than equating them with an older clock-call count.
+                    let times=[trace.received,trace.dispatch.receive_pass_end,trace.dispatch.registry_entered,trace.dispatch.selected,trace.queued,trace.published,trace.done].map(Option::unwrap);
+                    assert!(times.windows(2).all(|w|w[0]<=w[1]));
+                    assert!(times[0]<times[4]&&times[4]<times[5]&&times[5]<times[6]);
+                }
                 #[cfg(feature = "sunfish-wlan-elf-registry-turns")]
                 assert_eq!(trace.dispatch.turns.calls, 0);
             }

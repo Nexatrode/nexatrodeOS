@@ -2267,6 +2267,10 @@ impl<I: Io> Owner<I> {
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
     pub fn efs_reply_fifo(&self)->Option<fifo::EfsReplyFifo>{self.adapter.efs_reply_fifo()}
+/* RULESET_INGRESS_BEGIN */
+    #[cfg(feature="sunfish-ruleset-ingress-window")]
+    pub fn ruleset_ingress_report(&self,n:usize)->Option<&fifo::RulesetIngressReport>{self.adapter.ruleset_ingress_report(n)}
+/* RULESET_INGRESS_END */
 /* RULESET_CONTROL_BEGIN */
     #[cfg(feature="sunfish-ruleset-control-window")]
     pub fn ruleset_control_trace(&self)->&fifo::RulesetControlTrace{self.adapter.ruleset_control_trace()}

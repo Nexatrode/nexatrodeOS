@@ -1,5 +1,7 @@
 # Ruleset grant, credit and receive context
 
+**Correction after IMG_9823:** the request-arrival reuse described below did not keep its legacy history live past the original writer's close. Its later request absent/visible rows are not trustworthy. Current source disables that legacy projection and the [replacement live ingress capture](sunfish-ruleset-ingress-window.md) supplies a continuously maintained, freshness-checked history. The independent reply FIFO watches and actual accepted/committed control timeline remain valid. See the correction in [IMG_9823](sunfish-ruleset-control-window-IMG_9823.md); do not use its earlier derived1.760/3.028second request waits as measurements.
+
 The November27 RULESET REPLY FIFO result separates prompt transport consumption from late matching receipts. Ruleset2/3 crossed the modem's TX-tail boundary about6ms after publication, but their receipts were still absent7.193/6.086seconds later. Both receipts entered the same19ms RX visibility bracket after the host had processed their closes. Host processing after visibility then took306.877/567.683ms. Those are separate intervals; another generic writer-turn or slot-inventory page cannot identify the control dependency preceding receipt arrival.
 
 ## Offline comparison

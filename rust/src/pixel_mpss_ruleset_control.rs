@@ -1,7 +1,16 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* RULESET_INGRESS_BEGIN */
+#[cfg(feature="sunfish-ruleset-ingress-window")]
+#[path="pixel_mpss_ruleset_ingress.rs"]
+mod ingress;
+/* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* RULESET_INGRESS_BEGIN */
+  #[cfg(feature="sunfish-ruleset-ingress-window")]
+  {self.show_ruleset_ingress(d,owner);return;}
+/* RULESET_INGRESS_END */
   for n in 2..=28{d.replace_line(n,"");}d.replace_line(1,"RULESET CONTROL WINDOW");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};

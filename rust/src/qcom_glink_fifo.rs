@@ -75,6 +75,13 @@ mod ruleset_control;
 #[cfg(feature="sunfish-ruleset-control-window")]
 pub use ruleset_control::{RulesetControlTrace,RulesetControlEntry,RulesetRequestVisibility};
 /* RULESET_CONTROL_END */
+/* RULESET_INGRESS_BEGIN */
+#[cfg(feature="sunfish-ruleset-ingress-window")]
+#[path="qcom_fifo_ruleset_ingress.rs"]
+mod ruleset_ingress;
+#[cfg(feature="sunfish-ruleset-ingress-window")]
+pub use ruleset_ingress::{RulesetIngress,RulesetIngressReport,IngressWork};
+/* RULESET_INGRESS_END */
 use crate::qcom_glink_qmi::{
     self as core, Event, Published, Reply, RequestHandle, Session, TftpHandle, WriteError,
 };
@@ -1562,6 +1569,11 @@ struct Ring<I> {
 /* RULESET_CONTROL_BEGIN */
     #[cfg(feature="sunfish-ruleset-control-window")]
     ruleset_control:RulesetControlTrace,
+/* RULESET_INGRESS_BEGIN */
+    #[cfg(feature="sunfish-ruleset-ingress-window")]
+    ruleset_ingress:RulesetIngress,
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
 
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
@@ -1691,6 +1703,11 @@ impl<I: Io> Ring<I> {
 
     #[cfg_attr(feature="sunfish-wrq-post-return-callers",track_caller)]
     fn sample(&mut self) -> Result<(), Error> {
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        let ingress_a={self.ruleset_ingress_begin();self.ruleset_ingress_clock()};
+/* RULESET_INGRESS_END */
+
 /* RULESET_FIFO_BEGIN */
         #[cfg(feature="sunfish-ruleset-reply-fifo")]
         let ruleset_start=self.ruleset_reply.iter().flatten().any(|w|!w.window.trace.finished)
@@ -1745,6 +1762,11 @@ impl<I: Io> Ring<I> {
         self.observation()?;
         #[cfg(feature = "sunfish-wrq-validation-path")]
         let status_end=self.wrq_work_clock();
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        let ingress_b=self.ruleset_ingress_clock();
+/* RULESET_INGRESS_END */
+
         #[cfg(feature = "sunfish-glink-combined-cursor-sample")]
         let (rx, words) = self.io.cursor_snapshot()?;
         #[cfg(not(feature = "sunfish-glink-combined-cursor-sample"))]
@@ -1773,6 +1795,11 @@ impl<I: Io> Ring<I> {
         {
             return Err(Error::PeerOverrun);
         }
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        let ingress_c=self.ruleset_ingress_clock();
+/* RULESET_INGRESS_END */
+
         #[cfg(feature = "sunfish-wlan-first-oack-rx-fifo")]
         let old_rx_head = self.words[3];
         #[cfg(feature = "sunfish-tftp-tail-observer")]
@@ -1793,6 +1820,10 @@ impl<I: Io> Ring<I> {
         self.words = new;
         self.rx_bytes = rx;
         self.barrier_observation(Barrier::Acquire)?;
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        {let end=self.ruleset_ingress_clock();self.ingress_sample(old_rx_head,rx,new,[ingress_a,ingress_b,ingress_c,end]);}
+/* RULESET_INGRESS_END */
         #[cfg(feature = "sunfish-wrq-validation-path")]
         {
             let end=self.wrq_work_clock();
@@ -2197,6 +2228,11 @@ impl<I: Io> Ring<I> {
 /* RULESET_CONTROL_BEGIN */
         #[cfg(feature="sunfish-ruleset-control-window")]
         self.observe_ruleset_control_tx(record);
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        self.ingress_tx(record);
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
         Ok(true)
     }
@@ -2413,6 +2449,11 @@ impl<I: Io> Adapter<I> {
 /* RULESET_CONTROL_BEGIN */
                 #[cfg(feature="sunfish-ruleset-control-window")]
                 ruleset_control:crate::qcom_glink_fifo::RulesetControlTrace::default(),
+/* RULESET_INGRESS_BEGIN */
+                #[cfg(feature="sunfish-ruleset-ingress-window")]
+                ruleset_ingress:crate::qcom_glink_fifo::RulesetIngress::default(),
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
 
                 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
@@ -3372,6 +3413,11 @@ impl<I: Io> Adapter<I> {
 /* RULESET_CONTROL_BEGIN */
             #[cfg(feature="sunfish-ruleset-control-window")]
             self.observe_ruleset_control_rx(first.len,true,control_before);
+/* RULESET_INGRESS_BEGIN */
+            #[cfg(feature="sunfish-ruleset-ingress-window")]
+            self.observe_ruleset_ingress_rx(first.len,true,control_before);
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
             let queue = &mut self.ring.control.as_mut().unwrap().early;
             queue.rotate_left(1);
@@ -3457,6 +3503,11 @@ impl<I: Io> Adapter<I> {
 /* RULESET_CONTROL_BEGIN */
             #[cfg(feature="sunfish-ruleset-control-window")]
             self.observe_ruleset_control_rx(size,false,ruleset_reply::INDICES.map(|i|self.session.startup_prerequisites().reads[i].map(|r|(r.record_sequence(),r.flags))));
+/* RULESET_INGRESS_BEGIN */
+            #[cfg(feature="sunfish-ruleset-ingress-window")]
+            self.observe_ruleset_ingress_rx(size,false,ruleset_reply::INDICES.map(|i|self.session.startup_prerequisites().reads[i].map(|r|(r.record_sequence(),r.flags))));
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
             self.consume_received(size, false)?;
             self.quarantined = false;
@@ -3520,6 +3571,11 @@ impl<I: Io> Adapter<I> {
 /* RULESET_CONTROL_BEGIN */
         #[cfg(feature="sunfish-ruleset-control-window")]
         self.observe_ruleset_control_rx(size,false,ruleset_before);
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        self.observe_ruleset_ingress_rx(size,false,ruleset_before);
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
 
         #[cfg(feature = "sunfish-first-wrq-spare-oack")]
@@ -4350,6 +4406,11 @@ impl<I: Io> Adapter<I> {
 /* RULESET_CONTROL_BEGIN */
         #[cfg(feature="sunfish-ruleset-control-window")]
         self.bind_ruleset_control_records();
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        self.bind_ruleset_ingress();
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
 
 /* RECEIPT_FIFO_BEGIN */
@@ -4788,6 +4849,11 @@ impl<I: Io> Adapter<I> {
 /* RULESET_CONTROL_BEGIN */
         #[cfg(feature="sunfish-ruleset-control-window")]
         {self.ring.ruleset_control=RulesetControlTrace::default();}
+/* RULESET_INGRESS_BEGIN */
+        #[cfg(feature="sunfish-ruleset-ingress-window")]
+        {self.ring.ruleset_ingress=RulesetIngress::default();}
+/* RULESET_INGRESS_END */
+
 /* RULESET_CONTROL_END */
 
         #[cfg(feature = "sunfish-registry-prearm-io-trace")]

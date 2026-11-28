@@ -36,6 +36,10 @@ impl RulesetControlTrace {
   else{self.entries[32..].rotate_left(1);self.entries[63]=Some(e);self.omitted=self.omitted.saturating_add(1);}
  }
 }
+/* RULESET_INGRESS_BEGIN */
+#[cfg(feature="sunfish-ruleset-ingress-window")]
+impl RulesetRequestVisibility {pub(super) fn matches_handle(&self,h:TftpHandle)->bool{self.handle==h}}
+/* RULESET_INGRESS_END */
 impl<I:Io> Adapter<I>{
  pub fn ruleset_control_trace(&self)->&RulesetControlTrace{&self.ring.ruleset_control}
  pub(super) fn bind_ruleset_control_records(&mut self){
@@ -57,7 +61,7 @@ impl<I:Io> Adapter<I>{
   for(n,index)in ruleset_reply::INDICES.iter().enumerate(){
    let Some(r)=reads.reads[*index] else{continue;};
    if t.requests[n].is_none()&&before[n].is_none(){
-    let bounds=if cached{None}else{self.ring.rx_bytes.and_then(|length|self.ring.registration_rx.as_ref().and_then(|w|w.bounds(ring_distance(self.ring.words[2],self.ring.words[3],length),size)))};
+    let bounds=None; // RULESET_INGRESS_REPAIRED: frozen legacy history is not an arrival source.
     t.requests[n]=Some(RulesetRequestVisibility{record:r.record_sequence(),bounds,handle:r.observation_handle()});
    }
    let Some(record)=r.record_sequence()else{continue;};
@@ -83,6 +87,20 @@ const _:()={assert!(::core::mem::size_of::<RulesetControlEntry>()<=80);assert!(:
 #[cfg(all(test,mpss_glink_transport_tests))]
 mod tests {
  use super::*;
+/* RULESET_INGRESS_BEGIN */
+ #[test]fn ruleset_control_source_proof_frozen_registration_history_can_alias_new_bytes(){
+  use ::core::sync::atomic::{AtomicU64,Ordering};static CLOCK:AtomicU64=AtomicU64::new(1000);
+  let(mut a,p,_,_)=crate::qcom_glink_fifo::mcfg_idle_fixture(None);
+  a.ring.first_server_check_clock=Some(||CLOCK.fetch_add(1,Ordering::Relaxed));
+  a.ring.track_first_wrq=false;a.ring.track_ipa_announcement=false;a.ring.init_close.close_end=Some(3);
+  let mut old=ServerCheckRxWindow::new(8,Some(10));old.finish(8,8);a.ring.registration_rx=Some(old);
+  p.push(&[13,0,0,0,0,0,0,0]);a.revalidate(1).unwrap();
+  let old=a.ring.registration_rx.as_ref().unwrap();assert_eq!(old.head,8);
+  let unread=ring_distance(a.ring.words[2],a.ring.words[3],a.ring.rx_bytes.unwrap());assert_eq!(unread,8);
+  assert_eq!(old.bounds(unread,8).unwrap().first_visible,Some(10));
+  println!("FROZEN_HISTORY_ALIAS_PROVEN: a newly appended checked record maps to old timestamp10; clocks are now >=1000");
+ }
+/* RULESET_INGRESS_END */
  #[test]fn ruleset_control_keeps_first_half_and_recent_half_then_freezes(){
   let mut t=RulesetControlTrace::default();t.active=true;
   for id in 0..70{let b=[6,0,2,0,id,0,0,0];t.record(RulesetControlEntry::read(&b,false,false,None));}
