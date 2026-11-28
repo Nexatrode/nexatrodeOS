@@ -832,3 +832,13 @@ compares the native solver with an independent Python heapq oracle and tests
 access policy, distinct-node crossings, direction, disconnection, identical/far
 endpoints, cancellation and malformed graphs under ASan/UBSan. The live test uses
 fresh desktop/mobile fixtures with public data; no installed personal VM is used.
+
+`docs/maps-walking-verification.json` records the exact live UTM-tested snapshot.
+A subsequent host-only package fix keeps the region update generation independent
+of the walking graph format version. `tests/maps_walk_pack_test.py` checks this
+regression; `docs/maps-walking-package-verification.json` records regenerated v1/v2
+packages passing the native sanitizer import/crash checks. The v1 package is
+byte-identical to the live-tested input, and guest sources/ELFs are unchanged by
+this packaging fix. The exact-build auditor intentionally requires matching
+staged source fingerprints; it must run against the tested snapshot or a newly
+built and tested stage, rather than accepting changed build tools silently.

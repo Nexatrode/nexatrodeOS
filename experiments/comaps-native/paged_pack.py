@@ -18,7 +18,7 @@ def package(spatial,search,profile,name,region,version,output,*,routing=None):
     q=profile['search'];segments.append(dict(q,offset=at,bounds=[0.,0.,0.,0.]));at+=(q['bytes']+511)&~511
     if routing is not None:
         assert q.get('header_sha256');rp=Path(routing).resolve();assert rp.is_relative_to(HERE.parents[1]/'build') and not Path(routing).is_symlink();n=rp.stat().st_size;assert 128<=n<=3*1024*1024
-        raw=rp.read_bytes();assert raw[:8]==b'NXWALK01';version,nodes,arcs,ns,es,hs=struct.unpack_from('<6I',raw,8);assert version==1 and 2<=nodes<=65536 and 0<arcs<=196608 and (ns,es,hs)==(16,8,128) and n==128+nodes*16+arcs*8
+        raw=rp.read_bytes();assert raw[:8]==b'NXWALK01';graph_version,nodes,arcs,ns,es,hs=struct.unpack_from('<6I',raw,8);assert graph_version==1 and 2<=nodes<=65536 and 0<arcs<=196608 and (ns,es,hs)==(16,8,128) and n==128+nodes*16+arcs*8
         segments.append(dict(offset=at,bytes=n,sha256=hashlib.sha256(rp.read_bytes()).hexdigest(),bounds=profile['bounds']));at+=(n+511)&~511
     assert DIRECTORY<at<=LIMIT
     struct.pack_into('<8sIIQ2d4d16sQ',directory,0,b'NXMPGD01',3 if routing is not None else 2 if q.get('header_sha256') else 1,65,at,*profile['origin'],*profile['bounds'],local.identity(name),version)

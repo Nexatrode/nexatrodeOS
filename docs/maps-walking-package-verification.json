@@ -1,0 +1,34 @@
+{
+  "passed": true,
+  "scope": "Host packaging generation correction only; guest sources and ELF artifacts unchanged. Original live UTM report records the preceding tested snapshot.",
+  "checks": [
+    {
+      "mode": "desktop-apps",
+      "generation": 1,
+      "sha256": "a855d6a9755dbc03aeee8b0060f99dc22a39baed6d85782ac129b53ce68d69ea",
+      "identical_to_live_test_package": true,
+      "import_check": "PASS paged source=19302912 bytes peak_workspace=4407296 bytes, all pages/search, cancellation, structural corruption, commit crash cuts and untouched private banks"
+    },
+    {
+      "mode": "desktop-apps",
+      "generation": 2,
+      "sha256": "cdecdfde9f05db486d9d6b724d54d9ccd89a83e4a511af8d765a94d48eb59a30",
+      "identical_to_live_test_package": false,
+      "import_check": "PASS paged source=19302912 bytes peak_workspace=4407296 bytes, all pages/search, cancellation, structural corruption, commit crash cuts and untouched private banks"
+    },
+    {
+      "mode": "mobile-browser",
+      "generation": 1,
+      "sha256": "a855d6a9755dbc03aeee8b0060f99dc22a39baed6d85782ac129b53ce68d69ea",
+      "identical_to_live_test_package": true,
+      "import_check": "PASS paged source=19302912 bytes peak_workspace=4407296 bytes, all pages/search, cancellation, structural corruption, commit crash cuts and untouched private banks"
+    },
+    {
+      "mode": "mobile-browser",
+      "generation": 2,
+      "sha256": "cdecdfde9f05db486d9d6b724d54d9ccd89a83e4a511af8d765a94d48eb59a30",
+      "identical_to_live_test_package": false,
+      "import_check": "PASS paged source=19302912 bytes peak_workspace=4407296 bytes, all pages/search, cancellation, structural corruption, commit crash cuts and untouched private banks"
+    }
+  ]
+}
