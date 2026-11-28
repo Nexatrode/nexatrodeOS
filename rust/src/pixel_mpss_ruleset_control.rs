@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+#[path="pixel_mpss_ruleset_schedule.rs"]
+mod schedule;
+/* RULESET_SCHEDULE_END */
 /* RULESET_INGRESS_BEGIN */
 #[cfg(feature="sunfish-ruleset-ingress-window")]
 #[path="pixel_mpss_ruleset_ingress.rs"]
@@ -7,6 +12,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* RULESET_SCHEDULE_BEGIN */
+  #[cfg(feature="sunfish-ruleset-reply-schedule")]
+  {self.show_ruleset_schedule(d,owner);return;}
+/* RULESET_SCHEDULE_END */
 /* RULESET_INGRESS_BEGIN */
   #[cfg(feature="sunfish-ruleset-ingress-window")]
   {self.show_ruleset_ingress(d,owner);return;}

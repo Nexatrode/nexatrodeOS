@@ -4,6 +4,8 @@ ROOT=Path(__file__).resolve().parents[1];BASE='20b0de3e'
 LEGACY='let bounds=if cached{None}else{self.ring.rx_bytes.and_then(|length|self.ring.registration_rx.as_ref().and_then(|w|w.bounds(ring_distance(self.ring.words[2],self.ring.words[3],length),size)))};'
 REPAIRED='let bounds=None; // RULESET_INGRESS_REPAIRED: frozen legacy history is not an arrival source.'
 def without_ruleset_ingress(path,s):
+ from sunfish_ruleset_schedule_source_test import without_ruleset_schedule
+ s=without_ruleset_schedule(path,s)
  s=re.sub(r'/\* RULESET_INGRESS_BEGIN \*/\n.*?/\* RULESET_INGRESS_END \*/\n\n?','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-ruleset-ingress-window = ["sunfish-ruleset-control-window"]\n','')
  if path=='rust/src/qcom_fifo_ruleset_control.rs':s=s.replace(REPAIRED,LEGACY)

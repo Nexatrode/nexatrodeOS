@@ -2264,6 +2264,10 @@ impl<I: Io> Owner<I> {
 /* STARTUP_PREREQ_BEGIN */
 #[cfg(feature="sunfish-startup-prerequisites")]
     pub fn startup_prerequisites(&self)->&crate::qcom_glink_qmi::StartupPrerequisites{self.adapter.startup_prerequisites()}
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+    pub fn ruleset_schedule(&self,n:usize)->Option<&crate::qcom_glink_qmi::RulesetSchedule>{self.adapter.ruleset_schedule(n)}
+/* RULESET_SCHEDULE_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
     pub fn efs_reply_fifo(&self)->Option<fifo::EfsReplyFifo>{self.adapter.efs_reply_fifo()}

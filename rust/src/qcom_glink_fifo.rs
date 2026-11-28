@@ -2603,6 +2603,10 @@ impl<I: Io> Adapter<I> {
 /* STARTUP_PREREQ_BEGIN */
 #[cfg(feature="sunfish-startup-prerequisites")]
     pub fn startup_prerequisites(&self)->&core::StartupPrerequisites{self.session.startup_prerequisites()}
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+    pub fn ruleset_schedule(&self,n:usize)->Option<&core::RulesetSchedule>{self.session.ruleset_schedule(n)}
+/* RULESET_SCHEDULE_END */
 #[cfg(feature="sunfish-startup-prerequisites")]
     pub(crate) fn observe_startup_dispatch(&mut self,h:&core::TftpHandle,r:Result<crate::qcom_tftp_server_check::Reply,crate::qcom_tftp_server_check::Error>,b:&[u8]){self.session.observe_startup_dispatch(h,r,b)}
 /* STARTUP_PREREQ_END */

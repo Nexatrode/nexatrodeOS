@@ -1,5 +1,12 @@
 //! Bounded first-two ruleset/modem_efs reply observations, independent of ELF/MCFG.
 use super::*;
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+#[path="qcom_ruleset_schedule.rs"]
+mod schedule;
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+pub use schedule::RulesetSchedule;
+/* RULESET_SCHEDULE_END */
 #[derive(Clone,Copy,Debug)]
 pub struct StartupRead {
  handle:TftpHandle,record:Option<crate::qcom_qrtr_flow::Reservation>,slot:Option<usize>,

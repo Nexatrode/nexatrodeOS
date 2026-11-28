@@ -62,6 +62,10 @@ pub use post_elf_mcfg::{PostElfMcfgTrace, PostMcfgRequest, McfgOptionIds, McfgWi
 mod startup_prerequisites;
 #[cfg(feature="sunfish-startup-prerequisites")]
 pub use startup_prerequisites::{StartupPrerequisites,StartupRead};
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+pub use startup_prerequisites::RulesetSchedule;
+/* RULESET_SCHEDULE_END */
 /* STARTUP_PREREQ_END */
 
 #[cfg(feature = "sunfish-linux-ipa-qmi")]
@@ -1051,6 +1055,10 @@ pub struct Session {
 /* STARTUP_PREREQ_BEGIN */
 #[cfg(feature="sunfish-startup-prerequisites")]
     startup_prerequisites: StartupPrerequisites,
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+    ruleset_schedule:[RulesetSchedule;2],
+/* RULESET_SCHEDULE_END */
 /* STARTUP_PREREQ_END */
     #[cfg(feature="sunfish-elf-window-trace")]
     elf_window:Option<ElfWindowTrace>,
@@ -2045,6 +2053,10 @@ impl Session {
 /* STARTUP_PREREQ_BEGIN */
 #[cfg(feature="sunfish-startup-prerequisites")]
             startup_prerequisites: StartupPrerequisites::default(),
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+            ruleset_schedule:Default::default(),
+/* RULESET_SCHEDULE_END */
 /* STARTUP_PREREQ_END */
             #[cfg(feature="sunfish-elf-window-trace")]
             elf_window:None,
@@ -3002,6 +3014,10 @@ impl Session {
 /* STARTUP_PREREQ_BEGIN */
 #[cfg(feature="sunfish-startup-prerequisites")]
         { self.startup_prerequisites = StartupPrerequisites::default(); }
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+        {self.ruleset_schedule=Default::default();}
+/* RULESET_SCHEDULE_END */
 /* STARTUP_PREREQ_END */
         #[cfg(feature="sunfish-elf-window-trace")]
         {self.elf_window=None;}
@@ -8389,6 +8405,10 @@ impl Session {
         let init_target = self.observe_ipa_init_publish_pass();
         #[cfg(feature = "sunfish-ipa-registration-tx-trace")]
         let registration_target = self.observe_registration_pass(registration_started);
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+        self.begin_ruleset_schedule(!ordinary);
+/* RULESET_SCHEDULE_END */
         // A single bounded request must not wait behind an unending stream
         // of receive-control records. If any queued data can use an existing
         // intent, preserve the regular completion/control priorities instead.
@@ -8421,6 +8441,10 @@ impl Session {
                 #[cfg(feature = "sunfish-registry-conversion-lifetime-trace")]
                 self.observe_conversion_callback(conversion_choice);
                 let result = writer(&record[..8]);
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+                self.finish_ruleset_schedule(None,&record[..8],match result{Ok(())=>1,Err(WriteError::WouldBlock)=>2,Err(WriteError::Uncertain)=>3});
+/* RULESET_SCHEDULE_END */
                 #[cfg(feature="sunfish-elf-writer-trace")]
                 self.elf_writer_header(&record[..8],result);
                 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
@@ -8700,6 +8724,10 @@ impl Session {
             self.observe_registration_done_turn(0, Ok(()));
             #[cfg(feature = "sunfish-wlan-elf-publish-trace")]
             self.observe_registry_publication(PublishChoice::Idle, false);
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+            self.finish_ruleset_schedule(None,&[],5);
+/* RULESET_SCHEDULE_END */
             return if self
                 .transmit
                 .iter()
@@ -8929,6 +8957,10 @@ impl Session {
                 }
                 #[cfg(feature="sunfish-elf-writer-trace")]
                 self.end_elf_writer_yield();
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+                self.finish_ruleset_schedule(match &commit{Commit::Data(i,..)=>Some(*i),_=>None},&record[..size],4);
+/* RULESET_SCHEDULE_END */
                 return Ok(None);
             }
         }
@@ -9070,6 +9102,10 @@ impl Session {
         }
 /* READY_HANDOFF_END */
         let result = writer(&record[..size]);
+/* RULESET_SCHEDULE_BEGIN */
+#[cfg(feature="sunfish-ruleset-reply-schedule")]
+        self.finish_ruleset_schedule(match &commit{Commit::Data(i,..)=>Some(*i),_=>None},&record[..size],match result{Ok(())=>1,Err(WriteError::WouldBlock)=>2,Err(WriteError::Uncertain)=>3});
+/* RULESET_SCHEDULE_END */
 /* TX3_RETURN_BEGIN */
         #[cfg(feature="sunfish-tx3-own-return-turn")]
         if result.is_ok() && let Some((slot,_))=borrowed_tx3_return {
