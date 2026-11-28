@@ -23,10 +23,12 @@ def main():
     p.add_argument('--maps-os-unlock',action='store_true',help='fresh wrapped OS vault; supervised Maps key/memory lock lifecycle')
     p.add_argument('--gated-agent',type=Path,help='public test-only SimpleX ELF with simplex_wait_for_vault; required for the OS-unlock profile')
     p.add_argument('--map-import',action='store_true',help='fresh local-pack import and transactional update fixture')
+    p.add_argument('--map-address-index',type=Path,help='public NXADDR01 index for disposable Liechtenstein Files fixtures')
     p.add_argument('--map-large-import',action='store_true',help='stream bounded paged-region bundles through Files on a fresh 384 MiB map disk')
     p.add_argument('--map-files-fixture',action='store_true',help='seed only public disposable sample packs; never personal data')
     p.add_argument('--map-files',action='store_true',help='trusted selected-file picker with public disposable sample files')
     a=p.parse_args();inputs=a.inputs.resolve();out=a.output.resolve()
+    if a.map_address_index and not a.map_large_import:p.error('--map-address-index requires --map-large-import')
     if a.map_large_import and not a.map_files:p.error('--map-large-import requires --map-files')
     if a.map_files_fixture and not a.map_files:p.error('--map-files-fixture requires --map-files')
     if a.map_files and not a.map_import:p.error('--map-files requires --map-import')
@@ -121,7 +123,7 @@ def main():
     if a.maps:
         spec=importlib.util.spec_from_file_location('shared_maps_adapter',ROOT/'experiments/desktop-apps/maps.py')
         maps=importlib.util.module_from_spec(spec);spec.loader.exec_module(maps)
-        map_pin=maps.build(ROOT,out,inputs,run,mobile=True,storage=a.map_storage,private=a.map_private,session=a.maps_os_unlock,importing=a.map_import,files=a.map_files,files_fixture=a.map_files_fixture,large=a.map_large_import)
+        map_pin=maps.build(ROOT,out,inputs,run,mobile=True,storage=a.map_storage,private=a.map_private,session=a.maps_os_unlock,importing=a.map_import,files=a.map_files,files_fixture=a.map_files_fixture,large=a.map_large_import,address_index=a.map_address_index)
         maps.attach_mobile(system,pd('slint_ui'),mapping,region,channel,storage=a.map_storage,private=a.map_private)
         if a.map_files:
             spec=importlib.util.spec_from_file_location('files_picker_build',ROOT/'experiments/files-picker/build.py');picker=importlib.util.module_from_spec(spec);spec.loader.exec_module(picker)

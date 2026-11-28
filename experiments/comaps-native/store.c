@@ -90,6 +90,9 @@ static void read_next(void) {
 #include "large_store.h"
 #endif
 #include "files_store.h"
+#ifdef MAP_LARGE_IMPORT
+#include "address_store.h"
+#endif
 #endif
 #endif
 static void complete(void) {
@@ -131,6 +134,8 @@ static void complete(void) {
         if(memcmp(digest,target_digest,32)){done(MAP_STORE_CORRUPT);return;}
 #ifdef MAP_LARGE_IMPORT
         if(!bundle_directory_loaded()){done(MAP_STORE_CORRUPT);return;}
+        if(!address_complete()){done(MAP_STORE_CORRUPT);return;}
+        if(page()->command==MAP_STORE_QUERY)return;
 #endif
 #ifdef MAP_IMPORT
         if(page()->command==MAP_IMPORT_READ)import_ready=true;
@@ -184,7 +189,7 @@ void notified(microkit_channel channel) {
 #endif
     if(p->command==MAP_STORE_BOOT){phase=1;if(!submit(0,0,8192))done(MAP_STORE_IO);return;}
     if(p->region>=MAP_REGION_COUNT){region=0;done(MAP_STORE_INVALID);return;}region=(unsigned)p->region;
-    if(p->command==MAP_STORE_LOAD||p->command==MAP_STORE_PAGE||p->command==MAP_STORE_SEARCH){
+    if(p->command==MAP_STORE_LOAD||p->command==MAP_STORE_PAGE||p->command==MAP_STORE_SEARCH||p->command==MAP_STORE_QUERY){
         readable=false;phase=2;offset=0;page()->progress=page()->read_us=page()->hash_us=0;read_start=us();chunk=0;
         target_length=map_regions[region].length;target_offset=MAP_FILE_OFFSET(region);target_digest=map_regions[region].digest;
 #ifdef MAP_IMPORT
@@ -193,8 +198,9 @@ void notified(microkit_channel channel) {
 #endif
 #ifdef MAP_LARGE_IMPORT
         if(local_regions[region].present==2){
-            if(runtime_region!=region||(p->command!=MAP_STORE_SEARCH&&p->command!=MAP_STORE_PAGE)||(p->command==MAP_STORE_PAGE&&p->chunk>=MAP_PAGE_COUNT)){done(MAP_STORE_INVALID);return;}
-            chunk=p->command==MAP_STORE_PAGE?p->chunk:MAP_PAGE_COUNT;const struct map_segment*s=&runtime_directory.segments[chunk];target_length=s->length;target_offset=MAP_IMPORT_EXTENT(region,local_regions[region].bank)+s->offset;target_digest=s->digest;if(p->command==MAP_STORE_SEARCH)chunk=0;read_next();return;
+            if(runtime_region!=region||(p->command!=MAP_STORE_SEARCH&&p->command!=MAP_STORE_PAGE&&p->command!=MAP_STORE_QUERY)||(p->command==MAP_STORE_PAGE&&p->chunk>=MAP_PAGE_COUNT)){done(MAP_STORE_INVALID);return;}
+            if(p->command==MAP_STORE_QUERY){address_request();return;}
+            chunk=p->command==MAP_STORE_PAGE?p->chunk:MAP_PAGE_COUNT;const struct map_segment*s=&runtime_directory.segments[chunk];target_length=s->length;target_offset=MAP_IMPORT_EXTENT(region,local_regions[region].bank)+s->offset;target_digest=s->digest;if(p->command==MAP_STORE_SEARCH){chunk=0;address_ready=false;if(runtime_directory.address_index){target_length=MAP_ADDRESS_HEADER;target_digest=runtime_directory.search_root;}}read_next();return;
         }
 #endif
         if(p->command==MAP_STORE_SEARCH){

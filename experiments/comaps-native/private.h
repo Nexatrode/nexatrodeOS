@@ -36,6 +36,9 @@ static void private_io(unsigned command,unsigned bank){
     p->command=command;p->region=bank;p->length=0;p->requested_us=us();__atomic_store_n(&p->sequence,private_sequence,__ATOMIC_RELEASE);microkit_notify(2);changed=true;
 }
 static void private_begin(void){
+    #ifdef MAP_LARGE_IMPORT
+    if(address_loading)return;
+#endif
     if(storage_state==1||storage_state==3||private_busy)return;
     search_close();region_picker=false;private_viewed=0;private_clear_input();private_last_activity=us()/1000;
     if(mp_opened()){private_mode=1;private_status="Tap a place to open";}

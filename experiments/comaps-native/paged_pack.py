@@ -17,7 +17,8 @@ def package(spatial,search,profile,name,region,version,output):
     assert len(segments)==65
     q=profile['search'];segments.append(dict(q,offset=at,bounds=[0.,0.,0.,0.]));at+=(q['bytes']+511)&~511
     assert DIRECTORY<at<=LIMIT
-    struct.pack_into('<8sIIQ2d4d16sQ',directory,0,b'NXMPGD01',1,65,at,*profile['origin'],*profile['bounds'],local.identity(name),version)
+    struct.pack_into('<8sIIQ2d4d16sQ',directory,0,b'NXMPGD01',2 if q.get('header_sha256') else 1,65,at,*profile['origin'],*profile['bounds'],local.identity(name),version)
+    if q.get('header_sha256'):directory[96:128]=bytes.fromhex(q['header_sha256'])
     for i,s in enumerate(segments):SEGMENT.pack_into(directory,256+i*80,s['offset'],s['bytes'],bytes.fromhex(s['sha256']),*s['bounds'])
     header=bytearray(4096);struct.pack_into('<8sIIQQ16s64s32s',header,0,b'NXMRPK02',2,region,version,at,local.identity(name),local.name_bytes(name),hashlib.sha256(directory).digest());header[256:288]=hashlib.sha256(header[:256]).digest()
     # Build-time packaging streams public files as well; no whole-container read.
@@ -31,11 +32,22 @@ def package(spatial,search,profile,name,region,version,output):
     assert output.stat().st_size==4096+at
     return dict(bytes=4096+at,body_bytes=at,largest_page=max(s['bytes'] for s in segments),directory_sha256=hashlib.sha256(directory).hexdigest(),segments=len(segments))
 
-def initialize(stage,catalog):
+def initialize(stage,catalog,*,address_index=None):
     assert (stage/'.disposable-build').is_file() and not (stage/'maps.img').is_symlink()
     spatial=stage/'spatial';profile=json.loads((spatial/'Liechtenstein-profile.json').read_text());dest=stage/'local-packs'
+    names=spatial/'Liechtenstein.nxsearch'
+    if address_index is not None:
+        import shutil
+        from struct import unpack_from
+        source=Path(address_index).resolve();assert source.is_relative_to(Path(__file__).resolve().parents[2]/'build') and not source.is_symlink()
+        raw=source.read_bytes();assert raw[:8]==b'NXADDR01' and len(raw)<=local.LIMIT
+        schema,count,pages,record,page_bytes,header=unpack_from('<6I',raw,8)
+        assert schema==1 and 0<count<=30720 and pages==(count+63)//64 and record==256 and page_bytes==16384 and header==32768 and len(raw)==header+pages*page_bytes
+        names=spatial/'Addresses.nxsearch';shutil.copyfile(source,names)
+        profile['search']=dict(bytes=len(raw),records=count,sha256=hashlib.sha256(raw).hexdigest(),header_sha256=hashlib.sha256(raw[:header]).hexdigest())
+        catalog['address_search']=dict(profile['search'],pages=pages,page_bytes=page_bytes,input_path=str(source))
     descriptions=[]
-    for v in (1,2):descriptions.append(package(spatial/'Liechtenstein.nxmap',spatial/'Liechtenstein.nxsearch',profile,'Local Liechtenstein',3,v,dest/f'liechtenstein-paged-v{v}.nxregion'))
+    for v in (1,2):descriptions.append(package(spatial/'Liechtenstein.nxmap',names,profile,'Local Liechtenstein',3,v,dest/f'liechtenstein-paged-v{v}.nxregion'))
     with (stage/'maps.img').open('r+b') as f:f.truncate(DISK_BYTES);f.flush();os.fsync(f.fileno())
     catalog.update(pack_bytes=DISK_BYTES,large_import=True,large_sources=descriptions)
     h=hashlib.sha256()

@@ -1,0 +1,511 @@
+{
+  "passed": true,
+  "date": "2026-11-28",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "timing_scope": "Guest storage-worker elapsed time for the final query revision; includes I/O and preemption, excludes typing and presentation; concurrent disposable VMs, uncontrolled host load.",
+  "memory_scope": "49,176 bytes is active query directory/page/result working state, not whole-app RSS; legacy name storage, fixed import workspace and inactive validation directory are additional.",
+  "fixes": [
+    "Move 30 KiB import directory out of 16 KiB worker stack; enforce compiler frame bound.",
+    "Match numeric terms at digit boundaries; 92 does not match 292 or 392."
+  ],
+  "host": {
+    "passed": true,
+    "index_sha256": "3c68d53a7e2d237f0774f0ad8d615896c9b57a6fd0be8d7549d821f47eaadcbb",
+    "package_sha256": "2c475519fb6de81f4d6e1455d23152e30a6122e9e359268c25680d633c32cb65",
+    "checks": [
+      {
+        "name": "maps_address_test",
+        "output": "query=landstrasse 92 rows=7 pages=70/267 more=0\nquery=92 landstrasse rows=7 pages=70/267 more=0\nquery=cafe rows=8 pages=48/267 more=1\nquery=pharmacy rows=6 pages=38/267 more=0\nquery=post mauren rows=3 pages=44/267 more=0\nquery=residence hotel rows=1 pages=19/267 more=0\nquery=stadtle 23 rows=2 pages=64/267 more=0\nquery=zzzznothing rows=0 pages=34/267 more=0\nquery=a rows=8 pages=267/267 more=1\nquery=92 landstrasse vaduz rows=2 pages=61/267 more=0\nquery=9490 landstrasse 92 rows=2 pages=63/267 more=0\nPASS real address index, bloom completeness, bounded ranking and damaged pages\n"
+      },
+      {
+        "name": "maps_address_worker_test",
+        "output": "PASS asynchronous real query worker: completion, replacement, cancellation, corruption and unopened-index rejection\n"
+      },
+      {
+        "name": "maps_large_store_test",
+        "output": "PASS paged source=17869824 bytes peak_workspace=4407296 bytes, all pages/search, cancellation, structural corruption, commit crash cuts and untouched private banks\n"
+      }
+    ]
+  },
+  "runs": {
+    "mobile-browser": {
+      "passed": true,
+      "mobile": true,
+      "uuid": "21B84999-FEA4-448C-92A6-8B1BA82E784F",
+      "saved_data_used": false,
+      "pixel_wifi_touched": false,
+      "loader_sha256": "054c2e246e5ca76686530c7109bcb1944447b38f2291ce91c400e2e3fd773e36",
+      "checks": [
+        "name, street/house number in either order, categories, accent folding, short query and no-match; eight bounded results",
+        "native pan/zoom remains usable after search and external address/POI detail selection",
+        "OS lock evicts private key, erases picker and search worker; unlock recovers city index and private saved place",
+        "cold restart restores city region, paged address search and encrypted saved place"
+      ],
+      "measurements": [
+        {
+          "query": "landstrasse 92",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92a"
+          ],
+          "pages": 70,
+          "query_ms": 29.181,
+          "working_bytes": 49176
+        },
+        {
+          "query": "92 landstrasse",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92a"
+          ],
+          "pages": 70,
+          "query_ms": 29.714,
+          "working_bytes": 49176
+        },
+        {
+          "query": "92 landstrasse vaduz",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92"
+          ],
+          "pages": 61,
+          "query_ms": 32.809,
+          "working_bytes": 49176
+        },
+        {
+          "query": "9490 landstrasse 92",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92"
+          ],
+          "pages": 63,
+          "query_ms": 29.946,
+          "working_bytes": 49176
+        },
+        {
+          "query": "residence hotel",
+          "names": [
+            "Residence Hotel"
+          ],
+          "pages": 19,
+          "query_ms": 4.685,
+          "working_bytes": 49176
+        },
+        {
+          "query": "pharmacy",
+          "names": [
+            "Apotheke am Postplatz",
+            "Apotheke am Sonnenplatz",
+            "Apotheke am St.-Martins-Ring",
+            "Schloss Apotheke",
+            "TopPharm Apotheke",
+            "TopPharm Engel Apotheke & Drogerie - Balzers"
+          ],
+          "pages": 38,
+          "query_ms": 11.831,
+          "working_bytes": 49176
+        },
+        {
+          "query": "cafe",
+          "names": [
+            "CAFE im kunstmuseum",
+            "Cafe Roxy",
+            "Cafetaria",
+            "Caf\u00e9 Etagere",
+            "Caf\u00e9 Gassner",
+            "Caf\u00e9 Matt",
+            "Caf\u00e9 und B\u00e4ckerei Wanger",
+            "Alp Pradamee"
+          ],
+          "pages": 48,
+          "query_ms": 19.947,
+          "working_bytes": 49176
+        },
+        {
+          "query": "stadtle 23",
+          "names": [
+            "St\u00e4dtle 23",
+            "Residence Hotel"
+          ],
+          "pages": 64,
+          "query_ms": 21.816,
+          "working_bytes": 49176
+        },
+        {
+          "query": "post mauren",
+          "names": [
+            "Post Mauren",
+            "Mauren Post",
+            "Mauren Post"
+          ],
+          "pages": 44,
+          "query_ms": 21.596,
+          "working_bytes": 49176
+        },
+        {
+          "query": "zzzznothing",
+          "names": [],
+          "pages": 34,
+          "query_ms": 9.637,
+          "working_bytes": 49176
+        },
+        {
+          "query": "a",
+          "names": [
+            "ALTENBACH Restaurant & Bar",
+            "AMAG (Vaduz) AG",
+            "Abenteuerspielplatz Dr\u00e4ggspatz",
+            "Abfallsammelstelle",
+            "Abtswingertweg",
+            "Abtswingertweg",
+            "Abtswingertweg 1",
+            "Abtswingertweg 3"
+          ],
+          "pages": 267,
+          "query_ms": 149.083,
+          "working_bytes": 49176
+        },
+        {
+          "query": "residence hotel",
+          "names": [
+            "Residence Hotel"
+          ],
+          "pages": 19,
+          "query_ms": 18.9,
+          "working_bytes": 49176
+        },
+        {
+          "query": "landstrasse 92",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92a"
+          ],
+          "pages": 70,
+          "query_ms": 44.461,
+          "working_bytes": 49176
+        }
+      ],
+      "lock_observations": [
+        {
+          "initial_phase": 2,
+          "trigger_phase": 2,
+          "trigger_state": 0,
+          "trigger_progress": 16384,
+          "source_disk_slowed": false,
+          "picker_erased": true,
+          "query_observation_erased": true,
+          "query_active_before_navigation": true,
+          "query_active_at_lock": false
+        }
+      ],
+      "records": 17064,
+      "pages": 267,
+      "index_bytes": 4407296,
+      "initial_version": 2,
+      "installed_version": 2,
+      "median_query_ms": 21.816,
+      "source_sha256": "a2b39f601f22f8f9fb76a1f6d134ac64a97a919036767ac30e1e14a0e144df2e",
+      "all_source_and_runtime_hashes_verified": true,
+      "executed_harness_sha256": "ec32135be0ac407723ce7d2291b52104c89a89785f308f44833ac75d4e247197",
+      "import_evidence": "city-search-attempt3/trace.log; identical runtime; version 2 recovered in final run",
+      "largest_store_stack_frame": 5744,
+      "store_stack_bytes": 16384,
+      "artifacts": {
+        "rust_settings_app.elf": "d7801469575a36e9780cef11643f6c5c6f56916f7f972bdcf211353e028917b8",
+        "offline-map.elf": "4dca54c3d72fe6ad92345c2c7780954839aab948d78240677476bd50b2e781b3",
+        "rust_calendar_app.elf": "3ee14e81987e309ddc97a481f3bc57f3c14e61328dd7fe85f7051600bd5f5a5e",
+        "blk_driver.elf": "5de33eb04b141ab8c5593c3d27d65df05f88f4745b95a83bbee02e472616cd9d",
+        "network_copy.elf": "7a62e51a14524d73b0a1fc74fa196f2258ec01f735e6cd99b752259f6bba58a8",
+        "eth_driver.elf": "1ff19915e68058cb0f86a790fe0720321a8f98fa39cec7230e59ad232db1901f",
+        "dhcp_client.elf": "e72249e51c3b0264afa66d6b5e8412fa9b132a2804beef00587a309b8cb9e9aa",
+        "files-picker.elf": "71ba22195517f9fb26f7fffde43fabe84f8730c1548fe487f73699e770fafb34",
+        "input_driver.elf": "897dc5bef9f1eabd96447e09574dd3be1cd7ed1ec369f12bead05d7c71b6a5c2",
+        "gpu_client.elf": "2ba20c7d88cf292cfb1ef67cec7ebaa55b7a7b5ca975aa298b7729cbc69bc0c3",
+        "rust_vault_notes_test.elf": "f321ec95e6e64cc5a2ee324d4da3feb332f634ee588e726368357aff7aaf7cdc",
+        "rust_scan_worker.elf": "0073224d1005ffd8d7b2ac5d843fbe6235f0b0a05c8637ea586ac897957c402a",
+        "rust_wallet_range_worker.elf": "486f75ca4113ad897febb49afda8f599291edec87a27c5960686965700982a25",
+        "slint_photo_worker.elf": "bc35500c12420f863f2d9b15adc8ec03db3decb43faf4200e9dbb0ac57597baf",
+        "timer_poller.elf": "1bff244001645a5c4310445a9d4163630befe4d6c71db87ea6fe93cb9b6ac0cd",
+        "map-store.elf": "7fcf559e647808b4371f55e414489156a96f5e5326047338bd27ddf097b93114",
+        "rust_messages_agent_app.elf": "05d7477e3d85f5c422c55ddef38afc79c1361abdd0a6a41ff2d4eb8c3e3c3e88",
+        "network_virt_rx.elf": "350df08f9122ebbdff2c98b8476094176564d1020847b67c07b4b56f109b4d90",
+        "input_service.elf": "162807beb9119e0e4ca579f80fcd00c3e9baf723491394179c4e16badfbf1c05",
+        "rust_vault_disk.elf": "70e5acb1e3c5bfb199385a024ca94b135edd325bceec7b791892416f5ef9ab5e",
+        "browser.elf": "a713766486c461c6942cd9e6cfc4056fc396d9ec854bc6add12b4f2a27c95d60",
+        "slint_transcript_worker.elf": "f3f46befa5c256bdcf4494d2cffda4f29e96e1c2696f32d638437b84b61a564c",
+        "agentstore_probe.elf": "0e9d73c42340aa6b0d04c75e36273f73804fdeb4d9015da91f16399b4de4407c",
+        "blk_virt.elf": "8efc10a11fcf4ec8acb5c2336a618f0f526ac728eb537394b5ece17106c07d11",
+        "network_virt_tx.elf": "344cdd0a183c6704edbd07e200671149c2f57d89f42e54202fcaa2405ec93a87",
+        "rust_wallet_app.elf": "27b0c1df4fa3e213a1b793d504b6974e834ea8fdfd13ca9746ea816e6a506e8e",
+        "rust_console.elf": "8702f92f56b2eaa243ccfbed7e332edb701c307ee33720bed238b755949e7710",
+        "rust_calculator_app.elf": "bdc084249827069c521d690ceb0539c8b4b9dd727bd6d6291245b608bc0cc1b2",
+        "gpu_driver.elf": "dfc5af9d48070d634b56a132ba1bf2e4e4254ec2a85a632632042752b6873b4b",
+        "timer_driver.elf": "cdfdac1d8589dca408c3c7faf2a0a3cba88062206a9348e6b19a471b4fe6d1ee",
+        "slint_notes_utm.elf": "c96917545126a2205d032f0218a1587e8c6cbecedf2766feea8eec4343f2b0c1",
+        "slint_photo_reader.elf": "1d4d2e8de01b150b6e19336cdb4be4a0054c2b5494ffbd28a89c05fefee1c8c9",
+        "https-worker.elf": "86275bde5cd21e3554426d3fe5654d819002347847f5fa2f29a23ae47b5c9604",
+        "rust_clock.elf": "eb1854421c7e408146798c6db2b4de9c2c32a98437c6bb513c2c1116b1f9df01",
+        "rust_entropy_rng.elf": "3614a126daf2c09299fdc5c1499aba65018279c8de75a10e2733a27b52cae88a",
+        "rust_phone_app.elf": "4827e7b1227bc11203ebf5cd389459b4f3f11e86d67c8b365b3b690a1a0e305f",
+        "maps-lock.elf": "8c0492c46808b873c5c28fa6a3d7ca37ee0432035b897893e0284602a2480c81",
+        "gpu_virt.elf": "3e2a1a0a815bb846edde386789d7a1f6db1bc9b68a80ea7195e15c8e283d4e2d",
+        "rust_vault_contacts_test.elf": "7555f26dd214a1ee843d35aa8e2a96c2950828c1174d2aba6f6285a1da818bb4",
+        "rust_fake_modem.elf": "d7e86f0b7e861b1e741d19f9861144c5f5d8603f0dde4329b05db405b164ce99"
+      }
+    },
+    "desktop-apps": {
+      "passed": true,
+      "mobile": false,
+      "uuid": "5D874544-4391-44C5-897A-476C9FA1238D",
+      "saved_data_used": false,
+      "pixel_wifi_touched": false,
+      "loader_sha256": "ed66265ec5fe90d59a24857cbbfcc7e203ccad9403e5e2f838dd34994d24acd4",
+      "checks": [
+        "name, street/house number in either order, categories, accent folding, short query and no-match; eight bounded results",
+        "native pan/zoom remains usable after search and external address/POI detail selection",
+        "OS lock evicts private key, erases picker and search worker; unlock recovers city index and private saved place",
+        "cold restart restores city region, paged address search and encrypted saved place"
+      ],
+      "measurements": [
+        {
+          "query": "landstrasse 92",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92a"
+          ],
+          "pages": 70,
+          "query_ms": 45.571,
+          "working_bytes": 49176
+        },
+        {
+          "query": "92 landstrasse",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92a"
+          ],
+          "pages": 70,
+          "query_ms": 36.545,
+          "working_bytes": 49176
+        },
+        {
+          "query": "92 landstrasse vaduz",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92"
+          ],
+          "pages": 61,
+          "query_ms": 52.426,
+          "working_bytes": 49176
+        },
+        {
+          "query": "9490 landstrasse 92",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92"
+          ],
+          "pages": 63,
+          "query_ms": 40.825,
+          "working_bytes": 49176
+        },
+        {
+          "query": "residence hotel",
+          "names": [
+            "Residence Hotel"
+          ],
+          "pages": 19,
+          "query_ms": 14.556,
+          "working_bytes": 49176
+        },
+        {
+          "query": "pharmacy",
+          "names": [
+            "Apotheke am Postplatz",
+            "Apotheke am Sonnenplatz",
+            "Apotheke am St.-Martins-Ring",
+            "Schloss Apotheke",
+            "TopPharm Apotheke",
+            "TopPharm Engel Apotheke & Drogerie - Balzers"
+          ],
+          "pages": 38,
+          "query_ms": 15.015,
+          "working_bytes": 49176
+        },
+        {
+          "query": "cafe",
+          "names": [
+            "CAFE im kunstmuseum",
+            "Cafe Roxy",
+            "Cafetaria",
+            "Caf\u00e9 Etagere",
+            "Caf\u00e9 Gassner",
+            "Caf\u00e9 Matt",
+            "Caf\u00e9 und B\u00e4ckerei Wanger",
+            "Alp Pradamee"
+          ],
+          "pages": 48,
+          "query_ms": 22.674,
+          "working_bytes": 49176
+        },
+        {
+          "query": "stadtle 23",
+          "names": [
+            "St\u00e4dtle 23",
+            "Residence Hotel"
+          ],
+          "pages": 64,
+          "query_ms": 26.49,
+          "working_bytes": 49176
+        },
+        {
+          "query": "post mauren",
+          "names": [
+            "Post Mauren",
+            "Mauren Post",
+            "Mauren Post"
+          ],
+          "pages": 44,
+          "query_ms": 19.373,
+          "working_bytes": 49176
+        },
+        {
+          "query": "zzzznothing",
+          "names": [],
+          "pages": 34,
+          "query_ms": 14.752,
+          "working_bytes": 49176
+        },
+        {
+          "query": "a",
+          "names": [
+            "ALTENBACH Restaurant & Bar",
+            "AMAG (Vaduz) AG",
+            "Abenteuerspielplatz Dr\u00e4ggspatz",
+            "Abfallsammelstelle",
+            "Abtswingertweg",
+            "Abtswingertweg",
+            "Abtswingertweg 1",
+            "Abtswingertweg 3"
+          ],
+          "pages": 267,
+          "query_ms": 162.777,
+          "working_bytes": 49176
+        },
+        {
+          "query": "residence hotel",
+          "names": [
+            "Residence Hotel"
+          ],
+          "pages": 19,
+          "query_ms": 9.657,
+          "working_bytes": 49176
+        },
+        {
+          "query": "landstrasse 92",
+          "names": [
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92",
+            "Landstrasse 92a"
+          ],
+          "pages": 70,
+          "query_ms": 47.007,
+          "working_bytes": 49176
+        }
+      ],
+      "lock_observations": [
+        {
+          "initial_phase": 2,
+          "trigger_phase": 2,
+          "trigger_state": 0,
+          "trigger_progress": 16384,
+          "source_disk_slowed": false,
+          "picker_erased": true,
+          "query_observation_erased": true,
+          "query_active_before_navigation": true,
+          "query_active_at_lock": true
+        }
+      ],
+      "records": 17064,
+      "pages": 267,
+      "index_bytes": 4407296,
+      "initial_version": 2,
+      "installed_version": 2,
+      "median_query_ms": 26.49,
+      "source_sha256": "a2b39f601f22f8f9fb76a1f6d134ac64a97a919036767ac30e1e14a0e144df2e",
+      "all_source_and_runtime_hashes_verified": true,
+      "executed_harness_sha256": "ec32135be0ac407723ce7d2291b52104c89a89785f308f44833ac75d4e247197",
+      "import_evidence": "city-search-attempt3/trace.log; identical runtime; version 2 recovered in final run",
+      "largest_store_stack_frame": 5744,
+      "store_stack_bytes": 16384,
+      "artifacts": {
+        "offline-map.elf": "51fccb3c7a657762c30cc016618c032d1cda92eb4d375857f214597343ebbbd9",
+        "blk_driver.elf": "5de33eb04b141ab8c5593c3d27d65df05f88f4745b95a83bbee02e472616cd9d",
+        "network_copy.elf": "7a62e51a14524d73b0a1fc74fa196f2258ec01f735e6cd99b752259f6bba58a8",
+        "eth_driver.elf": "1ff19915e68058cb0f86a790fe0720321a8f98fa39cec7230e59ad232db1901f",
+        "dhcp_client.elf": "132089cc8f9a4411f15fa53081651e6d20cab91fa2dcdb1aabeed669f4c98f20",
+        "files-picker.elf": "83b937e3af3bc8bf40b4cb0976b6160ab54ed0c71e1844ae95307b0f07869050",
+        "input_driver.elf": "897dc5bef9f1eabd96447e09574dd3be1cd7ed1ec369f12bead05d7c71b6a5c2",
+        "gpu_client.elf": "fdc0ce6c78f0129582d31c4fc315ece57109da2db8cd90df71741d8d9b225f9f",
+        "rust_scan_worker.elf": "a298602334d886b362f3b188f36c53ad7032b06842305a92725317ec2e9c3d5f",
+        "manager.elf": "a813eed3c4ea064cf88ecddf8490810910db54ab1784d876e55c89e6ad468475",
+        "rust_wallet_range_worker.elf": "2079cb105a1aa989308af74b459a5527079ab0ef84deae2097d381a0e4ae0d52",
+        "slint_photo_worker.elf": "d3b4d3e870c2d8068efaf110b9ea124e7b802632ae79dac57f278552735181ea",
+        "timer_poller.elf": "1bff244001645a5c4310445a9d4163630befe4d6c71db87ea6fe93cb9b6ac0cd",
+        "map-store.elf": "7fcf559e647808b4371f55e414489156a96f5e5326047338bd27ddf097b93114",
+        "rust_messages_agent_app.elf": "a4b8c3f20dd8cfaaced4d1d07410029b22122e85f590d209cb1eb7be1bb17890",
+        "network_virt_rx.elf": "350df08f9122ebbdff2c98b8476094176564d1020847b67c07b4b56f109b4d90",
+        "rust_vault_disk.elf": "adccffbe2364725b68dcee5a28b0181a78b80ba07852837a3c72c3b1be1d5a3f",
+        "browser.elf": "e6232e7ebb6fce0e74a8669e1e93daca8b4081762122deb9abc123c010104e16",
+        "slint_transcript_worker.elf": "77b1353ce273b670396db0699a195965cc2c21451601a1a2f40bee99c79f4beb",
+        "agentstore_probe.elf": "4bc75fd830038b973afaf15a36053ab543d7c626cff4cc705b4788aac57115c0",
+        "lock_probe.elf": "79c15ebe1f730e23bbd5c0b05702670b2054ef2dce6e83a18fe8f6de9dac3d34",
+        "blk_virt.elf": "8efc10a11fcf4ec8acb5c2336a618f0f526ac728eb537394b5ece17106c07d11",
+        "network_virt_tx.elf": "344cdd0a183c6704edbd07e200671149c2f57d89f42e54202fcaa2405ec93a87",
+        "rust_wallet_app.elf": "33ad469520865b3c7a36749c20baf815d6d9d1ddcea1b62c182adbe67c22b137",
+        "chat_ui.elf": "18f7f2fd879a46f9ea226e6708f55f1ded598ed5dd99eb2d82099714ee355a8f",
+        "environment.elf": "7c3f9811cf4872630fd12b724d7bda1926e42a341fd60c332d439cea371ffc3e",
+        "display_agent.elf": "c8372316874e255658497bc4fcd707cc8d7ee438e1a1693482534b2374ce7b50",
+        "gpu_driver.elf": "dfc5af9d48070d634b56a132ba1bf2e4e4254ec2a85a632632042752b6873b4b",
+        "timer_driver.elf": "cdfdac1d8589dca408c3c7faf2a0a3cba88062206a9348e6b19a471b4fe6d1ee",
+        "desktop_shell.elf": "53b62b10b33acf57553cf90f2b473335a81680ca7afa04aac3be42d36d6694f6",
+        "desktop_gpu.elf": "5dee62a228ea0c7d228ee99b40532e8cb90af9e9614898469f199cf5da8b8c07",
+        "auth.elf": "a90d8fcbf1c7268f40cad2ee4ba62c038d2c7dd125e04301ef7c641ff3de3b81",
+        "slint_photo_reader.elf": "49716d2bc387d499fe66ad05c106a0ab104033d663fa9311cb31471253d55775",
+        "wallet_ui.elf": "46b19c7be62bdd4b36d0a32930a216ba26233623cb98549ee2c23a6f7146033c",
+        "https-worker.elf": "86275bde5cd21e3554426d3fe5654d819002347847f5fa2f29a23ae47b5c9604",
+        "rust_clock.elf": "251ac1afccee87a699eaafa4a846a5690981e00f4780a0b97b053c8010cf245a",
+        "rust_entropy_rng.elf": "fcfe8bed5589cd27d2a2d6438f4cb4e2fc853063fa86c47b599582af96b60b33",
+        "gpu_virt.elf": "3e2a1a0a815bb846edde386789d7a1f6db1bc9b68a80ea7195e15c8e283d4e2d"
+      }
+    }
+  }
+}

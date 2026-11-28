@@ -23,7 +23,7 @@
 #define MAP_FILE_LIMIT (8u*1024*1024)
 #define MAP_FILE_OFFSET(i) ((uint64_t)(i+1)*MAP_FILE_LIMIT)
 #define MAP_STORAGE_MAGIC 0x4e584d53544f5231ULL
-enum { MAP_STORE_BOOT=1, MAP_STORE_LOAD=2, MAP_STORE_COMMIT=3, MAP_PRIVATE_READ=4, MAP_PRIVATE_WRITE=5, MAP_STORE_PAGE=6, MAP_STORE_SEARCH=7, MAP_IMPORT_PROBE=8, MAP_IMPORT_READ=9, MAP_IMPORT_COMMIT=10, MAP_STORE_DIRECTORY=11 };
+enum { MAP_STORE_BOOT=1, MAP_STORE_LOAD=2, MAP_STORE_COMMIT=3, MAP_PRIVATE_READ=4, MAP_PRIVATE_WRITE=5, MAP_STORE_PAGE=6, MAP_STORE_SEARCH=7, MAP_IMPORT_PROBE=8, MAP_IMPORT_READ=9, MAP_IMPORT_COMMIT=10, MAP_STORE_DIRECTORY=11, MAP_STORE_QUERY=12 };
 #define MAP_PRIVATE_OFFSET (1024u*1024u)
 enum { MAP_STORE_OK=0, MAP_STORE_IO=1, MAP_STORE_CORRUPT=2, MAP_STORE_INVALID=3, MAP_STORE_CAPACITY=4, MAP_STORE_CANCELLED=5 };
 /* Elapsed guest times include preemption. wait_us measures doorbell to
@@ -38,6 +38,8 @@ struct map_import_times {
  uint64_t vault_io_us,vault_other_us,vault_io_calls,vault_blocks;
 };
 struct map_store_page {
+    uint64_t query_revision,query_reply,query_count,query_pages,query_us;
+    char query_text[49];
     uint64_t sequence, command, region, length, generation, result, complete, chunk, progress, read_us, hash_us,requested_us,done_us;
     struct map_io_times io;
 #ifdef MAP_IMPORT

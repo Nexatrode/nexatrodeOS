@@ -1,0 +1,12 @@
+{
+  "source": "https://download.geofabrik.de/europe/liechtenstein-261101.osm.pbf",
+  "sha256": "a2b39f601f22f8f9fb76a1f6d134ac64a97a919036767ac30e1e14a0e144df2e",
+  "license": "ODbL-1.0",
+  "attribution": "© OpenStreetMap contributors",
+  "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "geometry": "regions.json Liechtenstein / 2026.10.27 / 261105",
+  "scope": "Vaduz, Schaan and surrounding Liechtenstein (approximately 160 square kilometres)",
+  "records": 17064,
+  "index_sha256": "3c68d53a7e2d237f0774f0ad8d615896c9b57a6fd0be8d7549d821f47eaadcbb",
+  "limitations": "Explicit OSM tags only; no inferred street associations or house numbers; nodes and representative way bounding-box centres; no relation-only POIs, routing or full Unicode transliteration. Geometry and search extracts have different snapshot dates."
+}

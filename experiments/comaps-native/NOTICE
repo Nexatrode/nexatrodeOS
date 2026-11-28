@@ -27,3 +27,9 @@ Font: Roboto, SIL Open Font License; see generated licenses/Roboto-OFL.txt.
 Text rasterization: stb_truetype (MIT or public domain); its license is copied
 with the build. Existing NetSurf/Microkit driver code is reused under its own
 checked-in notices; no NetSurf GPL renderer is linked into this experiment.
+
+Optional offline address/POI fixture: Geofabrik Liechtenstein 2026-11-01
+OpenStreetMap extract, pinned by address-source.json. Public derived search
+pages retain ODbL-1.0 and © OpenStreetMap contributors attribution. The input
+and derived binary databases remain ignored build inputs. address_index.py is
+the reproducible extraction/derivation source, not the upstream CoMaps indexer.

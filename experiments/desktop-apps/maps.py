@@ -6,7 +6,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 
-def build(root, out, inputs, run, *, mobile=False, storage=False, private=False, session=False, importing=False, files=False, files_fixture=False, large=False):
+def build(root, out, inputs, run, *, mobile=False, storage=False, private=False, session=False, importing=False, files=False, files_fixture=False, large=False,address_index=None):
     here=root/'experiments/comaps-native';base=root/'build/comaps'
     spec=importlib.util.spec_from_file_location('comaps_prepare',here/'prepare.py')
     preparation=importlib.util.module_from_spec(spec);spec.loader.exec_module(preparation)
@@ -19,7 +19,7 @@ def build(root, out, inputs, run, *, mobile=False, storage=False, private=False,
     if large:
         assert files and importing
         spec=importlib.util.spec_from_file_location('maps_paged_pack',here/'paged_pack.py');paged=importlib.util.module_from_spec(spec);spec.loader.exec_module(paged)
-        pin['storage_regions']=paged.initialize(out,pin['storage_regions'])
+        pin['storage_regions']=paged.initialize(out,pin['storage_regions'],address_index=address_index)
     board=inputs/'sdk/board/qemu_virt_aarch64_el1/smp-debug'
     sysroot=root/'build/netsurf-native/sysroot'
     stb=root/'build/netsurf-native/deps/stb'
@@ -48,7 +48,12 @@ def build(root, out, inputs, run, *, mobile=False, storage=False, private=False,
     run('clang','--target=aarch64-none-elf','-c',out/'maps-assets.S','-o',out/'maps-assets.o')
     run('ld.lld','--gc-sections','-L',board/'lib','-L',sysroot/'lib','-T',board/'lib/microkit.ld',out/'maps-viewer.o',out/'maps-mwm.o',out/'maps-assets.o',*crypto,'--start-group','-lmicrokit','-lc','-lm','--end-group','-o',out/'offline-map.elf')
     if storage:
-        for unit in ('store','hash'):run('clang',*flags,'-c',here/(unit+'.c'),'-o',out/('maps-'+unit+'.o'))
+        for unit in ('store','hash'):run('clang',*flags,'-fstack-usage','-c',here/(unit+'.c'),'-o',out/('maps-'+unit+'.o'))
+        # The store has a 16 KiB stack. Large directories belong in fixed BSS,
+        # never automatic arrays; preserve headroom for nested validators.
+        usage=(out/'maps-store.su').read_text().splitlines()
+        frames=[(line.rsplit('\t',2)[0],int(line.rsplit('\t',2)[1])) for line in usage if line.strip()]
+        assert frames and max(n for _,n in frames)<=8192,('map_store stack frame exceeds safe bound',frames)
         run('ld.lld','--gc-sections','-L',board/'lib','-L',sysroot/'lib','-T',board/'lib/microkit.ld',out/'maps-store.o',out/'maps-hash.o','--start-group','-lmicrokit','-lc','--end-group','-o',out/'map-store.elf')
     if files:
         assert importing

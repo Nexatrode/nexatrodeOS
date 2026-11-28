@@ -19,6 +19,9 @@
 #include "labels.h"
 #include "interaction.h"
 #include "search.h"
+static void search_run(void);
+static const char *search_name(unsigned);
+static unsigned search_kind(unsigned);
 #ifdef MAP_STORAGE
 #include "storage_format.h"
 #include "regions_generated.h"
@@ -38,6 +41,16 @@ static void files_poll(void);
 static struct map_local_region import_regions[4];
 #ifdef MAP_LARGE_IMPORT
 #include "paged_view.h"
+#include "address_search.h"
+static struct map_address_results address_hits;
+static struct map_address_entry address_selection;
+static bool address_selected,address_loading,address_marker_pending,address_failed,address_query_pending;
+static uint64_t address_query_revision,address_latency,address_pages;
+static unsigned address_pending_command,address_pending_region;
+static void address_poll(void);
+static void search_run(void);
+static const char *search_name(unsigned);
+static unsigned search_kind(unsigned);
 #else
 static bool region_spatial(unsigned r){return r==2;}
 #endif
@@ -172,6 +185,9 @@ static void profile(uint64_t start,uint64_t *phases,uint64_t rendered,uint64_t n
     p[884]=map.feature_count;p[885]=map.point_count;p[886]=load_read_us;p[887]=load_hash_us;p[888]=load_decode_us;
     p[889]=load_finished;p[890]=load_bytes;p[891]=loaded_lod;p[892]=load_cancelled;
     p[893]=region_names_ready;p[894]=region_name_count;
+#ifdef MAP_LARGE_IMPORT
+ p[1004]=viewer_addresses;p[1005]=address_loading||address_query_pending;p[1006]=address_pages;p[1007]=address_latency;p[1008]=sizeof(struct map_address_header)+MAP_ADDRESS_PAGE+sizeof(address_hits);p[1009]=address_query_revision;p[1010]=address_selected;
+#endif
     _Static_assert(901*sizeof(uint64_t)+sizeof(load_io)<=8192,"bounded disk timing summary");
     p[900]=0x4e584d494f303031ULL;memcpy((void*)(p+901),&load_io,sizeof(load_io));
 #endif
@@ -194,7 +210,7 @@ static void profile(uint64_t start,uint64_t *phases,uint64_t rendered,uint64_t n
     memset((void*)(p+712),0,56);memcpy((void*)(p+712),search.query,sizeof(search.query));
     for(unsigned i=0;i<search.count;i++){
         unsigned n=720+i*16,id=search.result[i];
-        p[n]=id+1;p[n+1]=map_search_geometry(&search,&map,id);p[n+2]=search.rank[i];memcpy((void*)(p+n+3),map_search_name(&search,&map,id),96);
+        p[n]=id+1;p[n+1]=search_kind(id);p[n+2]=search.rank[i];memcpy((void*)(p+n+3),search_name(id),96);
     }
 #ifdef MAP_PRIVATE
     p[848]=0x4e584d5052495631ULL;p[849]=private_mode;p[850]=mp_opened();p[851]=places.count;p[852]=private_busy;p[853]=private_generation;
@@ -244,9 +260,16 @@ static int text(int x,int y,int size,uint32_t colour,const char *s) {
     }
     return (int)(pen/SCALE)-x;
 }
-static void selection_clear(void){if(selected_feature){selected_feature=0;selection_revision++;changed=true;}}
+static void selection_clear(void){
+#ifdef MAP_LARGE_IMPORT
+ address_selected=false;
+#endif
+ if(selected_feature){selected_feature=0;selection_revision++;changed=true;}}
 static void selection_set(unsigned feature) {
     if(feature>=map.feature_count||!map.features[feature].name[0])return;
+    #ifdef MAP_LARGE_IMPORT
+    address_selected=false;
+#endif
     selected_feature=feature+1;selection_revision++;changed=true;
     const char *name=map.features[feature].name;size_t keep=strlen(name);bool ellipsis=false;
     for(;;){
@@ -286,11 +309,46 @@ static unsigned style(const struct map_feature *f) {
     }
     return result;
 }
+static const char *search_name(unsigned id){
+#ifdef MAP_LARGE_IMPORT
+ if(viewer_addresses&&id<address_hits.count)return address_hits.entry[id].name;
+#endif
+ return map_search_name(&search,&map,id);
+}
+static unsigned search_kind(unsigned id){
+#ifdef MAP_LARGE_IMPORT
+ if(viewer_addresses&&id<address_hits.count)return address_hits.entry[id].kind;
+#endif
+ return map_search_geometry(&search,&map,id);
+}
+static void search_run(void){
+#ifdef MAP_LARGE_IMPORT
+ if(viewer_addresses&&region_names_ready){
+  address_failed=false;search.count=search.cursor=search.offset=0;search.more=false;memset(&address_hits,0,sizeof(address_hits));
+  struct map_store_page*p=(void*)map_store_control;memcpy(p->query_text,search.query,49);__atomic_store_n(&p->query_revision,++address_query_revision,__ATOMIC_RELEASE);
+  address_query_pending=search.query[0]&&!address_loading;address_poll();return;
+ }
+#endif
+ map_search_run(&search,&map);
+}
+#ifdef MAP_LARGE_IMPORT
+static void address_poll(void){
+ if(!address_query_pending||address_loading||storage_state||!search_open)return;
+#ifdef MAP_PRIVATE
+ if(private_busy)return;
+#endif
+ address_query_pending=false;address_loading=true;struct map_store_page*p=(void*)map_store_control;p->command=MAP_STORE_QUERY;p->region=loaded_region;p->requested_us=us();__atomic_store_n(&p->sequence,++storage_sequence,__ATOMIC_RELEASE);microkit_notify(2);
+}
+#endif
 static bool search_eligible(const struct map_feature *f){unsigned s=style(f);return (f->geometry==0&&s==8)||(f->geometry==1&&(s==4||s==5));}
 static void search_rebuild(void){
     map_search_build(&search,&map,search_eligible);
 #ifdef MAP_STORAGE
-    if(region_spatial(loaded_region)&&region_names_ready){search.catalogue=region_names;search.indexed=region_name_count;}
+    if(region_spatial(loaded_region)&&region_names_ready){search.catalogue=region_names;search.indexed=region_name_count;
+#ifdef MAP_LARGE_IMPORT
+ if(viewer_addresses)search.catalogue=NULL;
+#endif
+ }
 #endif
 }
 static unsigned search_rows(void){int rows=((int)BOTTOM-(TOP+82))/48;return rows<1?1:rows>MAP_SEARCH_RESULTS?MAP_SEARCH_RESULTS:(unsigned)rows;}
@@ -299,10 +357,14 @@ static void search_clamp(void){
     if(search.cursor<search.offset)search.cursor=search.offset;
     if(search.cursor>=search.offset+rows)search.cursor=search.offset+rows-1;
 }
-static void search_close(void){search_open=search_keyboard=false;search_shift=search_ctrl=false;search_pressed=-1;held=false;map_gesture_cancel(&gesture);changed=true;}
+static void search_close(void){
+#ifdef MAP_LARGE_IMPORT
+ address_query_pending=false;if(address_loading){struct map_store_page*p=(void*)map_store_control;p->query_text[0]=0;__atomic_store_n(&p->query_revision,++address_query_revision,__ATOMIC_RELEASE);}
+#endif
+ search_open=search_keyboard=false;search_shift=search_ctrl=false;search_pressed=-1;held=false;map_gesture_cancel(&gesture);changed=true;}
 static void search_begin(void){
     if(!map.feature_count)return;
-    if(!search_open){selection_clear();search.query[0]=0;map_search_run(&search,&map);}
+    if(!search_open){selection_clear();search.query[0]=0;search_run();}
     search_open=search_keyboard=true;held=false;map_gesture_cancel(&gesture);search_pressed=-1;
 #ifdef MAP_STORAGE
     region_picker=false;
@@ -323,18 +385,25 @@ static void clipped_text(int x,int y,int size,uint32_t colour,const char *source
 }
 static void draw_search(void){
     fill(0,TOP,W,BOTTOM-TOP,0x071521);fill(8,TOP+8,W-64,42,0x123143);fill(8,TOP+48,W-64,2,0x34cddd);
-    clipped_text(16,TOP+35,17,search.query[0]?0xe9f7fb:0x91b5c5,search.query[0]?search.query:"Place or road name",W-86,true);
+    clipped_text(16,TOP+35,17,search.query[0]?0xe9f7fb:0x91b5c5,search.query[0]?search.query:"Address, place or category",W-86,true);
     fill(W-48,TOP+8,40,42,0x183c4a);text(W-38,TOP+37,25,0x92e3e0,"×");
     const char *scope="Search this region offline";
 #ifdef MAP_STORAGE
     if(region_spatial(loaded_region))scope="Search whole region offline";
 #endif
     const char *status=!search.query[0]?scope:!search.count?"No matches in this region":search.more?"First 8 matches · choose a result":"Choose a result";
+    #ifdef MAP_LARGE_IMPORT
+ if(viewer_addresses)status=address_failed?"Search index damaged · reinstall region":(address_loading||address_query_pending)?"Searching offline…":!search.query[0]?"Offline addresses and places":!search.count?"No matches in this region":search.more?"Top 8 matches · refine your search":"Choose a result";
+#endif
     text(12,TOP+71,13,0x91b5c5,status);search_clamp();
     for(unsigned row=0;row<search_rows()&&row+search.offset<search.count;row++){
         unsigned i=row+search.offset,id=search.result[i];int y=TOP+82+row*48;
         fill(8,y,W-16,44,i==search.cursor?0x183c4a:0x102433);
-        clipped_text(18,y+22,18,0xe9f7fb,map_search_name(&search,&map,id),W-44,false);text(18,y+39,12,0x91b5c5,map_search_geometry(&search,&map,id)==0?"Place":"Road");
+        clipped_text(18,y+22,18,0xe9f7fb,search_name(id),W-44,false);
+#ifdef MAP_LARGE_IMPORT
+        if(viewer_addresses){const struct map_address_entry*e=&address_hits.entry[id];char subtitle[132];snprintf(subtitle,sizeof(subtitle),"%s%s%s",e->category,e->address[0]?" · ":"",e->address);clipped_text(18,y+39,12,0x91b5c5,subtitle,W-44,false);}else
+#endif
+        text(18,y+39,12,0x91b5c5,search_kind(id)==0?"Place":"Road");
     }
     if(search.count>search_rows()){
         int track=BOTTOM-(TOP+82)-6,thumb=track*search_rows()/search.count;
@@ -453,9 +522,16 @@ static void draw(void) {
         }
         int top=BOTTOM-94;fill(6,top,W-12,88,0x102c3a);fill(6,top,W-12,2,0x34cddd);
         text(18,top+27,19,0xe9f7fb,selection_title);text(W-40,top+29,26,0x92e3e0,"×");
-        unsigned s=style(f);text(18,top+49,14,0x91b5c5,s==8?"Place · offline map":s==4||s==5?"Road · offline map":"Offline map feature");
+        unsigned s=style(f);
+#ifdef MAP_LARGE_IMPORT
+        if(address_selected){clipped_text(18,top+49,14,0x91b5c5,address_selection.category,W-28,false);clipped_text(18,top+72,13,0x91b5c5,address_selection.address[0]?address_selection.address:"Offline map point",W-28,false);}else {
+#endif
+        text(18,top+49,14,0x91b5c5,s==8?"Place · offline map":s==4||s==5?"Road · offline map":"Offline map feature");
         double lon=map.origin_x+p.x,lat=atan(sinh((map.origin_y+p.y)*3.141592653589793/180))*180/3.141592653589793;
         char coordinates[80];snprintf(coordinates,sizeof(coordinates),"Map point: %.5f, %.5f",lat,lon);text(18,top+72,13,0x91b5c5,coordinates);
+#ifdef MAP_LARGE_IMPORT
+        }
+#endif
     }
     }else{last_layout.count=0;phases[0]=phases[1]=phases[2]=us();
 #ifdef MAP_PRIVATE
@@ -578,10 +654,22 @@ static void constrain(void) {
     cx=fmax(map.minx-map.origin_x,fmin(map.maxx-map.origin_x,cx));
     cy=fmax(map.miny-map.origin_y,fmin(map.maxy-map.origin_y,cy));
 }
+#ifdef MAP_LARGE_IMPORT
+static void address_marker(void){
+ if(map.feature_count==MAP_MAX_FEATURES||map.point_count==MAP_MAX_POINTS)return;
+ unsigned id=map.feature_count++;struct map_feature*f=&map.features[id];memset(f,0,sizeof(*f));f->first=map.point_count++;f->count=1;f->minx=f->maxx=address_selection.x;f->miny=f->maxy=address_selection.y;memcpy(f->name,address_selection.name,96);map.points[f->first]=(struct map_point){address_selection.x,address_selection.y};selection_set(id);address_selected=true;
+}
+#endif
 static void search_accept(unsigned i){
     if(i>=search.count)return;unsigned id=search.result[i];
 #ifdef MAP_STORAGE
     if(storage_state==1||storage_state==3)return;
+#ifdef MAP_LARGE_IMPORT
+    if(viewer_addresses){
+      if(address_loading||id>=address_hits.count)return;address_selection=address_hits.entry[id];search_close();zoom_level=5;units=initial_units;for(unsigned n=0;n<zoom_level;n++)units/=1.5;
+      cx=address_selection.x;cy=address_selection.y-49*units;constrain();last_layout.count=0;search_jump=true;address_marker_pending=true;spatial_selection.valid=false;requested_region=loaded_region;spatial_begin(true);spatial_selection.valid=false;return;
+    }
+#endif
     if(search.catalogue){
         const struct map_search_entry e=search.catalogue[id];
         search_close();zoom_level=3;units=initial_units;for(unsigned n=0;n<zoom_level;n++)units/=1.5;
@@ -604,7 +692,7 @@ static void search_character(unsigned cp){
 #endif
     if(!search_open)return;
     if(cp==10||cp==13){if(search.count)search_accept(search.cursor);else {search_keyboard=false;changed=true;}return;}
-    if(map_search_character(&search,cp)){map_search_run(&search,&map);changed=true;}
+    if(map_search_character(&search,cp)){search_run();changed=true;}
 }
 static unsigned key_character(unsigned code,bool shift){
     static const char letters[]="qwertyuiopasdfghjklzxcvbnm";
@@ -625,7 +713,7 @@ static void map_key(unsigned code,unsigned value) {
     if(search_ctrl&&code==33){search_begin();return;}
     if(search_open){
         if(code==1){search_close();return;}
-        if(search_ctrl){if(code==22){search.query[0]=0;map_search_run(&search,&map);changed=true;}return;}
+        if(search_ctrl){if(code==22){search.query[0]=0;search_run();changed=true;}return;}
         if(code==14||code==111){search_character(8);return;}if(code==28){search_character(10);return;}
         if(code==103||code==108){if(search.count){if(code==103&&search.cursor)search.cursor--;else if(code==108&&search.cursor+1<search.count)search.cursor++;unsigned rows=search_rows();if(search.cursor<search.offset)search.offset=search.cursor;if(search.cursor>=search.offset+rows)search.offset=search.cursor-rows+1;changed=true;}return;}
         unsigned cp=key_character(code,search_shift);if(cp)search_character(cp);return;
@@ -771,7 +859,7 @@ static void input(void) {
 #ifdef MAP_PRIVATE
                 if(private_keyboard())private_clear_input();else
 #endif
-                {search.query[0]=0;map_search_run(&search,&map);}changed=true;}
+                {search.query[0]=0;search_run();}changed=true;}
             continue;
         }
 #else
@@ -803,6 +891,9 @@ static void input(void) {
     __atomic_store_n(q+3,input_tail,__ATOMIC_RELEASE);
 #ifdef MAP_STORAGE
     spatial_maybe();
+#endif
+    #ifdef MAP_LARGE_IMPORT
+    address_poll();
 #endif
     draw();publish_search_state();
 #ifdef MAP_PROFILE
@@ -869,11 +960,14 @@ static void spatial_send(void){
     __atomic_store_n(&p->sequence,++storage_sequence,__ATOMIC_RELEASE);microkit_notify(2);changed=true;
 }
 static void spatial_begin(bool refresh){
+#ifdef MAP_LARGE_IMPORT
+ if(address_selected&&refresh)address_marker_pending=true;
+#endif
     spatial_refresh=refresh;spatial_loading=true;storage_state=1;storage_error=0;load_cancelled=false;load_progress_draw=us();
     spatial_selection.valid=search_jump||(refresh&&selected_feature&&selected_feature<=map.feature_count);
     if(spatial_selection.valid&&!search_jump){const struct map_feature *f=&map.features[selected_feature-1];struct map_point p=map.points[f->first+f->count/2];memcpy(spatial_selection.name,f->name,96);spatial_selection.x=p.x;spatial_selection.y=p.y;spatial_selection.geometry=f->geometry;}
     search_jump=false;
-    selection_clear();search_close();search.query[0]=0;map_search_run(&search,&map);held=false;map_gesture_cancel(&gesture);
+    selection_clear();search_close();search.query[0]=0;search_run();held=false;map_gesture_cancel(&gesture);
     memset(candidate,0,sizeof(*candidate));candidate->origin_x=map_spatial_origin[0];candidate->origin_y=map_spatial_origin[1];
     candidate->minx=map_spatial_bounds[0];candidate->miny=map_spatial_bounds[1];candidate->maxx=map_spatial_bounds[2];candidate->maxy=map_spatial_bounds[3];
     spatial_count=spatial_next=0;load_detail=refresh&&zoom_level>=3;
@@ -900,15 +994,24 @@ static void spatial_reply(void){
     load_decode_us+=us()-start;spatial_next++;
     if(spatial_next<spatial_count){spatial_send();return;}
     struct offline_map *old=current_map;current_map=candidate;candidate=old;loaded_region=requested_region;spatial_loading=false;
+    #ifdef MAP_LARGE_IMPORT
+    bool address_jump=viewer_addresses&&spatial_refresh&&address_marker_pending;address_marker_pending=false;
+#endif
     loaded_lod=load_detail?1:0;memcpy(loaded_view,spatial_view,sizeof(loaded_view));search_rebuild();
     if(!spatial_refresh)reset();
     else if(spatial_selection.valid){for(unsigned i=0;i<map.feature_count;i++){struct map_feature *f=&map.features[i];struct map_point p=map.points[f->first+f->count/2];if(f->geometry==spatial_selection.geometry&&!strcmp(f->name,spatial_selection.name)&&p.x==spatial_selection.x&&p.y==spatial_selection.y){selection_set(i);break;}}}
     spatial_selection.valid=false;
+#ifdef MAP_LARGE_IMPORT
+    if(address_jump)address_marker();
+#endif
     printf("COMAPS|SPATIAL|pages=%u|features=%u|points=%u|read_us=%llu|hash_us=%llu|decode_us=%llu\n",spatial_count,map.feature_count,map.point_count,(unsigned long long)load_read_us,(unsigned long long)load_hash_us,(unsigned long long)load_decode_us);
     if(spatial_refresh||(recovering&&storage_generation)){recovering=false;storage_state=0;load_finished=us()-load_started;changed=true;}
     else{recovering=false;storage_request(MAP_STORE_COMMIT,loaded_region);}
 }
 static void spatial_maybe(void){
+    #ifdef MAP_LARGE_IMPORT
+    if(address_loading)return;
+#endif
     if(!active||!region_spatial(loaded_region)||storage_state||held||search_open||region_picker)return;
 #ifdef MAP_PRIVATE
     if(private_mode||private_busy)return;
@@ -919,8 +1022,14 @@ static void spatial_maybe(void){
     memset(&load_io,0,sizeof(load_io));load_started=us();load_read_us=load_hash_us=load_decode_us=load_bytes=load_finished=0;requested_region=loaded_region;spatial_begin(true);
 }
 static void storage_request(unsigned command,unsigned region) {
+#ifdef MAP_LARGE_IMPORT
+    if(address_loading){address_pending_command=command;address_pending_region=region;search.query[0]=0;search_run();return;}
+#endif
     struct map_store_page *p=(void*)map_store_control;
     if(command==MAP_STORE_LOAD){
+#ifdef MAP_LARGE_IMPORT
+ address_selection.osm_id=0;address_marker_pending=false;address_query_pending=false;
+#endif
         memset(&load_io,0,sizeof(load_io));load_started=us();load_read_us=load_hash_us=load_decode_us=load_bytes=load_finished=0;load_cancelled=false;
 #ifdef MAP_LARGE_IMPORT
         if(import_regions[region].present==2){command=MAP_STORE_DIRECTORY;region_names_ready=false;}
@@ -935,7 +1044,7 @@ static void storage_request(unsigned command,unsigned region) {
         }
     }
     requested_region=region;storage_error=0;storage_state=command==MAP_STORE_COMMIT?3:1;held=false;
-    map_gesture_cancel(&gesture);if(command!=MAP_STORE_COMMIT){selection_clear();search_close();search.query[0]=0;map_search_run(&search,&map);}
+    map_gesture_cancel(&gesture);if(command!=MAP_STORE_COMMIT){selection_clear();search_close();search.query[0]=0;search_run();}
     p->command=command;p->region=region;p->length=0;p->requested_us=us();
     __atomic_store_n(&p->sequence,++storage_sequence,__ATOMIC_RELEASE);microkit_notify(2);changed=true;
 }
@@ -946,6 +1055,19 @@ static void storage_reply(void) {
     struct map_store_page *p=(void*)map_store_control;
     if(__atomic_load_n(&p->complete,__ATOMIC_ACQUIRE)!=storage_sequence)return;
     storage_generation=p->generation;
+#ifdef MAP_LARGE_IMPORT
+    if(p->command==MAP_STORE_QUERY){
+      address_loading=false;search.count=0;address_pages=p->query_pages;address_latency=p->query_us;
+      if(p->result){storage_error=p->result;address_failed=true;search.more=false;}
+      else if(p->query_reply==address_query_revision&&search_open){
+       memcpy(&address_hits,(void*)map_store_bytes,sizeof(address_hits));if(address_hits.revision!=address_query_revision||address_hits.count>8){storage_error=MAP_STORE_CORRUPT;address_hits.count=0;}
+       search.count=address_hits.count;search.more=address_hits.more;for(unsigned i=0;i<search.count;i++){search.result[i]=i;search.rank[i]=map_address_rank(&address_hits.entry[i],search.query);}
+      }
+      if(address_pending_command){unsigned c=address_pending_command,r=address_pending_region;address_pending_command=0;storage_request(c,r);}
+      else if(p->query_reply!=address_query_revision&&search_open)search_run();
+      changed=true;draw();return;
+    }
+#endif
 #ifdef MAP_IMPORT
     if(p->command>=MAP_IMPORT_PROBE&&p->command<=MAP_IMPORT_COMMIT){import_reply();return;}
     if(p->command==MAP_STORE_BOOT)import_metadata();
@@ -968,6 +1090,10 @@ static void storage_reply(void) {
 #endif
     else if(p->command==MAP_STORE_SEARCH){
         double bounds[]={map_spatial_bounds[0]-map_spatial_origin[0]-.001,map_spatial_bounds[1]-map_spatial_origin[1]-.001,map_spatial_bounds[2]-map_spatial_origin[0]+.001,map_spatial_bounds[3]-map_spatial_origin[1]+.001};
+        #ifdef MAP_LARGE_IMPORT
+        if(viewer_addresses){if(p->result||p->length!=MAP_ADDRESS_HEADER||!p->query_count){storage_state=2;storage_error=MAP_STORE_CORRUPT;changed=true;}else{region_name_count=p->query_count;region_names_ready=true;spatial_begin(false);}}
+        else
+#endif
         if(!region_spatial(p->region)||p->length!=map_search_pin.length||!map_search_catalogue_read(region_names,&region_name_count,(void*)map_store_bytes,p->length,bounds)){
             storage_state=2;storage_error=MAP_STORE_CORRUPT;changed=true;
         }else{region_names_ready=true;spatial_begin(false);}
@@ -1023,7 +1149,11 @@ void notified(microkit_channel channel){
 #ifdef MAP_PRIVATE
         if(private_busy)private_reply();else
 #endif
-        storage_reply();}
+        storage_reply();
+#ifdef MAP_LARGE_IMPORT
+        address_poll();
+#endif
+        }
 #ifdef MAP_PRIVATE
     else if(channel==4)private_tick();
 #endif

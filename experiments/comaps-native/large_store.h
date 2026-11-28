@@ -6,6 +6,7 @@
 #include "../files-picker/protocol.h"
 #include "spatial.h"
 #include "search.h"
+#include "address_search.h"
 static struct map_directory bundle_directory,runtime_directory;
 static uint8_t bundle_directory_raw[MAP_DIRECTORY_BYTES];
 static unsigned runtime_region=MAP_REGION_COUNT;
@@ -24,6 +25,11 @@ static bool bundle_validate(unsigned which){
   }return true;
  }
  double bounds[]={bundle_directory.bounds[0]-bundle_directory.origin[0]-.001,bundle_directory.bounds[1]-bundle_directory.origin[1]-.001,bundle_directory.bounds[2]-bundle_directory.origin[0]+.001,bundle_directory.bounds[3]-bundle_directory.origin[1]+.001};unsigned count;
+ if(bundle_directory.address_index){
+  static struct map_address_header h;uint8_t hash[32];if(target_length<MAP_ADDRESS_HEADER||!map_address_header_read(&h,p,MAP_ADDRESS_HEADER)||target_length!=MAP_ADDRESS_HEADER+(size_t)h.pages*MAP_ADDRESS_PAGE)return false;
+  map_sha256(p,MAP_ADDRESS_HEADER,hash);if(memcmp(hash,bundle_directory.search_root,32))return false;
+  for(unsigned i=0;i<h.pages;i++)if(!map_address_page_read(&h,i,p+MAP_ADDRESS_HEADER+i*MAP_ADDRESS_PAGE,MAP_ADDRESS_PAGE,bounds))return false;return true;
+ }
  return map_search_catalogue_read(NULL,&count,p,target_length,bounds);
 }
 static void bundle_write_next(void){

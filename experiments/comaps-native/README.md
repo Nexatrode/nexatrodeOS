@@ -721,3 +721,56 @@ This diagnostic option does not reuse an installed user's disk. The measurements
 and runtime hashes for this change are recorded separately in
 `docs/maps-import-performance-verification.json`. Host load was not controlled;
 optimized samples were cold guest restarts of the same prepared package.
+
+### Paged offline addresses and POIs
+
+`NXADDR01` is an optional public search segment in version-2 `NXMPGD01`
+containers. A checksummed container directory pins the SHA-256 of the 32 KiB
+search directory; that directory pins each 16 KiB page and its trigram filter.
+Import validates all page hashes, record bounds and filters before publication.
+Runtime reads only the directory and candidate pages, checking each page again.
+There is no whole-region address catalogue allocation. Capacities are explicit:
+480 pages, 64 records per page, 256 bytes per record, 30,720 records per region,
+eight retained ranked results and a 48-byte query. Oversized input is rejected;
+it must be split into regions. Legacy name-only containers remain readable.
+
+The storage PD performs asynchronous matching, yielding between disk completions.
+New query revisions supersede older work at the next completion. Closing search
+cancels its query; navigation waits for the current read before reusing the shared
+handoff. Private saved-place reads and query reads serialize over that handoff.
+The UI shows loading, empty, damaged-index and top-eight/refine states. Address
+and POI details show the category and available address. A selected result is
+an independent representative map point, never a guessed association to a nearby
+MWM feature; it can be saved using the existing private saved-place store.
+
+The reproducible fixture uses the pinned Geofabrik extract in `address-source.json`
+and the existing Liechtenstein geometry. It covers Vaduz/Schaan and surrounding
+Liechtenstein (~160 km²): 12,372 explicit addresses, 968 named POIs, 3,610 road
+records and 114 places, 17,064 total, in 267 pages (4,407,296 bytes). These are
+real records, not repeated synthetic data. Road segments are not merged. Source
+and geometry snapshots differ, and coverage depends on explicit OSM tags. No
+relation-only POIs, inferred street assignments, routable graph, online geocoder
+or full Unicode language search is supplied. ASCII plus common Latin-1 accents
+are folded; other Unicode matches byte-exactly. The database remains ODbL-1.0,
+© OpenStreetMap contributors; see NOTICE.
+
+Build-time extraction uses a host-only pyosmium environment; no POSIX or Python
+runtime is added to the guest:
+
+```
+python3 -m venv build/maps-city-data/venv
+build/maps-city-data/venv/bin/pip install osmium
+build/maps-city-data/venv/bin/python experiments/comaps-native/address_index.py \
+  --source build/maps-city-data/liechtenstein-261101.osm.pbf \
+  --sha256 a2b39f601f22f8f9fb76a1f6d134ac64a97a919036767ac30e1e14a0e144df2e \
+  --profile build/comaps/search-tests/spatial/Liechtenstein-profile.json \
+  --output build/maps-city-data/city.nxsearch
+```
+
+Pass `--map-address-index build/maps-city-data/city.nxsearch` alongside
+`--map-large-import --map-files --map-files-fixture` to either disposable builder.
+This replaces only the public source fixture's search segment. It adds no data
+to a regular VM. `tests/maps_address_test.c` compares filtered results with a
+full scan and checks damaged pages. `tests/maps_address_utm.py --guest ...
+[--mobile]` exercises encrypted Files import, addresses/categories, details,
+search replacement/cancellation, pan/zoom, private saves, OS lock and cold restart.
