@@ -38,6 +38,27 @@ pub(crate) fn mcfg_idle_fixture(slack:Option<usize>)->(Adapter<crate::Fake>,crat
 #[cfg(all(test,mpss_glink_transport_tests))]
 mod tests{
  use super::*;
+/* RULESET_QUEUED_BEGIN */
+ #[cfg(feature="sunfish-ruleset-queued-turn")]
+ #[test]fn queued_ruleset_group_replays_controls_with_same_checked_io(){
+  let(mut a,p)=setup();let(mut ordinary,q)=setup();let mut t=RulesetWriterTrace::default();a.publish_ruleset_error_turn(1,&mut t).unwrap();
+  for _ in 0..4{ordinary.mcfg_guard=true;let r=ordinary.publish_next(1);ordinary.mcfg_guard=false;match r.unwrap(){Transmit::Session(Published::ReceiveDone(_)|Published::ReceiveIntent(_)|Published::IntentRequestAck{..})=>{},_=>break}}
+  assert_eq!(t.commands,[6,5,8,9]);assert_eq!(t.writes,4);assert_eq!(p.take_tx(),q.take_tx());assert_eq!(p.log(),q.log());assert_eq!(a.session.tftp_tx_progress()[2],0);
+ }
+ #[cfg(feature="sunfish-ruleset-queued-turn")]
+ #[test]fn queued_ruleset_group_credit_priority_is_not_bypassed(){
+  let(mut a,p)=setup_credit(true);for expected in [6u8,5,8]{a.publish_next(1).unwrap();let wire=p.take_tx();assert_eq!(wire[0],expected);}
+  // Model a normal arbiter state owing a credit turn, as in the saved R2
+  // selection. No flow token, receive state or completion is fabricated.
+  a.session.replay_queued_ruleset_credit_turn();
+  let mut t=RulesetWriterTrace::default();a.publish_ruleset_error_turn(1,&mut t).unwrap();let wire=p.take_tx();let packets=crate::owner_datagrams(&wire);assert_eq!(packets.len(),1);assert_eq!(word(&packets[0],4),7);assert_eq!((t.writes,t.stop),(1,1));assert_eq!(a.session.tftp_tx_progress()[2],0);
+  a.session.ingest(1,&crate::control(14,2,word(&wire,4))).unwrap();drain(&mut a,&p);assert_eq!(a.session.tftp_tx_progress()[2],1);
+ }
+ #[cfg(feature="sunfish-ruleset-queued-turn")]
+ #[test]fn queued_ruleset_group_fresh_rx_between_validation_and_store_preserves_fifo(){
+  let(mut a,p)=setup();p.0.borrow_mut().append_notification_on_write=true;let before=p.log().len();let mut t=RulesetWriterTrace::default();a.publish_ruleset_error_turn(1,&mut t).unwrap();assert_eq!((t.writes,t.rx_veto,t.stop),(0,1,2));assert!(!p.log()[before..].iter().any(|o|matches!(o,crate::Op::Head(_)|crate::Op::Notify)));a.poll_receive(1).unwrap();drain(&mut a,&p);assert_eq!(a.session.tftp_tx_progress()[2],1);
+ }
+/* RULESET_QUEUED_END */
  fn drain(a:&mut Adapter<crate::Fake>,p:&crate::Fake){for _ in 0..64{match a.publish_next(1).unwrap(){Transmit::Session(Published::Data{remote_intent,last_fragment:true})=>{a.session.ingest(1,&crate::control(14,2,remote_intent)).unwrap();},Transmit::Idle=>{p.take_tx();return;},_=>{}}}panic!("drain bound");}
  fn setup()->(Adapter<crate::Fake>,crate::Fake){setup_credit(false)}
  fn setup_credit(confirm:bool)->(Adapter<crate::Fake>,crate::Fake){

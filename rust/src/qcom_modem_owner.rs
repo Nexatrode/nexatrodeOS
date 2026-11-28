@@ -10,6 +10,13 @@ mod efs_overlap;
 #[cfg(feature="sunfish-ruleset-service-handoff")]
 #[path="qcom_owner_ruleset_handoff.rs"]
 mod ruleset_handoff;
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+#[path="qcom_owner_ruleset_queued.rs"]
+mod ruleset_queued;
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+pub use ruleset_queued::QueuedRulesetTrace;
+/* RULESET_QUEUED_END */
 #[cfg(feature="sunfish-ruleset-service-handoff")]
 pub use ruleset_handoff::RulesetHandoffTrace;
 /* RULESET_HANDOFF_END */
@@ -1041,6 +1048,10 @@ pub struct Owner<I> {
 /* RULESET_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-ruleset-service-handoff")]
     ruleset_handoff: ruleset_handoff::RulesetHandoff,
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+    ruleset_queued:ruleset_queued::QueuedRuleset,
+/* RULESET_QUEUED_END */
 /* RULESET_HANDOFF_END */
 /* EFS_SERVICE_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-efs-service-handoff")]
@@ -1366,6 +1377,10 @@ impl<I: Io> Owner<I> {
 /* RULESET_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-ruleset-service-handoff")]
             ruleset_handoff: ruleset_handoff::RulesetHandoff::default(),
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+            ruleset_queued:Default::default(),
+/* RULESET_QUEUED_END */
 /* RULESET_HANDOFF_END */
 /* EFS_SERVICE_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-efs-service-handoff")]
@@ -2694,6 +2709,10 @@ impl<I: Io> Owner<I> {
     fn flush_peer_tftp_reply(&mut self, slot: usize, interrupts: &mut impl Interrupts)
         -> Result<bool, Error> {
         let Some(reply) = self.peer_tftp_replies[slot].as_ref() else { return Ok(false); };
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+        let later_ruleset=(reply.request,reply.meta.route.destination,reply.bytes[..reply.meta.bytes]==*crate::qcom_tftp_server_check::MISSING_REPLY);
+/* RULESET_QUEUED_END */
 /* EFS_SERVICE_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-efs-service-handoff")]
         let request=reply.request;
@@ -2749,6 +2768,10 @@ impl<I: Io> Owner<I> {
                 self.peer_tftp_replies[slot] = None;
                 self.peer_tftp_cursor = (slot + 1) % MAX_REQUESTS;
                 self.schedule(interrupts)?;
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+                self.publish_later_ruleset_turn(later_ruleset)?;
+/* RULESET_QUEUED_END */
 /* MCFG_QUEUED_TURN_BEGIN */
                 #[cfg(feature="sunfish-mcfg-queued-turn")]
                 if mcfg_turn {if let Err(error)=self.adapter.publish_mcfg_queued_turn(self.generation){return Err(self.stop(error.into()));}}
@@ -3769,6 +3792,10 @@ impl<I: Io> Owner<I> {
             #[cfg(feature="sunfish-mcfg-close-cleanup")]
             self.adapter.set_mcfg_close_transfers(self.generation,self.mcfg_close_transfers)?;
             let rx = self.adapter.poll_receive(self.generation)?;
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+            self.ruleset_queued.observe_close(rx);
+/* RULESET_QUEUED_END */
 /* RULESET_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-ruleset-service-handoff")]
             if let Some((_,peer))=self.ruleset_handoff.first {
@@ -3954,6 +3981,10 @@ impl<I: Io> Owner<I> {
                     let first_endpoint = self.adapter.tftp_endpoint_trace();
                     let (route, packet) = self.adapter.tftp_datagram(self.generation, &handle)?;
                     let opcode = if packet.len() >= 2 { u16::from_be_bytes([packet[0], packet[1]]) } else { 0 };
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+                    if opcode==tftp::OP_RRQ&&route.source.port==crate::qcom_tftp_server_check::SERVICE_PORT&&packet[2..].split(|b|*b==0).next()==Some(b"/readwrite/ota_firewall/ruleset".as_slice()){self.ruleset_queued.capture(handle,route.destination);}
+/* RULESET_QUEUED_END */
 /* RULESET_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-ruleset-service-handoff")]
                     if self.ruleset_handoff.enabled&&self.ruleset_handoff.first.is_none()&&opcode==tftp::OP_RRQ

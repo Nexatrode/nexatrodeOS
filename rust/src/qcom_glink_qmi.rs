@@ -9745,6 +9745,10 @@ impl Session {
 
     /// Credits have priority, and an unavailable large intent never blocks a
     /// smaller ready exchange. All scans have fixed slot bounds.
+/* RULESET_QUEUED_BEGIN */
+    #[cfg(all(test,feature="sunfish-ruleset-queued-turn"))]
+    pub(crate) fn replay_queued_ruleset_credit_turn(&mut self){self.tftp_control_turn_due=false;self.credit_sent_since_data=false;self.other_sent_since_tftp=false;}
+/* RULESET_QUEUED_END */
     fn next_transmit(&self) -> Option<(usize, usize)> {
         // Class 2 is an optional bounded turn for TFTP only; all other
         // non-credit messages retain their original ordering behind credits.

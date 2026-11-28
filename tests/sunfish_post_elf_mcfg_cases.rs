@@ -124,4 +124,6 @@ include!("sunfish_ruleset_handoff_cases.rs");
 include!("sunfish_ruleset_fifo_cases.rs");
 include!("sunfish_ruleset_control_cases.rs");
 include!("sunfish_ruleset_ingress_cases.rs");
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+include!("sunfish_ruleset_queued_cases.rs");
 }

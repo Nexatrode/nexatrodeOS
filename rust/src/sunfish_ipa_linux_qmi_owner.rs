@@ -819,6 +819,10 @@ impl<I: Io> Owner<I> {
 /* RULESET_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-ruleset-service-handoff")]
             ruleset_handoff: ruleset_handoff::RulesetHandoff::default(),
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+            ruleset_queued:Default::default(),
+/* RULESET_QUEUED_END */
 /* RULESET_HANDOFF_END */
 /* EFS_SERVICE_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-efs-service-handoff")]

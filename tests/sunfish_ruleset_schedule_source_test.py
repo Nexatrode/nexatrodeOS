@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='1d80e8a9'
 def without_ruleset_schedule(path,s):
+ from sunfish_ruleset_queued_source_test import without_ruleset_queued
+ s=without_ruleset_queued(path,s)
  s=re.sub(r'/\* RULESET_SCHEDULE_BEGIN \*/\n.*?/\* RULESET_SCHEDULE_END \*/\n\n?','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-ruleset-reply-schedule = ["sunfish-ruleset-ingress-window"]\n','')
  return s

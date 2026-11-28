@@ -473,6 +473,10 @@ impl RuntimeDomain {
 /* RULESET_HANDOFF_BEGIN */
 #[cfg(feature="sunfish-ruleset-service-handoff")]
         owner.enable_ruleset_service_handoff();
+/* RULESET_QUEUED_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-turn")]
+        owner.enable_ruleset_queued_turn();
+/* RULESET_QUEUED_END */
 /* RULESET_HANDOFF_END */
 /* EFS_REPLY_OVERLAP_BEGIN */
 #[cfg(feature="sunfish-efs-reply-overlap")]
