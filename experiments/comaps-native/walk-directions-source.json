@@ -1,0 +1,26 @@
+{
+  "bytes": 1837936,
+  "sha256": "51a16acee611933a106c4021aa683b44274fd3d5fbd9dfcf940f16d8395deec1",
+  "nodes": 43315,
+  "arcs": 92464,
+  "names": 550,
+  "format_version": 2,
+  "source": "https://download.geofabrik.de/europe/liechtenstein-261101.osm.pbf",
+  "source_sha256": "a2b39f601f22f8f9fb76a1f6d134ac64a97a919036767ac30e1e14a0e144df2e",
+  "bounds_lon_lat": [
+    9.48,
+    47.1,
+    9.56,
+    47.2
+  ],
+  "origin": [
+    9.55365843738,
+    53.6129597844
+  ],
+  "license": "ODbL-1.0",
+  "attribution": "\u00a9 OpenStreetMap contributors",
+  "policy": "walk-preview-v1",
+  "barrier_nodes": 458,
+  "excluded_restriction_ways": 0,
+  "limitations": "Offline manual directions preview only; cropped Vaduz/Schaan graph, no GPS, voice, elevation timing, wheelchair profile or conditional access evaluation. Unnamed edges use an explicit fallback; no full CoMaps routing model."
+}

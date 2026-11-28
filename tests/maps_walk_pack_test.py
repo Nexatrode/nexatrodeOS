@@ -15,6 +15,12 @@ spec.loader.exec_module(pack)
 
 class WalkingPackages(unittest.TestCase):
     def test_update_generations_with_version_one_graph(self):
+        self.check_generations(1)
+
+    def test_update_generations_with_named_graph(self):
+        self.check_generations(2)
+
+    def check_generations(self, graph_version):
         build = ROOT/'build'
         build.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='maps-walk-pack-', dir=build) as tmp:
@@ -26,8 +32,12 @@ class WalkingPackages(unittest.TestCase):
             spatial.write_bytes(page*65)
             graph = root/'graph.nxwalk'
             header = bytearray(128)
-            struct.pack_into('<8s6I', header, 0, b'NXWALK01', 1, 2, 1, 16, 8, 128)
-            graph.write_bytes(header + struct.pack('<ffIIffIIII', 0., 0., 0, 1, .001, 0., 1, 0, 1, 100))
+            struct.pack_into('<8s6I', header, 0, b'NXWALK01', graph_version, 2, 1, 16, 8, 128)
+            suffix=b''
+            if graph_version==2:
+                struct.pack_into('<II',header,32,1,64)
+                suffix=struct.pack('<I',0)+b'Public path'.ljust(64,b'\0')
+            graph.write_bytes(header + struct.pack('<ffIIffIIII', 0., 0., 0, 1, .001, 0., 1, 0, 1, 100)+suffix)
             entry = dict(bytes=len(page), sha256=hashlib.sha256(page).hexdigest(), bounds=[0., 0., 1., 1.])
             profile = dict(origin=[0., 0.], bounds=[0., 0., 1., 1.],
                            pages=[dict(entry, offset=i*len(page)) for i in range(65)],

@@ -23,9 +23,10 @@ static bool walk_loaded(void){
  if(!walk_graph_read(&walk_graph,walk_cache_words,target_length,b))return false;walk_cached=true;walk_start();return true;
 }
 static bool walk_request(void){
+ page()->route_reply=__atomic_load_n(&page()->route_revision,__ATOMIC_ACQUIRE);
  if(runtime_region!=region||!runtime_directory.routing){done(MAP_STORE_INVALID);return true;}
  if(page()->command==MAP_STORE_ROUTE_STEP){if(!walk_cached){done(MAP_STORE_INVALID);return true;}walk_continue();return true;}
- walk_requested_revision=__atomic_load_n(&page()->route_revision,__ATOMIC_ACQUIRE);
+ walk_requested_revision=page()->route_reply;
  if(walk_cached){walk_start();return true;}
  const struct map_segment*s=&runtime_directory.segments[MAP_PAGE_COUNT+1];target_length=s->length;target_offset=MAP_IMPORT_EXTENT(region,local_regions[region].bank)+s->offset;target_digest=s->digest;offset=0;phase=2;read_start=us();read_next();return true;
 }

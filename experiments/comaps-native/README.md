@@ -823,7 +823,7 @@ Prepare the graph using the host-only pyosmium environment described above:
 build/maps-city-data/venv/bin/python experiments/comaps-native/walk_index.py \
   --source build/maps-city-data/liechtenstein-261101.osm.pbf \
   --profile build/comaps/search-tests/spatial/Liechtenstein-profile.json \
-  --output build/maps-walk-data/vaduz.nxwalk
+  --output build/maps-walk-data/vaduz.nxwalk --legacy
 ```
 
 Both disposable builders accept the new flag together with `--map-address-index`
@@ -842,3 +842,40 @@ byte-identical to the live-tested input, and guest sources/ELFs are unchanged by
 this packaging fix. The exact-build auditor intentionally requires matching
 staged source fingerprints; it must run against the tested snapshot or a newly
 built and tested stage, rather than accepting changed build tools silently.
+
+### Offline walking directions and route controls
+
+The optional v2 `NXWALK01` graph appends an arc-to-name table and at most 4,096
+fixed 64-byte UTF-8 road names. V1 graphs remain readable with an explicit
+"Unnamed path" fallback. `walk-directions-source.json` pins the named Vaduz/Schaan
+graph: 1,837,936 bytes, the same 43,315 vertices/92,464 arcs, and 550 names.
+Use the extraction command above without `--legacy`, with output
+`build/maps-walk-data/vaduz-directions.nxwalk`, to reproduce the named graph.
+The exporter preserves connectivity and conservative walking access rules;
+coordinates that happen to cross do not create junctions.
+
+Directions use the exact computed route, with distance totals from its graph
+arcs. Road changes and significant turns at junctions start instructions;
+short bearing baselines suppress tiny geometry bends. At most 128 directions
+(including arrival) and 4,096 route points are returned. Overflow is an explicit
+capacity error. The fixed graph cache plus routing job is 4,843,584 bytes;
+this excludes existing storage workspace, frame/geometry buffers and the UI copy.
+No GPS, heading tracking, voice, roundabout exit counting, crossing safety,
+elevation model or full CoMaps country routing model is provided. Endpoint snap
+gaps remain separate from the walking distance; manually check the real paths.
+
+Use **Swap** to exchange endpoints and calculate the reverse walk, **Fit route**
+to restore the overview, or **Steps** to page through directions. Selecting a
+step fits and highlights that section in orange while retaining the full blue
+route. Start and destination labels appear in the route controls. Closing the
+panel and browsing places/search keeps a ready route; Clear, endpoint changes,
+region changes, leaving Maps or OS lock invalidate it. Route history and labels
+are not persisted. Directions, endpoint labels and worker state are erased with
+the managed Maps group at lock.
+
+`tests/maps_directions_test.py --graph build/maps-walk-data/vaduz-directions.nxwalk`
+checks named turns and distances under ASan/UBSan, rejects malformed names and
+capacity overflow, and independently verifies every route arc and instruction.
+`tests/maps_directions_utm.py --guest ... [--mobile]` exercises the actual shared
+UI, Files import, controls, place browsing, cancellation, lock and restart using
+only marked disposable fixtures.

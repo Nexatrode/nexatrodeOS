@@ -48,6 +48,9 @@ static struct walk_point route_ends[2];
 static bool route_open,route_busy,route_step_pending;
 static unsigned route_have,route_pick;
 static uint64_t route_revision,route_elapsed,route_draw_at;
+static unsigned route_step=UINT32_MAX,route_offset;
+static bool route_steps;
+static char route_labels[2][WALK_NAME];
 static void route_cancel(bool),route_poll(void),route_reply(void);
 static bool route_button(unsigned);
 static void route_draw_panel(void),route_draw_path(void);
@@ -198,6 +201,9 @@ static void profile(uint64_t start,uint64_t *phases,uint64_t rendered,uint64_t n
  p[1004]=viewer_addresses;p[1005]=address_loading||address_query_pending;p[1006]=address_pages;p[1007]=address_latency;p[1008]=sizeof(struct map_address_header)+MAP_ADDRESS_PAGE+sizeof(address_hits);p[1009]=address_query_revision;p[1010]=address_selected;
  p[1011]=0x4e5857414c4b3031ULL;p[1012]=viewer_routing;p[1013]=route_open;p[1014]=route_pick;p[1015]=route_have;p[1016]=route_busy||route_step_pending;p[1017]=route_display.status;p[1018]=route_display.count;p[1019]=route_display.cm;p[1020]=route_display.visited;p[1021]=route_elapsed;p[1022]=route_revision;p[1023]=route_display.total;
  for(unsigned i=0;i<2;i++){p[680+i*2]=(int64_t)(route_ends[i].x*1e9);p[681+i*2]=(int64_t)(route_ends[i].y*1e9);}p[684]=route_display.snap_start_cm;p[685]=route_display.snap_end_cm;p[686]=sizeof(struct walk_job)+WALK_BYTES;
+ p[687]=route_display.steps;p[688]=route_step<route_display.steps?route_step+1:0;p[689]=route_steps;p[690]=route_offset;p[691]=174;
+ memcpy((void*)(p+858),route_labels,sizeof(route_labels));memset((void*)(p+696),0,WALK_NAME);
+ p[692]=p[693]=p[694]=p[695]=0;if(route_step<route_display.steps){const struct walk_direction*d=&route_display.directions[route_step];p[692]=d->kind;p[693]=d->cm;p[694]=d->first;p[695]=d->last;memcpy((void*)(p+696),d->name,WALK_NAME);}
 #endif
     _Static_assert(901*sizeof(uint64_t)+sizeof(load_io)<=8192,"bounded disk timing summary");
     p[900]=0x4e584d494f303031ULL;memcpy((void*)(p+901),&load_io,sizeof(load_io));
@@ -280,6 +286,7 @@ static void selection_set(unsigned feature) {
     if(feature>=map.feature_count||!map.features[feature].name[0])return;
     #ifdef MAP_LARGE_IMPORT
     address_selected=false;
+    route_open=route_steps=false;
 #endif
     selected_feature=feature+1;selection_revision++;changed=true;
     const char *name=map.features[feature].name;size_t keep=strlen(name);bool ellipsis=false;
@@ -376,7 +383,7 @@ static void search_close(void){
 static void search_begin(void){
     if(!map.feature_count)return;
     #ifdef MAP_LARGE_IMPORT
-    if(route_busy||route_step_pending)route_cancel(false);route_open=false;
+    if(route_busy||route_step_pending)route_cancel(false);route_open=route_steps=false;
 #endif
     if(!search_open){selection_clear();search.query[0]=0;search_run();}
     search_open=search_keyboard=true;held=false;map_gesture_cancel(&gesture);search_pressed=-1;

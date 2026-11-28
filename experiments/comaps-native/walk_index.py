@@ -19,32 +19,39 @@ def blocked(t):
 def metres(a,b):
  x1,y1,x2,y2=map(math.radians,(a[0],a[1],b[0],b[1]));q=math.sin((y2-y1)/2)**2+math.cos(y1)*math.cos(y2)*math.sin((x2-x1)/2)**2
  return 6371000*2*math.asin(math.sqrt(min(1,q)))
-def graph(nodes,ways,blocked_nodes=(),excluded_ways=()):
+def graph(nodes,ways,blocked_nodes=(),excluded_ways=(),*,named=False):
  banned=set(blocked_nodes);excluded=set(excluded_ways);edges={};used=set()
  for wid,ids,tags in ways:
   if wid in excluded or not eligible(tags):continue
   direction=tags.get('oneway:foot','no')
+  name=''.join(c for c in tags.get('name',tags.get('ref','Steps' if tags.get('highway')=='steps' else '')) if ord(c)>=32 and ord(c)!=127).encode('utf8')[:63].decode('utf8','ignore')
   for a,b in zip(ids,ids[1:]):
    if a==b or a in banned or b in banned or a not in nodes or b not in nodes:continue
    cost=max(1,math.ceil(metres(nodes[a],nodes[b])*100))
    if cost>500000:continue
    used.update((a,b))
-   if direction!='-1':edges[a,b]=min(cost,edges.get((a,b),cost))
-   if direction not in ('yes','1','true'):edges[b,a]=min(cost,edges.get((b,a),cost))
- order=sorted(used);index={n:i for i,n in enumerate(order)};arcs=[[] for _ in order]
- for (a,b),cost in sorted(edges.items()):arcs[index[a]].append((index[b],cost))
- return order,arcs
+   if direction!='-1':edges[a,b]=min((cost,name),edges.get((a,b),(cost,name)))
+   if direction not in ('yes','1','true'):edges[b,a]=min((cost,name),edges.get((b,a),(cost,name)))
+ order=sorted(used);index={n:i for i,n in enumerate(order)};arcs=[[] for _ in order];names=[[] for _ in order]
+ for (a,b),(cost,name) in sorted(edges.items()):arcs[index[a]].append((index[b],cost));names[index[a]].append(name)
+ return (order,arcs,names) if named else (order,arcs)
 
-def write(nodes,order,arcs,origin,path):
+def write(nodes,order,arcs,origin,path,arc_names=None):
  assert 1<len(order)<=65536 and sum(map(len,arcs))<=196608,'split walking region: fixed graph capacity exceeded'
- header=bytearray(128);struct.pack_into('<8s6I',header,0,b'NXWALK01',1,len(order),sum(map(len,arcs)),16,8,128)
+ header=bytearray(128);struct.pack_into('<8s6I',header,0,b'NXWALK01',2 if arc_names is not None else 1,len(order),sum(map(len,arcs)),16,8,128)
  records=bytearray();at=0
  for n,links in zip(order,arcs):
   lon,lat=nodes[n];y=math.degrees(math.asinh(math.tan(math.radians(lat))))
   records+=struct.pack('<ffII',lon-origin[0],y-origin[1],at,len(links));at+=len(links)
- payload=header+records+b''.join(struct.pack('<II',*edge) for links in arcs for edge in links);assert len(payload)<=3*1024*1024
+ suffix=b'';name_count=0
+ if arc_names is not None:
+  assert len(arc_names)==len(arcs) and all(len(a)==len(b) for a,b in zip(arc_names,arcs))
+  names=sorted(set(n for group in arc_names for n in group));name_count=len(names);assert 0<name_count<=4096 and all(len(n.encode('utf8'))<64 for n in names)
+  ids={n:i for i,n in enumerate(names)};struct.pack_into('<II',header,32,name_count,64)
+  suffix=b''.join(struct.pack('<I',ids[n]) for group in arc_names for n in group)+b''.join(n.encode('utf8').ljust(64,b'\0') for n in names)
+ payload=header+records+b''.join(struct.pack('<II',*edge) for links in arcs for edge in links)+suffix;assert len(payload)<=3*1024*1024
  path.write_bytes(payload)
- return dict(bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest(),nodes=len(order),arcs=at)
+ return dict(bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest(),nodes=len(order),arcs=at,names=name_count,format_version=2 if arc_names is not None else 1)
 
 def extract(source,bounds):
  import osmium
@@ -63,10 +70,10 @@ def extract(source,bounds):
  Reader().apply_file(str(source));return nodes,ways,barriers,excluded
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,required=True);p.add_argument('--profile',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,required=True);p.add_argument('--profile',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--legacy',action='store_true',help='reproduce the original unnamed version-one graph');a=p.parse_args()
  pin=json.loads((Path(__file__).parent/'address-source.json').read_text());assert hashlib.sha256(a.source.read_bytes()).hexdigest()==pin['sha256']
  profile=json.loads(a.profile.read_text());bounds=[9.48,47.10,9.56,47.20] # Vaduz/Schaan local preview region; explicit map boundary.
- nodes,ways,barriers,excluded=extract(a.source,bounds);order,arcs=graph(nodes,ways,barriers,excluded);info=write(nodes,order,arcs,profile['origin'],a.output)
+ nodes,ways,barriers,excluded=extract(a.source,bounds);order,arcs,names=graph(nodes,ways,barriers,excluded,named=True);info=write(nodes,order,arcs,profile['origin'],a.output,None if a.legacy else names)
  info.update(source=pin['source'],source_sha256=pin['sha256'],bounds_lon_lat=bounds,origin=profile['origin'],license=pin['license'],attribution=pin['attribution'],policy='walk-preview-v1',barrier_nodes=len(barriers),excluded_restriction_ways=len(excluded))
  a.output.with_suffix('.json').write_text(json.dumps(info,indent=2)+'\n');a.output.with_suffix('.nodes.json').write_text(json.dumps(dict(ids=order,coordinates=[nodes[n] for n in order]))+'\n');print(json.dumps(info,indent=2))
 if __name__=='__main__':main()

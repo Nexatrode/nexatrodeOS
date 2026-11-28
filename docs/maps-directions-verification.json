@@ -1,0 +1,659 @@
+{
+  "passed": true,
+  "date": "2026-11-28",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "disposable_vms_stopped": true,
+  "scope": "Offline manual walking directions for Vaduz/Schaan; no GPS or live guidance",
+  "host": {
+    "passed": true,
+    "graph_sha256": "51a16acee611933a106c4021aa683b44274fd3d5fbd9dfcf940f16d8395deec1",
+    "sample": {
+      "cm": 62551,
+      "memory": 4843584,
+      "path": [
+        22373,
+        6412,
+        6410,
+        1186,
+        24407,
+        24403,
+        19635,
+        24398,
+        1378,
+        1187,
+        6404,
+        19634,
+        22369,
+        17054,
+        6409,
+        22515,
+        1188,
+        18305,
+        18303,
+        24058,
+        34286,
+        6767,
+        6765,
+        41749,
+        6764,
+        6762,
+        6761,
+        21310,
+        6763,
+        20780,
+        20786,
+        34276,
+        34751,
+        34750,
+        34749,
+        34748,
+        34747,
+        21313,
+        34733,
+        34723,
+        34722,
+        34721,
+        34730,
+        34725,
+        23759,
+        34720,
+        25332
+      ],
+      "directions": [
+        {
+          "first": 0,
+          "last": 13,
+          "cm": 25343,
+          "kind": 0,
+          "name": "St\u00e4dtle"
+        },
+        {
+          "first": 13,
+          "last": 17,
+          "cm": 9838,
+          "kind": 1,
+          "name": "Peter-Kaiser-Platz"
+        },
+        {
+          "first": 17,
+          "last": 20,
+          "cm": 1421,
+          "kind": 1,
+          "name": "Unnamed path"
+        },
+        {
+          "first": 20,
+          "last": 21,
+          "cm": 502,
+          "kind": 3,
+          "name": "Sankt Florinsgasse"
+        },
+        {
+          "first": 21,
+          "last": 28,
+          "cm": 1826,
+          "kind": 3,
+          "name": "Linden-Kreisel"
+        },
+        {
+          "first": 28,
+          "last": 30,
+          "cm": 1088,
+          "kind": 1,
+          "name": "Kirchstrasse"
+        },
+        {
+          "first": 30,
+          "last": 39,
+          "cm": 11587,
+          "kind": 1,
+          "name": "Unnamed path"
+        },
+        {
+          "first": 39,
+          "last": 46,
+          "cm": 10946,
+          "kind": 2,
+          "name": "Unnamed path"
+        },
+        {
+          "first": 46,
+          "last": 46,
+          "cm": 0,
+          "kind": 5,
+          "name": ""
+        }
+      ]
+    },
+    "checks": [
+      "ASan/UBSan turns, named distances, disconnected bridge, malformed names and capacity",
+      "private paths excluded by extraction policy",
+      "independent Dijkstra cost and every named direction covers exact consecutive graph arcs"
+    ]
+  },
+  "runs": {
+    "mobile-browser": {
+      "passed": true,
+      "mobile": true,
+      "uuid": "327585B5-C420-4EA3-9D99-DBF55A437048",
+      "saved_data_used": false,
+      "pixel_wifi_touched": false,
+      "loader_sha256": "440ad6804bef9172a90640c729e8c9432919bfbc72f2475c42f029a571ab45cd",
+      "checks": [
+        "real searched POIs chosen manually; native route distance equals independent heapq oracle; route and estimate visible",
+        "all nine named directions page and select correctly; exact graph segment distances and orange step highlight verified",
+        "Fit route restores the complete route overview without recomputing or losing the path",
+        "Swap exchanges labelled start/destination and computes each direction against the independent oracle",
+        "browsing a searched place keeps the route geometry and directions ready under the details card",
+        "manual map taps choose both endpoints and produce a connected route matching the independent oracle",
+        "endpoint outside the walking graph is rejected explicitly instead of drawing a straight-line route",
+        "route geometry survives zoom and bounded geometry reloading",
+        "OS lock erases route/endpoints and worker state; unlock restores graph availability without route history",
+        "Cancel/Clear during an IRQ-driven graph read rejects the late completion and keeps endpoints cleared"
+      ],
+      "samples": [
+        {
+          "label": "hotel-to-library",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 14072,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "swapped-endpoints",
+          "start": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "end": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1419,
+          "worker_us": 5961,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "restored-endpoints",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 5497,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "manual-map-endpoints",
+          "start": [
+            -0.030842142,
+            -0.028819112
+          ],
+          "end": [
+            -0.032907873,
+            -0.035034585
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 5999,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "second-route",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 11632,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "after-cancel-restart",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 19811,
+          "working_bytes": 4843584
+        }
+      ],
+      "direction_selections": [
+        {
+          "index": 0,
+          "kind": 0,
+          "cm": 25343,
+          "first": 0,
+          "last": 13,
+          "name": "St\u00e4dtle"
+        },
+        {
+          "index": 1,
+          "kind": 1,
+          "cm": 9838,
+          "first": 13,
+          "last": 17,
+          "name": "Peter-Kaiser-Platz"
+        },
+        {
+          "index": 2,
+          "kind": 1,
+          "cm": 1421,
+          "first": 17,
+          "last": 20,
+          "name": "Unnamed path"
+        },
+        {
+          "index": 3,
+          "kind": 3,
+          "cm": 502,
+          "first": 20,
+          "last": 21,
+          "name": "Sankt Florinsgasse"
+        },
+        {
+          "index": 4,
+          "kind": 3,
+          "cm": 1826,
+          "first": 21,
+          "last": 28,
+          "name": "Linden-Kreisel"
+        },
+        {
+          "index": 5,
+          "kind": 1,
+          "cm": 1088,
+          "first": 28,
+          "last": 30,
+          "name": "Kirchstrasse"
+        },
+        {
+          "index": 6,
+          "kind": 1,
+          "cm": 11587,
+          "first": 30,
+          "last": 39,
+          "name": "Unnamed path"
+        },
+        {
+          "index": 7,
+          "kind": 2,
+          "cm": 10946,
+          "first": 39,
+          "last": 46,
+          "name": "Unnamed path"
+        },
+        {
+          "index": 8,
+          "kind": 5,
+          "cm": 0,
+          "first": 46,
+          "last": 46,
+          "name": ""
+        }
+      ],
+      "lock_observations": [
+        {
+          "initial_phase": 2,
+          "trigger_phase": 2,
+          "trigger_state": 0,
+          "trigger_progress": 168252,
+          "source_disk_slowed": false,
+          "picker_erased": true,
+          "query_observation_erased": true,
+          "route_active_before_navigation": true,
+          "route_active_at_lock": false
+        }
+      ],
+      "graph_sha256": "51a16acee611933a106c4021aa683b44274fd3d5fbd9dfcf940f16d8395deec1",
+      "nodes": 43315,
+      "arcs": 92464,
+      "scope": "Offline named directions, step highlights, controls and recovery; no GPS",
+      "import_evidence": "Initial public Files import used the exact final importer ELF and named graph; only frontend diagnostic placement changed before the final UI run.",
+      "all_source_and_runtime_hashes_verified": true,
+      "executed_harness_sha256": "916cfbb32a1d4a67dc24a08f201df5d1d5851305bf4561b7ab197d920525da89",
+      "max_store_stack_frame": 5824,
+      "store_stack_bytes": 16384,
+      "artifacts": {
+        "rust_settings_app.elf": "d7801469575a36e9780cef11643f6c5c6f56916f7f972bdcf211353e028917b8",
+        "offline-map.elf": "7bedca5893c7def0333613d2814e1a27c075967de3903aa9f7ac3b2cd1724959",
+        "rust_calendar_app.elf": "3ee14e81987e309ddc97a481f3bc57f3c14e61328dd7fe85f7051600bd5f5a5e",
+        "blk_driver.elf": "5de33eb04b141ab8c5593c3d27d65df05f88f4745b95a83bbee02e472616cd9d",
+        "network_copy.elf": "7a62e51a14524d73b0a1fc74fa196f2258ec01f735e6cd99b752259f6bba58a8",
+        "eth_driver.elf": "1ff19915e68058cb0f86a790fe0720321a8f98fa39cec7230e59ad232db1901f",
+        "dhcp_client.elf": "dde029a7da07eeb8065ded55423977edab479b890238756d3f356391f72fdff0",
+        "files-picker.elf": "c42bc504ee289b17406487d6e56fc8359d08753af5e8053cb52e72e1d90397e0",
+        "input_driver.elf": "897dc5bef9f1eabd96447e09574dd3be1cd7ed1ec369f12bead05d7c71b6a5c2",
+        "gpu_client.elf": "8997876c3b5c78c5f14bbf646ad359a114645c10655b312f75e1753f7ca8691e",
+        "rust_vault_notes_test.elf": "f321ec95e6e64cc5a2ee324d4da3feb332f634ee588e726368357aff7aaf7cdc",
+        "rust_scan_worker.elf": "0073224d1005ffd8d7b2ac5d843fbe6235f0b0a05c8637ea586ac897957c402a",
+        "rust_wallet_range_worker.elf": "486f75ca4113ad897febb49afda8f599291edec87a27c5960686965700982a25",
+        "slint_photo_worker.elf": "bc35500c12420f863f2d9b15adc8ec03db3decb43faf4200e9dbb0ac57597baf",
+        "timer_poller.elf": "1bff244001645a5c4310445a9d4163630befe4d6c71db87ea6fe93cb9b6ac0cd",
+        "map-store.elf": "432efe3f10c6a7870b5448bd7803b2ee786267cc8eab5349bf7c293438b9664d",
+        "rust_messages_agent_app.elf": "05d7477e3d85f5c422c55ddef38afc79c1361abdd0a6a41ff2d4eb8c3e3c3e88",
+        "network_virt_rx.elf": "350df08f9122ebbdff2c98b8476094176564d1020847b67c07b4b56f109b4d90",
+        "input_service.elf": "162807beb9119e0e4ca579f80fcd00c3e9baf723491394179c4e16badfbf1c05",
+        "rust_vault_disk.elf": "70e5acb1e3c5bfb199385a024ca94b135edd325bceec7b791892416f5ef9ab5e",
+        "browser.elf": "a713766486c461c6942cd9e6cfc4056fc396d9ec854bc6add12b4f2a27c95d60",
+        "slint_transcript_worker.elf": "f3f46befa5c256bdcf4494d2cffda4f29e96e1c2696f32d638437b84b61a564c",
+        "agentstore_probe.elf": "0e9d73c42340aa6b0d04c75e36273f73804fdeb4d9015da91f16399b4de4407c",
+        "blk_virt.elf": "8efc10a11fcf4ec8acb5c2336a618f0f526ac728eb537394b5ece17106c07d11",
+        "network_virt_tx.elf": "344cdd0a183c6704edbd07e200671149c2f57d89f42e54202fcaa2405ec93a87",
+        "rust_wallet_app.elf": "27b0c1df4fa3e213a1b793d504b6974e834ea8fdfd13ca9746ea816e6a506e8e",
+        "rust_console.elf": "8702f92f56b2eaa243ccfbed7e332edb701c307ee33720bed238b755949e7710",
+        "rust_calculator_app.elf": "bdc084249827069c521d690ceb0539c8b4b9dd727bd6d6291245b608bc0cc1b2",
+        "gpu_driver.elf": "dfc5af9d48070d634b56a132ba1bf2e4e4254ec2a85a632632042752b6873b4b",
+        "timer_driver.elf": "cdfdac1d8589dca408c3c7faf2a0a3cba88062206a9348e6b19a471b4fe6d1ee",
+        "slint_notes_utm.elf": "c96917545126a2205d032f0218a1587e8c6cbecedf2766feea8eec4343f2b0c1",
+        "slint_photo_reader.elf": "1d4d2e8de01b150b6e19336cdb4be4a0054c2b5494ffbd28a89c05fefee1c8c9",
+        "https-worker.elf": "86275bde5cd21e3554426d3fe5654d819002347847f5fa2f29a23ae47b5c9604",
+        "rust_clock.elf": "eb1854421c7e408146798c6db2b4de9c2c32a98437c6bb513c2c1116b1f9df01",
+        "rust_entropy_rng.elf": "3614a126daf2c09299fdc5c1499aba65018279c8de75a10e2733a27b52cae88a",
+        "rust_phone_app.elf": "4827e7b1227bc11203ebf5cd389459b4f3f11e86d67c8b365b3b690a1a0e305f",
+        "maps-lock.elf": "f35763ce3f36e138c72ba0124ffe2744f94dd166f5cefdc7113c566808582b96",
+        "gpu_virt.elf": "3e2a1a0a815bb846edde386789d7a1f6db1bc9b68a80ea7195e15c8e283d4e2d",
+        "rust_vault_contacts_test.elf": "7555f26dd214a1ee843d35aa8e2a96c2950828c1174d2aba6f6285a1da818bb4",
+        "rust_fake_modem.elf": "d7e86f0b7e861b1e741d19f9861144c5f5d8603f0dde4329b05db405b164ce99"
+      }
+    },
+    "desktop-apps": {
+      "passed": true,
+      "mobile": false,
+      "uuid": "6C6A2E33-88EF-4F1B-A153-BA136A77824B",
+      "saved_data_used": false,
+      "pixel_wifi_touched": false,
+      "loader_sha256": "330f5034507c918b31ef23089f462e74eda9c1367d042416495a9f16753ab6f1",
+      "checks": [
+        "real searched POIs chosen manually; native route distance equals independent heapq oracle; route and estimate visible",
+        "all nine named directions page and select correctly; exact graph segment distances and orange step highlight verified",
+        "Fit route restores the complete route overview without recomputing or losing the path",
+        "Swap exchanges labelled start/destination and computes each direction against the independent oracle",
+        "browsing a searched place keeps the route geometry and directions ready under the details card",
+        "manual map taps choose both endpoints and produce a connected route matching the independent oracle",
+        "endpoint outside the walking graph is rejected explicitly instead of drawing a straight-line route",
+        "route geometry survives zoom and bounded geometry reloading",
+        "OS lock erases route/endpoints and worker state; unlock restores graph availability without route history",
+        "Cancel/Clear during an IRQ-driven graph read rejects the late completion and keeps endpoints cleared"
+      ],
+      "samples": [
+        {
+          "label": "hotel-to-library",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 11511,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "swapped-endpoints",
+          "start": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "end": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1419,
+          "worker_us": 9334,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "restored-endpoints",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 12472,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "manual-map-endpoints",
+          "start": [
+            -0.030890891,
+            -0.028766613
+          ],
+          "end": [
+            -0.03291209,
+            -0.035013962
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 7265,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "second-route",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 11601,
+          "working_bytes": 4843584
+        },
+        {
+          "label": "after-cancel-restart",
+          "start": [
+            -0.030839737,
+            -0.028831202
+          ],
+          "end": [
+            -0.032892238,
+            -0.035042576
+          ],
+          "reference_cm": 62551,
+          "cm": 62551,
+          "points": 47,
+          "visited": 1623,
+          "worker_us": 14559,
+          "working_bytes": 4843584
+        }
+      ],
+      "direction_selections": [
+        {
+          "index": 0,
+          "kind": 0,
+          "cm": 25343,
+          "first": 0,
+          "last": 13,
+          "name": "St\u00e4dtle"
+        },
+        {
+          "index": 1,
+          "kind": 1,
+          "cm": 9838,
+          "first": 13,
+          "last": 17,
+          "name": "Peter-Kaiser-Platz"
+        },
+        {
+          "index": 2,
+          "kind": 1,
+          "cm": 1421,
+          "first": 17,
+          "last": 20,
+          "name": "Unnamed path"
+        },
+        {
+          "index": 3,
+          "kind": 3,
+          "cm": 502,
+          "first": 20,
+          "last": 21,
+          "name": "Sankt Florinsgasse"
+        },
+        {
+          "index": 4,
+          "kind": 3,
+          "cm": 1826,
+          "first": 21,
+          "last": 28,
+          "name": "Linden-Kreisel"
+        },
+        {
+          "index": 5,
+          "kind": 1,
+          "cm": 1088,
+          "first": 28,
+          "last": 30,
+          "name": "Kirchstrasse"
+        },
+        {
+          "index": 6,
+          "kind": 1,
+          "cm": 11587,
+          "first": 30,
+          "last": 39,
+          "name": "Unnamed path"
+        },
+        {
+          "index": 7,
+          "kind": 2,
+          "cm": 10946,
+          "first": 39,
+          "last": 46,
+          "name": "Unnamed path"
+        },
+        {
+          "index": 8,
+          "kind": 5,
+          "cm": 0,
+          "first": 46,
+          "last": 46,
+          "name": ""
+        }
+      ],
+      "lock_observations": [
+        {
+          "initial_phase": 2,
+          "trigger_phase": 2,
+          "trigger_state": 0,
+          "trigger_progress": 168252,
+          "source_disk_slowed": false,
+          "picker_erased": true,
+          "query_observation_erased": true,
+          "route_active_before_navigation": true,
+          "route_active_at_lock": true
+        }
+      ],
+      "graph_sha256": "51a16acee611933a106c4021aa683b44274fd3d5fbd9dfcf940f16d8395deec1",
+      "nodes": 43315,
+      "arcs": 92464,
+      "scope": "Offline named directions, step highlights, controls and recovery; no GPS",
+      "import_evidence": "Initial public Files import used the exact final importer ELF and named graph; only frontend diagnostic placement changed before the final UI run.",
+      "all_source_and_runtime_hashes_verified": true,
+      "executed_harness_sha256": "916cfbb32a1d4a67dc24a08f201df5d1d5851305bf4561b7ab197d920525da89",
+      "max_store_stack_frame": 5824,
+      "store_stack_bytes": 16384,
+      "artifacts": {
+        "offline-map.elf": "bd5b3bb4b2056ee493c38abbc40a5d2037cc227dc646a6f1c2b7f4baee7c9d01",
+        "blk_driver.elf": "5de33eb04b141ab8c5593c3d27d65df05f88f4745b95a83bbee02e472616cd9d",
+        "network_copy.elf": "7a62e51a14524d73b0a1fc74fa196f2258ec01f735e6cd99b752259f6bba58a8",
+        "eth_driver.elf": "1ff19915e68058cb0f86a790fe0720321a8f98fa39cec7230e59ad232db1901f",
+        "dhcp_client.elf": "94b235a3fe91dbd163c7acafeda6ed117106eb120f4583dc39e938660b42109a",
+        "files-picker.elf": "94c2a082f02c32c3741213536a4da9519b4c9059f002848d436ffb273b70a7ed",
+        "input_driver.elf": "897dc5bef9f1eabd96447e09574dd3be1cd7ed1ec369f12bead05d7c71b6a5c2",
+        "gpu_client.elf": "fdc0ce6c78f0129582d31c4fc315ece57109da2db8cd90df71741d8d9b225f9f",
+        "rust_scan_worker.elf": "a298602334d886b362f3b188f36c53ad7032b06842305a92725317ec2e9c3d5f",
+        "manager.elf": "c318a738710d6a2d33534dd6169141211d0b8f56a0840dd120bc60952ebb35de",
+        "rust_wallet_range_worker.elf": "2079cb105a1aa989308af74b459a5527079ab0ef84deae2097d381a0e4ae0d52",
+        "slint_photo_worker.elf": "d3b4d3e870c2d8068efaf110b9ea124e7b802632ae79dac57f278552735181ea",
+        "timer_poller.elf": "1bff244001645a5c4310445a9d4163630befe4d6c71db87ea6fe93cb9b6ac0cd",
+        "map-store.elf": "432efe3f10c6a7870b5448bd7803b2ee786267cc8eab5349bf7c293438b9664d",
+        "rust_messages_agent_app.elf": "a4b8c3f20dd8cfaaced4d1d07410029b22122e85f590d209cb1eb7be1bb17890",
+        "network_virt_rx.elf": "350df08f9122ebbdff2c98b8476094176564d1020847b67c07b4b56f109b4d90",
+        "rust_vault_disk.elf": "adccffbe2364725b68dcee5a28b0181a78b80ba07852837a3c72c3b1be1d5a3f",
+        "browser.elf": "e6232e7ebb6fce0e74a8669e1e93daca8b4081762122deb9abc123c010104e16",
+        "slint_transcript_worker.elf": "77b1353ce273b670396db0699a195965cc2c21451601a1a2f40bee99c79f4beb",
+        "agentstore_probe.elf": "4bc75fd830038b973afaf15a36053ab543d7c626cff4cc705b4788aac57115c0",
+        "lock_probe.elf": "79c15ebe1f730e23bbd5c0b05702670b2054ef2dce6e83a18fe8f6de9dac3d34",
+        "blk_virt.elf": "8efc10a11fcf4ec8acb5c2336a618f0f526ac728eb537394b5ece17106c07d11",
+        "network_virt_tx.elf": "344cdd0a183c6704edbd07e200671149c2f57d89f42e54202fcaa2405ec93a87",
+        "rust_wallet_app.elf": "33ad469520865b3c7a36749c20baf815d6d9d1ddcea1b62c182adbe67c22b137",
+        "chat_ui.elf": "18f7f2fd879a46f9ea226e6708f55f1ded598ed5dd99eb2d82099714ee355a8f",
+        "environment.elf": "7c3f9811cf4872630fd12b724d7bda1926e42a341fd60c332d439cea371ffc3e",
+        "display_agent.elf": "c8372316874e255658497bc4fcd707cc8d7ee438e1a1693482534b2374ce7b50",
+        "gpu_driver.elf": "dfc5af9d48070d634b56a132ba1bf2e4e4254ec2a85a632632042752b6873b4b",
+        "timer_driver.elf": "cdfdac1d8589dca408c3c7faf2a0a3cba88062206a9348e6b19a471b4fe6d1ee",
+        "desktop_shell.elf": "53b62b10b33acf57553cf90f2b473335a81680ca7afa04aac3be42d36d6694f6",
+        "desktop_gpu.elf": "5dee62a228ea0c7d228ee99b40532e8cb90af9e9614898469f199cf5da8b8c07",
+        "auth.elf": "a90d8fcbf1c7268f40cad2ee4ba62c038d2c7dd125e04301ef7c641ff3de3b81",
+        "slint_photo_reader.elf": "49716d2bc387d499fe66ad05c106a0ab104033d663fa9311cb31471253d55775",
+        "wallet_ui.elf": "46b19c7be62bdd4b36d0a32930a216ba26233623cb98549ee2c23a6f7146033c",
+        "https-worker.elf": "86275bde5cd21e3554426d3fe5654d819002347847f5fa2f29a23ae47b5c9604",
+        "rust_clock.elf": "251ac1afccee87a699eaafa4a846a5690981e00f4780a0b97b053c8010cf245a",
+        "rust_entropy_rng.elf": "fcfe8bed5589cd27d2a2d6438f4cb4e2fc853063fa86c47b599582af96b60b33",
+        "gpu_virt.elf": "3e2a1a0a815bb846edde386789d7a1f6db1bc9b68a80ea7195e15c8e283d4e2d"
+      }
+    }
+  }
+}
