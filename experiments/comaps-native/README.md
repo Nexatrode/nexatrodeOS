@@ -774,3 +774,61 @@ to a regular VM. `tests/maps_address_test.c` compares filtered results with a
 full scan and checks damaged pages. `tests/maps_address_utm.py --guest ...
 [--mobile]` exercises encrypted Files import, addresses/categories, details,
 search replacement/cancellation, pan/zoom, private saves, OS lock and cold restart.
+
+### Native offline walking preview
+
+`--map-walk-graph build/maps-walk-data/vaduz.nxwalk` adds a bounded walking graph
+alongside the address index in version-3 paged import containers. Geometry and
+address-only v1/v2 containers remain supported. The additional graph descriptor
+is hashed and structurally checked before import publication and again when read
+for routing. Its runtime cache is invalidated on a new region directory. The
+worker links only native C/newlib math, not a POSIX layer or the CoMaps framework.
+The upstream audit covered `routing/index_graph.hpp`, the routing CMake target,
+and `routing_common/pedestrian_model.cpp`: their geometry/index/classificator and
+country-model dependencies exceed this first preview's scope. The exporter and
+solver here are original code with an explicitly narrower walking policy.
+
+The pinned OSM graph covers Vaduz/Schaan (9.48–9.56 E, 47.10–47.20 N). Original
+OSM node IDs determine connectivity, so roads crossing in XY do not join unless
+OSM joins them. Explicit foot access overrides general access; private/no access,
+locked or unsupported barriers, conditional access, unsupported foot-direction
+access, indoor/construction areas, impassable surfaces and difficult alpine paths
+are excluded. Car-only one-way tags do not constrain pedestrians;
+`oneway:foot=yes/-1` does. Explicit pedestrian turn-restriction relations exclude
+their member ways conservatively rather than silently ignoring the restriction.
+This policy is not the full CoMaps country-specific routing model.
+
+The graph is 1,432,880 bytes: 43,315 nodes and 92,464 directed arcs. Limits are
+65,536 nodes, 196,608 arcs, 64 outgoing arcs per vertex, a 3 MiB graph cache and
+4,096 output points. Dijkstra uses fixed distance/parent/heap arrays, with at most
+128 settled vertices per continuation. Those continuations run in the storage PD,
+below the UI/input priority. Graph I/O uses existing IRQ-driven bounded DMA.
+Import validation directories live in fixed storage, not on the 16 KiB stack;
+the shared builder retains its compiler stack-frame check.
+
+Open WALK in the map footer. Pick start/end by tapping the map, or select a
+search result/map feature first and use Start here/End here. Plan walk draws the
+actual graph path and fits it into view. Distance excludes the endpoint snap gaps;
+those distances are shown separately. Time is an approximate 5 km/h walking
+estimate with no elevation model. Endpoints snap only to existing nodes within
+100 m; the preview does not assert that the gap to the chosen point is walkable.
+No path, outside-area, damaged-data and capacity errors are explicit. Cancel/Clear
+invalidates the current revision; late results cannot restore a canceled route.
+Routes/endpoints/history are not persisted, and leaving Maps or OS lock clears
+them. The managed store/viewer cache and work arrays are included in OS erasure.
+
+Prepare the graph using the host-only pyosmium environment described above:
+
+```
+build/maps-city-data/venv/bin/python experiments/comaps-native/walk_index.py \
+  --source build/maps-city-data/liechtenstein-261101.osm.pbf \
+  --profile build/comaps/search-tests/spatial/Liechtenstein-profile.json \
+  --output build/maps-walk-data/vaduz.nxwalk
+```
+
+Both disposable builders accept the new flag together with `--map-address-index`
+and the existing large Files import flags. `tests/maps_walk_test.py --graph ...`
+compares the native solver with an independent Python heapq oracle and tests
+access policy, distinct-node crossings, direction, disconnection, identical/far
+endpoints, cancellation and malformed graphs under ASan/UBSan. The live test uses
+fresh desktop/mobile fixtures with public data; no installed personal VM is used.

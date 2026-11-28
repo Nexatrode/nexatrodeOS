@@ -75,7 +75,7 @@ int main(int argc,char**argv){assert(argc==2);FILE*f=fopen(argv[1],"rb");assert(
  base();select_source();struct map_segment seg=bundle_directory.segments[1];uint8_t original[4];memcpy(original,source+4096+seg.offset+4,4);memset(source+4096+seg.offset+4,255,4);map_sha256(source+4096+seg.offset,seg.length,source+4096+256+80+16);rehash();select_source();begin();pump();assert(error==MAP_STORE_CORRUPT&&!installed());
  memcpy(source+4096+seg.offset+4,original,4);map_sha256(source+4096+seg.offset,seg.length,source+4096+256+80+16);rehash();
  base();select_source();begin();pump();assert(!error&&import_ready&&revoked&&!installed());assert(page()->peak_buffered<=MAP_FILE_LIMIT&&page()->peak_buffered<source_size);
- uint64_t expected_bytes=MAP_DIRECTORY_BYTES;for(unsigned i=0;i<MAP_PAGE_COUNT+1;i++)expected_bytes+=bundle_directory.segments[i].length;
+ uint64_t expected_bytes=MAP_DIRECTORY_BYTES;for(unsigned i=0;i<MAP_PAGE_COUNT+1+bundle_directory.routing;i++)expected_bytes+=bundle_directory.segments[i].length;
  assert(page()->import_times.source_bytes==expected_bytes&&page()->import_times.source_calls>=expected_bytes/FILES_CHUNK);
  assert(page()->import_times.write_ops==page()->import_times.readback_ops&&page()->import_times.write_ops>MAP_PAGE_COUNT);
  // Payload is staged and verified, but every commit cut is old or complete new.

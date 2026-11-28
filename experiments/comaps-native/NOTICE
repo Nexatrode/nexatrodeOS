@@ -33,3 +33,7 @@ OpenStreetMap extract, pinned by address-source.json. Public derived search
 pages retain ODbL-1.0 and © OpenStreetMap contributors attribution. The input
 and derived binary databases remain ignored build inputs. address_index.py is
 the reproducible extraction/derivation source, not the upstream CoMaps indexer.
+
+Walking preview uses a separately derived OSM node/way graph from the same
+Geofabrik source, pinned in walk-source.json, under ODbL-1.0. The original bounded
+C shortest-path solver is not the full CoMaps routing/index graph engine.

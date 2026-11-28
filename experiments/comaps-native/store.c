@@ -92,6 +92,7 @@ static void read_next(void) {
 #include "files_store.h"
 #ifdef MAP_LARGE_IMPORT
 #include "address_store.h"
+#include "walk_store.h"
 #endif
 #endif
 #endif
@@ -134,6 +135,8 @@ static void complete(void) {
         if(memcmp(digest,target_digest,32)){done(MAP_STORE_CORRUPT);return;}
 #ifdef MAP_LARGE_IMPORT
         if(!bundle_directory_loaded()){done(MAP_STORE_CORRUPT);return;}
+        if(!walk_loaded()){done(MAP_STORE_CORRUPT);return;}
+        if(page()->command==MAP_STORE_ROUTE)return;
         if(!address_complete()){done(MAP_STORE_CORRUPT);return;}
         if(page()->command==MAP_STORE_QUERY)return;
 #endif
@@ -183,6 +186,8 @@ void notified(microkit_channel channel) {
 #endif
 #ifdef MAP_IMPORT
     #ifdef MAP_LARGE_IMPORT
+    if(p->command==MAP_STORE_DIRECTORY)walk_cached=false;
+    if((p->command==MAP_STORE_ROUTE||p->command==MAP_STORE_ROUTE_STEP)&&p->region<MAP_REGION_COUNT){region=p->region;walk_request();return;}
     if(bundle_request(p->command))return;
     #endif
     if(local_request(p->command))return;

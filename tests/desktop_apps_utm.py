@@ -30,11 +30,13 @@ def main():
     p.add_argument('--lock-idle-ms',type=int,default=60000)
     p.add_argument('--map-private',action='store_true',help='opt-in app-scoped encrypted saved places; disposable data only')
     p.add_argument('--map-import',action='store_true',help='fresh local-pack import and transactional update fixture')
+    p.add_argument('--map-walk-graph',type=Path,help='public bounded walking graph for the disposable local region')
     p.add_argument('--map-address-index',type=Path,help='public NXADDR01 index for disposable Liechtenstein Files fixtures')
     p.add_argument('--map-large-import',action='store_true',help='stream bounded paged-region bundles through Files on a fresh 384 MiB map disk')
     p.add_argument('--map-files-fixture',action='store_true',help='seed only public disposable sample packs; never personal data')
     p.add_argument('--map-files',action='store_true',help='trusted selected-file picker with public disposable sample files')
     a=p.parse_args()
+    if a.map_walk_graph and not a.map_address_index:p.error('--map-walk-graph requires --map-address-index')
     if a.map_address_index and not a.map_large_import:p.error('--map-address-index requires --map-large-import')
     if a.map_large_import and not a.map_files:p.error('--map-large-import requires --map-files')
     if a.map_files_fixture and not a.map_files:p.error('--map-files-fixture requires --map-files')
@@ -98,7 +100,7 @@ def main():
         desktop_browser.build(ROOT,out,inputs,ROOT/'build/netsurf-native',resize=a.desktop_resize)
     if a.maps:
         import maps as desktop_maps
-        map_pin=desktop_maps.build(ROOT,out,inputs,run,storage=a.map_storage,private=a.map_private,session=a.wrapped_session,importing=a.map_import,files=a.map_files,files_fixture=a.map_files_fixture,large=a.map_large_import,address_index=a.map_address_index)
+        map_pin=desktop_maps.build(ROOT,out,inputs,run,storage=a.map_storage,private=a.map_private,session=a.wrapped_session,importing=a.map_import,files=a.map_files,files_fixture=a.map_files_fixture,large=a.map_large_import,address_index=a.map_address_index,routing=a.map_walk_graph)
     # Only the public agent code/config is imported. Never the vault ELF.
     shutil.copyfile(inputs/'pds/agentstore_probe.elf',out/'agentstore_probe.elf')
     for b in ('blk_driver.elf','blk_virt.elf'):shutil.copyfile(storage/b,out/b)

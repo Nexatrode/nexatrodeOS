@@ -16,6 +16,9 @@ static bool private_entropy(void *out,unsigned n){
     }return true;
 }
 static void private_lock(void){
+#ifdef MAP_LARGE_IMPORT
+    route_cancel(true);
+#endif
     mp_lock();private_ready=false;private_clear_input();private_wipe(private_confirm,sizeof(private_confirm));private_wipe(&places,sizeof(places));private_wipe(&private_pending,sizeof(private_pending));
     private_pending_save=false;private_enrolling=false;private_pressed=-1;private_mode=0;private_viewed=private_target=private_cursor=private_offset=0;
     // Clear the entire shared surface, including rows outside the current
@@ -37,7 +40,7 @@ static void private_io(unsigned command,unsigned bank){
 }
 static void private_begin(void){
     #ifdef MAP_LARGE_IMPORT
-    if(address_loading)return;
+    if(address_loading||route_busy||route_step_pending)return;
 #endif
     if(storage_state==1||storage_state==3||private_busy)return;
     search_close();region_picker=false;private_viewed=0;private_clear_input();private_last_activity=us()/1000;

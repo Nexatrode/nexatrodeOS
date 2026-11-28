@@ -7,6 +7,7 @@
 #include "spatial.h"
 #include "search.h"
 #include "address_search.h"
+#include "walk.h"
 static struct map_directory bundle_directory,runtime_directory;
 static uint8_t bundle_directory_raw[MAP_DIRECTORY_BYTES];
 static unsigned runtime_region=MAP_REGION_COUNT;
@@ -25,6 +26,7 @@ static bool bundle_validate(unsigned which){
   }return true;
  }
  double bounds[]={bundle_directory.bounds[0]-bundle_directory.origin[0]-.001,bundle_directory.bounds[1]-bundle_directory.origin[1]-.001,bundle_directory.bounds[2]-bundle_directory.origin[0]+.001,bundle_directory.bounds[3]-bundle_directory.origin[1]+.001};unsigned count;
+ if(which==MAP_PAGE_COUNT+2)return bundle_directory.routing&&walk_graph_read(NULL,p,target_length,bounds);
  if(bundle_directory.address_index){
   static struct map_address_header h;uint8_t hash[32];if(target_length<MAP_ADDRESS_HEADER||!map_address_header_read(&h,p,MAP_ADDRESS_HEADER)||target_length!=MAP_ADDRESS_HEADER+(size_t)h.pages*MAP_ADDRESS_PAGE)return false;
   map_sha256(p,MAP_ADDRESS_HEADER,hash);if(memcmp(hash,bundle_directory.search_root,32))return false;
@@ -66,7 +68,7 @@ static bool bundle_complete(void){
  page()->import_times.readback_us+=us()-bundle_phase_at;uint64_t checking=us();
  uint8_t hash[32];map_sha256((void*)map_store_bytes,target_length,hash);if(memcmp(hash,bundle_hash,32)){done(MAP_STORE_CORRUPT);return true;}
  page()->import_times.readback_hash_us+=us()-checking;
- if(++bundle_segment<=MAP_PAGE_COUNT+1){bundle_start_segment();return true;}
+ if(++bundle_segment<=MAP_PAGE_COUNT+1+bundle_directory.routing){bundle_start_segment();return true;}
  page()->import_times.total_us=us()-bundle_started;files_release();import_ready=true;target_length=import_pack.length;page()->progress=target_length;microkit_dbg_puts("MAPBUNDLE|STAGED|all pages and search verified\n");done(MAP_STORE_OK);return true;
 }
 static bool bundle_directory_loaded(void){

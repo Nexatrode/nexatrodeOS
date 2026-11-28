@@ -42,6 +42,15 @@ static struct map_local_region import_regions[4];
 #ifdef MAP_LARGE_IMPORT
 #include "paged_view.h"
 #include "address_search.h"
+#include "walk.h"
+static struct walk_result route_display;
+static struct walk_point route_ends[2];
+static bool route_open,route_busy,route_step_pending;
+static unsigned route_have,route_pick;
+static uint64_t route_revision,route_elapsed,route_draw_at;
+static void route_cancel(bool),route_poll(void),route_reply(void);
+static bool route_button(unsigned);
+static void route_draw_panel(void),route_draw_path(void);
 static struct map_address_results address_hits;
 static struct map_address_entry address_selection;
 static bool address_selected,address_loading,address_marker_pending,address_failed,address_query_pending;
@@ -187,6 +196,8 @@ static void profile(uint64_t start,uint64_t *phases,uint64_t rendered,uint64_t n
     p[893]=region_names_ready;p[894]=region_name_count;
 #ifdef MAP_LARGE_IMPORT
  p[1004]=viewer_addresses;p[1005]=address_loading||address_query_pending;p[1006]=address_pages;p[1007]=address_latency;p[1008]=sizeof(struct map_address_header)+MAP_ADDRESS_PAGE+sizeof(address_hits);p[1009]=address_query_revision;p[1010]=address_selected;
+ p[1011]=0x4e5857414c4b3031ULL;p[1012]=viewer_routing;p[1013]=route_open;p[1014]=route_pick;p[1015]=route_have;p[1016]=route_busy||route_step_pending;p[1017]=route_display.status;p[1018]=route_display.count;p[1019]=route_display.cm;p[1020]=route_display.visited;p[1021]=route_elapsed;p[1022]=route_revision;p[1023]=route_display.total;
+ for(unsigned i=0;i<2;i++){p[680+i*2]=(int64_t)(route_ends[i].x*1e9);p[681+i*2]=(int64_t)(route_ends[i].y*1e9);}p[684]=route_display.snap_start_cm;p[685]=route_display.snap_end_cm;p[686]=sizeof(struct walk_job)+WALK_BYTES;
 #endif
     _Static_assert(901*sizeof(uint64_t)+sizeof(load_io)<=8192,"bounded disk timing summary");
     p[900]=0x4e584d494f303031ULL;memcpy((void*)(p+901),&load_io,sizeof(load_io));
@@ -333,7 +344,7 @@ static void search_run(void){
 }
 #ifdef MAP_LARGE_IMPORT
 static void address_poll(void){
- if(!address_query_pending||address_loading||storage_state||!search_open)return;
+ if(!address_query_pending||address_loading||route_busy||route_step_pending||storage_state||!search_open)return;
 #ifdef MAP_PRIVATE
  if(private_busy)return;
 #endif
@@ -364,6 +375,9 @@ static void search_close(void){
  search_open=search_keyboard=false;search_shift=search_ctrl=false;search_pressed=-1;held=false;map_gesture_cancel(&gesture);changed=true;}
 static void search_begin(void){
     if(!map.feature_count)return;
+    #ifdef MAP_LARGE_IMPORT
+    if(route_busy||route_step_pending)route_cancel(false);route_open=false;
+#endif
     if(!search_open){selection_clear();search.query[0]=0;search_run();}
     search_open=search_keyboard=true;held=false;map_gesture_cancel(&gesture);search_pressed=-1;
 #ifdef MAP_STORAGE
@@ -514,7 +528,14 @@ static void draw(void) {
     }
     labels=layout.count;
     last_layout=layout;
-    if(selected_feature&&selected_feature<=map.feature_count){
+    #ifdef MAP_LARGE_IMPORT
+    if(viewer_routing)route_draw_path();
+#endif
+    if(selected_feature&&selected_feature<=map.feature_count
+#ifdef MAP_LARGE_IMPORT
+       &&!route_open
+#endif
+    ){
         struct map_feature *f=&map.features[selected_feature-1];struct map_point p=map.points[f->first+f->count/2];
         int x=sx(p.x),y=sy(p.y);
         if(x>=10&&x<W-10&&y>=TOP+10&&y<(int)BOTTOM-104){
@@ -540,6 +561,9 @@ static void draw(void) {
         draw_search();}
 #ifdef MAP_PRIVATE
     if(!private_mode&&!search_open)private_card();
+#ifdef MAP_LARGE_IMPORT
+    if(route_open&&!private_mode&&!search_open&&!region_picker)route_draw_panel();
+#endif
 #endif
     fill(0,0,W,TOP,0x0b202d);
 #if defined(MAP_DESKTOP) || defined(MAP_MOBILE)
@@ -613,16 +637,31 @@ static void draw(void) {
 #ifdef MAP_MOBILE
     text(12,H-30,12,0x9cbfc9,"© OpenStreetMap contributors");
     text(12,H-12,12,0x9cbfc9,"CoMaps Project");
-    char status[80];snprintf(status,sizeof(status),"Zoom %u",zoom_level);text(W-75,H-12,14,0x91d9d7,status);
+    char status[80];snprintf(status,sizeof(status),"Zoom %u",zoom_level);if(
+#ifdef MAP_LARGE_IMPORT
+ !viewer_routing
+#else
+ true
+#endif
+ )text(W-75,H-12,14,0x91d9d7,status);
 #elif defined(MAP_DESKTOP)
     text(12,H-13,12,0x9cbfc9,"© OpenStreetMap contributors · CoMaps Project");
-    char status[80];snprintf(status,sizeof(status),"Zoom %u",zoom_level);text(W-75,H-13,14,0x91d9d7,status);
+    char status[80];snprintf(status,sizeof(status),"Zoom %u",zoom_level);if(
+#ifdef MAP_LARGE_IMPORT
+ !viewer_routing
+#else
+ true
+#endif
+ )text(W-75,H-13,14,0x91d9d7,status);
 #else
     text(22,785,18,0x9cbfc9,"© OpenStreetMap contributors · ODbL · CoMaps Project / Apache-2.0");
     char status[150];snprintf(status,sizeof(status),"Zoom %u · %u features · drag to pan",zoom_level,drawn);text(895,784,16,0x91d9d7,status);
 #endif
 #ifdef MAP_PRIVATE
     fill(W-175,H-31,78,27,0x183c4a);text(W-166,H-12,14,0x92e3e0,"SAVED");
+#endif
+#ifdef MAP_LARGE_IMPORT
+    if(viewer_routing){fill(W-90,H-31,82,27,0x183c4a);text(W-82,H-12,14,0x92e3e0,"WALK");}
 #endif
     h->width=W*SCALE;h->height=H*SCALE;h->stride_bytes=W*SCALE*3;h->format=SLINT_FRAME_FORMAT_RGB8;
     atomic_store_explicit(&h->damage_y,0,memory_order_relaxed);atomic_store_explicit(&h->damage_height,H*SCALE,memory_order_relaxed);
@@ -735,6 +774,9 @@ static void motion(void) {
         cx-=dx*units;cy+=dy*units;constrain();last_layout.count=0;changed=true;
     }
 }
+#ifdef MAP_LARGE_IMPORT
+#include "walk_view.h"
+#endif
 static void map_button(unsigned value) {
 #ifdef MAP_IMPORT
     if(import_busy()){if(import_state==8)return;if(value&&my>=TOP+180&&my<TOP+214){struct map_store_page *p=(void*)map_store_control;__atomic_store_n(&p->cancel_sequence,p->sequence,__ATOMIC_RELEASE);changed=true;}return;}
@@ -748,6 +790,9 @@ static void map_button(unsigned value) {
     }
 #endif
 #ifdef MAP_PRIVATE
+    #ifdef MAP_LARGE_IMPORT
+    if(viewer_routing&&route_button(value))return;
+#endif
     if(private_button(value))return;
 #endif
     if(!value){
@@ -756,7 +801,12 @@ static void map_button(unsigned value) {
 #ifdef MAP_STORAGE
         if(storage_state==1||storage_state==3)return;
 #endif
-        if(tap&&my>=TOP&&my<(int)BOTTOM)select_at(mx,my);
+        if(tap&&my>=TOP&&my<(int)BOTTOM){
+#ifdef MAP_LARGE_IMPORT
+          if(route_pick){route_endpoint(route_pick-1,walk_point_from_view(W,TOP,BOTTOM,cx,cy,units,mx,my));return;}
+#endif
+          select_at(mx,my);
+        }
         return;
     }
     held=false;map_gesture_cancel(&gesture);
@@ -893,7 +943,7 @@ static void input(void) {
     spatial_maybe();
 #endif
     #ifdef MAP_LARGE_IMPORT
-    address_poll();
+    address_poll();route_poll();
 #endif
     draw();publish_search_state();
 #ifdef MAP_PROFILE
@@ -1010,7 +1060,7 @@ static void spatial_reply(void){
 }
 static void spatial_maybe(void){
     #ifdef MAP_LARGE_IMPORT
-    if(address_loading)return;
+    if(address_loading||route_busy||route_step_pending)return;
 #endif
     if(!active||!region_spatial(loaded_region)||storage_state||held||search_open||region_picker)return;
 #ifdef MAP_PRIVATE
@@ -1023,6 +1073,8 @@ static void spatial_maybe(void){
 }
 static void storage_request(unsigned command,unsigned region) {
 #ifdef MAP_LARGE_IMPORT
+    if(route_busy){route_cancel(true);address_pending_command=command;address_pending_region=region;return;}
+    route_cancel(true);
     if(address_loading){address_pending_command=command;address_pending_region=region;search.query[0]=0;search_run();return;}
 #endif
     struct map_store_page *p=(void*)map_store_control;
@@ -1055,6 +1107,9 @@ static void storage_reply(void) {
     struct map_store_page *p=(void*)map_store_control;
     if(__atomic_load_n(&p->complete,__ATOMIC_ACQUIRE)!=storage_sequence)return;
     storage_generation=p->generation;
+#ifdef MAP_LARGE_IMPORT
+    if(p->command==MAP_STORE_ROUTE||p->command==MAP_STORE_ROUTE_STEP){route_reply();return;}
+#endif
 #ifdef MAP_LARGE_IMPORT
     if(p->command==MAP_STORE_QUERY){
       address_loading=false;search.count=0;address_pages=p->query_pages;address_latency=p->query_us;
@@ -1151,7 +1206,7 @@ void notified(microkit_channel channel){
 #endif
         storage_reply();
 #ifdef MAP_LARGE_IMPORT
-        address_poll();
+        address_poll();route_poll();
 #endif
         }
 #ifdef MAP_PRIVATE
