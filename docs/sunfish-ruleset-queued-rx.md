@@ -1,5 +1,7 @@
 # Observe the RX that vetoes later ruleset writer groups
 
+Device result: [IMG_9834](sunfish-ruleset-queued-rx-IMG_9834.md). R2 starts with EFS buffer returns and channel OPENs; R3 starts with a52-byte intent request and a server announcement. Normal replies are read before closes; both EFS replies complete before close. WLAN/WLFW remain zero.
+
 [IMG_9832](sunfish-ruleset-queued-writer-IMG_9832.md) shows both one-shot post-admission groups entered but stopped with pending RX and zero Session writes. Both normal replies eventually published; neither intended group ran through its control sequence. The previous ready-selection histories cannot identify the FIFO header at the earlier Adapter veto. This increment adds that missing observation, with no scheduling change from `5410bce2`.
 
 Feature `sunfish-ruleset-queued-rx` inherits the delivered `sunfish-ruleset-queued-turn` policy. The exact captured second/third opaque request handles still control eligibility, normal admission and the original once-only groups. A separate observer index arms only around the existing helper call and is cleared on either result. It never chooses a packet, spends an opportunity, retries a group, cancels a live packet or changes close/credit/grant handling. A read-only Owner accessor retains the original full-handle join before exposing a report.
