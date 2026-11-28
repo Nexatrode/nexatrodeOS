@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='5410bce2'
 def without_ruleset_rx(path,s):
+ from sunfish_service_inventory_source_test import without_service_inventory
+ s=without_service_inventory(path,s)
  s=re.sub(r'/\* RULESET_RX_BEGIN \*/\n.*?/\* RULESET_RX_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-ruleset-queued-rx = ["sunfish-ruleset-queued-turn"]\n','')
  if path=='rust/src/qcom_owner_ruleset_queued.rs':

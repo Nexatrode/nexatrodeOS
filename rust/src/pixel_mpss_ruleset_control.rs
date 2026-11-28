@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* SERVICE_INVENTORY_BEGIN */
+#[cfg(feature="sunfish-startup-service-inventory")]
+#[path="pixel_mpss_service_inventory.rs"]
+mod service_inventory;
+/* SERVICE_INVENTORY_END */
 /* RULESET_RX_BEGIN */
 #[cfg(feature="sunfish-ruleset-queued-rx")]
 #[path="pixel_mpss_ruleset_queued_rx.rs"]
@@ -22,6 +27,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* SERVICE_INVENTORY_BEGIN */
+#[cfg(feature="sunfish-startup-service-inventory")]
+  {self.show_startup_service_inventory(d,owner);return;}
+/* SERVICE_INVENTORY_END */
 /* RULESET_RX_BEGIN */
 #[cfg(feature="sunfish-ruleset-queued-rx")]
   {self.show_ruleset_queued_rx(d,owner);return;}
