@@ -27,7 +27,7 @@ The original parent artifacts remain immutable. Source normalization recovers th
 
 Private profile: `.cache/sunfish-native-wifi/private/native-ruleset-queued-rx-v1`. The final private manifest is readiness authority. For the next cold temporary boot, power fully off and enter bootloader fastboot, then run:
 
-Candidate image:69,017,600bytes, SHA256 `d7c8ee3014a6ee0f752c3d21fd3ab66e1e0f4e891178c013ee0bf5da07595cb9`. The selected native stack audit leaves503,152bytes in the five-MiB mapping, above the262,144byte required headroom. This excludes TLS, indirect calls and other descendants and is not whole-program worst-case certification. Actual Owner/IRQ/Core suites pass789/824/337 tests, with783 in the immediate-parent Owner suite; Owner/IRQ retain one existing ignored case each.
+Candidate image:69,017,600bytes, SHA256 `5c0eeb85149a8890517c4ae19b10869c960a65ec9cead2f5b3d8fc48e65454a6`. The selected native stack audit leaves503,152bytes in the five-MiB mapping, above the262,144byte required headroom. This excludes TLS, indirect calls and other descendants and is not whole-program worst-case certification. Actual Owner/IRQ/Core suites pass789/824/337 tests, with783 in the immediate-parent Owner suite; Owner/IRQ retain one existing ignored case each.
 
 ```sh
 cd /Volumes/untitled/sel4-personal-os &&
