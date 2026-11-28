@@ -1,0 +1,14 @@
+// Deliberately modeled pending controls, not inferred IMG_9832 packet identities.
+#[test]fn queued_rx_veto_captures_normal_headers_and_idle_without_repeating_group(){
+ for clocked in [true,false]{let(p,mut o,mut i,mut s)=queued_seed(true,clocked);mc_input(&p,&mut o,&mut i,0x21,0x5000,RF_RULE);p.push(&control(13,0,0));o.service_tftp_server_check_step(&mut s,&mut i).unwrap();let w=o.ruleset_queued_rx_window(0).unwrap();let v=w.veto.unwrap();assert_eq!((v.tag,v.unread,v.early),(1,8,0));assert_eq!(v.at.is_some(),clocked);assert!(v.header.is_none());assert_eq!((w.total,w.stop),(0,0));o.notified(8,&mut i).unwrap();let w=o.ruleset_queued_rx_window(0).unwrap();let e=w.events[0].unwrap();assert_eq!((e.tag,e.header.unwrap().command,e.header.unwrap().bytes),(3,13,8));assert_eq!(e.tail,v.tail);assert_eq!(e.at.is_some(),clocked);assert!(w.events.iter().flatten().any(|e|e.tag==5));assert_eq!(w.stop,1);assert_eq!((o.ruleset_queued_turn_trace(0).unwrap().writer.calls,o.ruleset_queued_turn_trace(0).unwrap().writer.writes),(1,0));assert_ne!(o.startup_prerequisites().reads[1].unwrap().flags&16,0);}
+}
+#[test]fn queued_rx_no_veto_is_not_a_fabricated_receive_window(){
+ let(p,mut o,mut i,mut s)=queued_seed(true,true);mc_input(&p,&mut o,&mut i,0x21,0x5000,RF_RULE);o.service_tftp_server_check_step(&mut s,&mut i).unwrap();let w=o.ruleset_queued_rx_window(0).unwrap();assert!(w.veto.is_none());assert_eq!(w.total,0);p.push(&control(13,0,0));o.notified(8,&mut i).unwrap();assert_eq!(o.ruleset_queued_rx_window(0).unwrap().total,0);assert!(o.ruleset_queued_rx_window(2).is_none());
+}
+#[test]fn queued_rx_validation_failure_does_not_invent_header_or_publication(){
+ let(p,mut o,mut i,mut s)=queued_seed(true,true);mc_input(&p,&mut o,&mut i,0x21,0x5000,RF_RULE);p.push(&control(13,0,0));o.service_tftp_server_check_step(&mut s,&mut i).unwrap();p.0.borrow_mut().observation.ready=false;assert!(o.notified(8,&mut i).is_err());assert_eq!(o.ruleset_queued_rx_window(0).unwrap().total,0);assert_eq!(o.startup_prerequisites().reads[1].unwrap().flags&16,0);
+}
+
+#[test]fn queued_rx_partial_record_is_unknown_until_ordinary_peek_finishes(){
+ let(p,mut o,mut i,mut s)=queued_seed(true,true);mc_input(&p,&mut o,&mut i,0x21,0x5000,RF_RULE);let mut b=control(5,2,1);b.extend_from_slice(&4096u32.to_le_bytes());b.extend_from_slice(&0x7777u32.to_le_bytes());p.push(&b[..8]);o.service_tftp_server_check_step(&mut s,&mut i).unwrap();o.notified(8,&mut i).unwrap();let w=o.ruleset_queued_rx_window(0).unwrap();assert!(w.events.iter().flatten().any(|e|e.tag==6&&e.header.is_none()&&e.unread==8));assert!(!w.events.iter().flatten().any(|e|e.header.is_some()));p.push(&b[8..]);o.notified(8,&mut i).unwrap();let w=o.ruleset_queued_rx_window(0).unwrap();assert!(w.events.iter().flatten().any(|e|e.tag==3&&e.header.is_some_and(|h|h.command==5&&h.bytes==16)));assert_eq!(w.stop,1);
+}

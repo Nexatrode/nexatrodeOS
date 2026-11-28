@@ -25,6 +25,12 @@ impl QueuedRuleset{
  }
 }
 impl<I:Io> Owner<I>{
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+ pub fn ruleset_queued_rx_window(&self,n:usize)->Option<&fifo::RulesetRxWindow>{
+  self.ruleset_queued_turn_trace(n)?;self.adapter.ruleset_queued_rx_window(n)
+ }
+/* RULESET_RX_END */
  pub fn enable_ruleset_queued_turn(&mut self){self.ruleset_queued.enabled=true;}
  /// Observation join only. Policy never consults StartupRead or these flags.
  pub fn ruleset_queued_turn_trace(&self,n:usize)->Option<QueuedRulesetTrace>{
@@ -41,12 +47,25 @@ impl<I:Io> Owner<I>{
   if self.pending_mcfg_close.is_some(){return Ok(());}
   #[cfg(feature="sunfish-tftp-wlan-close-handoff")]
   if self.pending_firmware_close.is_some(){return Ok(());}
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+  let rx_index=self.ruleset_queued.targets[1..].iter().position(|t|t.is_some_and(|t|t.handle==handle&&t.peer==peer));
+/* RULESET_RX_END */
   let Some(t)=self.ruleset_queued.targets[1..].iter_mut().flatten().find(|t|t.handle==handle&&t.peer==peer&&!t.closed&&!t.spent)else{return Ok(());};
   t.spent=true;
   // The existing bounded writer revalidates before every ordinary attempt,
   // stops on fresh RX/backpressure/idle, and ends at the first DATA (including
   // a QRTR credit). No target packet or receive buffer is forced.
-  if let Err(error)=self.adapter.publish_ruleset_error_turn(self.generation,&mut t.writer){return Err(self.stop(error.into()));}
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+  self.adapter.arm_ruleset_queued_rx(rx_index);
+/* RULESET_RX_END */
+  let result=self.adapter.publish_ruleset_error_turn(self.generation,&mut t.writer);
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+  self.adapter.arm_ruleset_queued_rx(None);
+/* RULESET_RX_END */
+  if let Err(error)=result{return Err(self.stop(error.into()));}
   Ok(())
  }
 }

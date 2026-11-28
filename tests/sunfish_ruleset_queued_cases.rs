@@ -31,3 +31,12 @@ fn queued_seed(enabled:bool,clocked:bool)->(Fake,Owner<Fake>,Irqs,qcom_tftp_serv
 #[test]fn queued_ruleset_combined_server_uses_same_admitted_error(){
  use crate::qcom_qrtr_tftp::{AuthorizedWlanImage,Server};let(p,mut o,mut i,mut s)=queued_seed(true,true);let mut fw=Server::new_bounded(1,0,0x5000,0x5100,0x51ff,&[],AuthorizedWlanImage::test_fixture(b"fw")).unwrap();mc_input(&p,&mut o,&mut i,0x21,0x5000,RF_RULE);o.service_combined_tftp_step(&mut s,&mut fw,&mut i).unwrap();assert_ne!(o.startup_prerequisites().reads[1].unwrap().flags&16,0);assert_eq!(o.ruleset_queued_turn_trace(0).unwrap().writer.calls,1);
 }
+
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+include!("sunfish_ruleset_queued_rx_cases.rs");
+
+#[test]fn queued_rx_enabled_policy_complete_wire_and_io_pair(){
+ let(p,mut o,mut i,mut s)=queued_seed(true,true);let mut wire=Vec::new();
+ for peer in [0x21,0x23]{mc_input(&p,&mut o,&mut i,peer,0x5000,RF_RULE);p.push(&control(13,0,0));o.service_tftp_server_check_step(&mut s,&mut i).unwrap();o.notified(8,&mut i).unwrap();let w=p.take_tx();wire.extend(&w);acknowledge_outgoing_glink(&p,&mut o,&mut i,&w);wire.extend(p.take_tx());}
+ println!("QUEUED_RX_WIRE {:?}",wire);println!("QUEUED_RX_IO {:?}",p.log());assert!(o.error().is_none());
+}

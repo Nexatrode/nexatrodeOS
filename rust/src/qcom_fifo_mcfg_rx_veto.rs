@@ -13,6 +13,10 @@ impl McfgRxVetoTrace{
 impl<I:Io> Adapter<I>{
  pub(crate) fn mcfg_rx_veto_trace(&self)->&McfgRxVetoTrace{&self.mcfg_rx_veto}
  pub(super) fn record_mcfg_rx_event(&mut self,tag:u32,header:Option<RegistrationHeader>){
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+  self.observe_ruleset_queued_rx(tag,header);
+/* RULESET_RX_END */
 /* MCFG_IDLE_DETAIL_BEGIN */
 #[cfg(feature="sunfish-mcfg-idle-detail")]
   self.observe_idle_detail_rx(tag,header);

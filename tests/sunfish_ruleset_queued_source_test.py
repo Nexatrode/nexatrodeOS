@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='8e9f5fa9'
 def without_ruleset_queued(path,s):
+ from sunfish_ruleset_queued_rx_source_test import without_ruleset_rx
+ s=without_ruleset_rx(path,s)
  s=re.sub(r'/\* RULESET_QUEUED_BEGIN \*/\n.*?/\* RULESET_QUEUED_END \*/\n\n?','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-ruleset-queued-turn = ["sunfish-ruleset-reply-schedule"]\n','')
  return s

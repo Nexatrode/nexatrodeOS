@@ -2333,7 +2333,18 @@ impl GrantRxWindow {
     }
 }
 
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+#[path="qcom_fifo_ruleset_queued_rx.rs"]
+mod ruleset_queued_rx;
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+pub use ruleset_queued_rx::{RulesetQueuedRx,RulesetRxWindow,RulesetRxEvent};
+/* RULESET_RX_END */
 pub struct Adapter<I> {
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+    ruleset_rx: RulesetQueuedRx,
+/* RULESET_RX_END */
 /* MCFG_QUEUED_TURN_BEGIN */
     #[cfg(feature="sunfish-mcfg-queued-turn")]
     mcfg_guard: bool,
@@ -2384,6 +2395,10 @@ impl<I: Io> Adapter<I> {
         }
         let words = descriptors(&mut io, rx_bytes)?;
         let mut this = Self {
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+            ruleset_rx: Default::default(),
+/* RULESET_RX_END */
 /* MCFG_QUEUED_TURN_BEGIN */
             #[cfg(feature="sunfish-mcfg-queued-turn")]
             mcfg_guard: false,
@@ -4768,6 +4783,10 @@ impl<I: Io> Adapter<I> {
             return Err(Error::IdentityChanged);
         }
         self.session.reset_after_transport_reset(generation)?;
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+        {self.ruleset_rx=Default::default();}
+/* RULESET_RX_END */
 /* MCFG_QUEUED_TURN_BEGIN */
         #[cfg(feature="sunfish-mcfg-queued-turn")]
         {self.mcfg_guard=false;self.mcfg_queued=McfgQueuedTurnTrace::default();}

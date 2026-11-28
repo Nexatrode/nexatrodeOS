@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+#[path="pixel_mpss_ruleset_queued_rx.rs"]
+mod queued_rx;
+/* RULESET_RX_END */
 /* RULESET_QUEUED_BEGIN */
 #[cfg(feature="sunfish-ruleset-queued-turn")]
 #[path="pixel_mpss_ruleset_queued.rs"]
@@ -17,6 +22,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+  {self.show_ruleset_queued_rx(d,owner);return;}
+/* RULESET_RX_END */
 /* RULESET_QUEUED_BEGIN */
   #[cfg(feature="sunfish-ruleset-queued-turn")]
   {self.show_ruleset_queued(d,owner);return;}

@@ -633,6 +633,10 @@ impl<I: BootIo> BootTransport<I> {
             early: self.early,
         });
         Ok(Adapter {
+/* RULESET_RX_BEGIN */
+#[cfg(feature="sunfish-ruleset-queued-rx")]
+            ruleset_rx: Default::default(),
+/* RULESET_RX_END */
 /* MCFG_QUEUED_TURN_BEGIN */
             #[cfg(feature="sunfish-mcfg-queued-turn")]
             mcfg_guard: false,
