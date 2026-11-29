@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* TX4_CONTROL_WORK_BEGIN */
+#[cfg(feature="sunfish-tx4-control-work")]
+#[path="pixel_mpss_tx4_control_work.rs"]
+mod tx4_control_work;
+/* TX4_CONTROL_WORK_END */
 /* EFS_RECEIPT_COST_BEGIN */
 #[cfg(feature="sunfish-efs-receipt-cost-window")]
 #[path="pixel_mpss_efs_receipt_cost.rs"]
@@ -77,6 +82,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* TX4_CONTROL_WORK_BEGIN */
+  #[cfg(feature="sunfish-tx4-control-work")]
+  {self.show_tx4_control_work(d,owner);return;}
+/* TX4_CONTROL_WORK_END */
 /* EFS_RECEIPT_COST_BEGIN */
   #[cfg(feature="sunfish-efs-receipt-cost-window")]
   {self.show_efs_receipt_cost(d,owner);return;}

@@ -1271,6 +1271,15 @@ impl RegistryWireTrace {
 #[cfg(feature="sunfish-registry-tx3-wire-headers")]
 const _:()={assert!(::core::mem::size_of::<RegistryWireHeader>()<=128);assert!(::core::mem::size_of::<RegistryWireTrace>()<=12288);};
 
+/* TX4_CONTROL_WORK_BEGIN */
+#[cfg(feature="sunfish-tx4-control-work")]
+#[path="qcom_tx4_control_work.rs"]
+mod tx4_work;
+#[cfg(feature="sunfish-tx4-control-work")]
+pub use tx4_work::RegistryControlWork;
+#[cfg(feature="sunfish-tx4-control-work")]
+use tx4_work::RegistryWorkWindow;
+/* TX4_CONTROL_WORK_END */
 /// Observes the exact registry predecessor using already validated cursor samples.
 /// Peer-tail crossing is transport consumption, not application acceptance.
 #[cfg(feature = "sunfish-registry-post-reply-trace")]
@@ -1593,6 +1602,10 @@ struct Ring<I> {
 
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     prearm_io: Option<RegistryPrearmIo>,
+/* TX4_CONTROL_WORK_BEGIN */
+    #[cfg(feature="sunfish-tx4-control-work")]
+    control_work:Option<RegistryWorkWindow>,
+/* TX4_CONTROL_WORK_END */
     #[cfg(feature = "sunfish-tftp-tail-observer")]
     tftp_tail_remaining: Option<usize>,
     #[cfg(feature = "sunfish-tftp-tail-observer")]
@@ -1702,9 +1715,20 @@ impl<I: Io> Ring<I> {
 
     #[cfg(feature="sunfish-registry-tx3-wire-headers")]
     fn capture_registry_wire_rx(&mut self,size:usize,matching:bool){
-        if self.registry_wire.as_ref().is_some_and(|t|!t.finished){
+        if self.registry_wire.as_ref().is_some_and(|t|!t.finished)/* TX4_CONTROL_WORK_BEGIN */
+
+        || {#[cfg(feature="sunfish-tx4-control-work")] {self.registry_work_active()} #[cfg(not(feature="sunfish-tx4-control-work"))] {false}}
+/* TX4_CONTROL_WORK_END */
+{
             let h=RegistryWireHeader::read(&self.record[..size],false,self.first_server_check_clock.map(|clock|clock()));
-            self.registry_wire.as_mut().unwrap().record(h,matching);
+            /* TX4_CONTROL_WORK_BEGIN */
+#[cfg(not(feature="sunfish-tx4-control-work"))]
+/* TX4_CONTROL_WORK_END */
+self.registry_wire.as_mut().unwrap().record(h,matching);
+/* TX4_CONTROL_WORK_BEGIN */
+#[cfg(feature="sunfish-tx4-control-work")]
+{if let Some(t)=self.registry_wire.as_mut().filter(|t|!t.finished){t.record(h,matching);}self.record_registry_work(h,false);}
+/* TX4_CONTROL_WORK_END */
         }
     }
 
@@ -2252,9 +2276,20 @@ impl<I: Io> Ring<I> {
                 self.first_server_check_clock.map(|clock| clock())));
         }
         #[cfg(feature="sunfish-registry-tx3-wire-headers")]
-        if self.registry_wire.as_ref().is_some_and(|t|!t.finished){
+        if self.registry_wire.as_ref().is_some_and(|t|!t.finished)/* TX4_CONTROL_WORK_BEGIN */
+
+        || {#[cfg(feature="sunfish-tx4-control-work")] {self.registry_work_active()} #[cfg(not(feature="sunfish-tx4-control-work"))] {false}}
+/* TX4_CONTROL_WORK_END */
+{
             let h=RegistryWireHeader::read(record,true,self.first_server_check_clock.map(|clock|clock()));
-            self.registry_wire.as_mut().unwrap().record(h,false);
+            /* TX4_CONTROL_WORK_BEGIN */
+#[cfg(not(feature="sunfish-tx4-control-work"))]
+/* TX4_CONTROL_WORK_END */
+self.registry_wire.as_mut().unwrap().record(h,false);
+/* TX4_CONTROL_WORK_BEGIN */
+#[cfg(feature="sunfish-tx4-control-work")]
+{if let Some(t)=self.registry_wire.as_mut().filter(|t|!t.finished){t.record(h,false);}self.record_registry_work(h,true);}
+/* TX4_CONTROL_WORK_END */
         }
 /* RULESET_CONTROL_BEGIN */
         #[cfg(feature="sunfish-ruleset-control-window")]
@@ -2509,6 +2544,10 @@ impl<I: Io> Adapter<I> {
 
                 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
                 prearm_io: None,
+/* TX4_CONTROL_WORK_BEGIN */
+            #[cfg(feature="sunfish-tx4-control-work")]
+            control_work:None,
+/* TX4_CONTROL_WORK_END */
                 #[cfg(feature = "sunfish-tftp-tail-observer")]
                 tftp_tail_remaining: None,
                 #[cfg(feature = "sunfish-tftp-tail-observer")]
@@ -3313,6 +3352,10 @@ impl<I: Io> Adapter<I> {
             self.ring.prearm_io = Some(RegistryPrearmIo { queued: self.ring.io.registry_prearm_totals(),
                 queued_at: self.ring.first_server_check_clock.map(|now|now()), ..RegistryPrearmIo::default() });
         }
+/* TX4_CONTROL_WORK_BEGIN */
+        #[cfg(feature="sunfish-tx4-control-work")]
+        self.arm_registry_work(*handle);
+/* TX4_CONTROL_WORK_END */
         Ok(())
     }
     #[cfg(feature="sunfish-elf-third-reply")]
@@ -3330,6 +3373,10 @@ impl<I: Io> Adapter<I> {
             self.ring.prearm_io = Some(RegistryPrearmIo { queued: self.ring.io.registry_prearm_totals(),
                 queued_at: self.ring.first_server_check_clock.map(|now|now()), ..RegistryPrearmIo::default() });
         }
+/* TX4_CONTROL_WORK_BEGIN */
+        #[cfg(feature="sunfish-tx4-control-work")]
+        self.arm_registry_work(*handle);
+/* TX4_CONTROL_WORK_END */
         Ok(())
     }
     pub fn queue_ipa_service_reply(
@@ -4388,6 +4435,10 @@ impl<I: Io> Adapter<I> {
         }
         #[cfg(feature = "sunfish-oack-grant-outcome")]
         { self.ring.grant_reads.oack_pool = None; }
+/* TX4_CONTROL_WORK_BEGIN */
+        #[cfg(feature="sunfish-tx4-control-work")]
+        self.finish_registry_work();
+/* TX4_CONTROL_WORK_END */
         if let Some(error) = failure {
             return Err(error);
         }
@@ -4946,6 +4997,10 @@ impl<I: Io> Adapter<I> {
 
         #[cfg(feature = "sunfish-registry-prearm-io-trace")]
         { self.ring.io.registry_prearm_timing(false); self.ring.prearm_io = None; }
+/* TX4_CONTROL_WORK_BEGIN */
+        #[cfg(feature="sunfish-tx4-control-work")]
+        {self.ring.control_work=None;}
+/* TX4_CONTROL_WORK_END */
         #[cfg(feature = "sunfish-ipa-init-close-visibility")]
         { self.ring.init_close = InitCloseFifo::default(); }
         #[cfg(feature = "sunfish-ipa-reg-close-fifo")]

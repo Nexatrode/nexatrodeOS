@@ -1538,3 +1538,24 @@ mod elf_receipt_fifo_cases;
 #[cfg(feature="sunfish-tx3-own-return-turn")]
 #[path="sunfish_tx3_own_return_fifo_cases.rs"]
 mod tx3_own_return_fifo_cases;
+
+/* TX4_CONTROL_WORK_BEGIN */
+#[cfg(feature="sunfish-tx4-control-work")]
+#[test]
+fn control_work_adapter_captures_after_old_watch_finishes_and_freezes_at_exact_publication(){
+ use core::sync::atomic::{AtomicU64,Ordering::Relaxed};static NOW:AtomicU64=AtomicU64::new(100);
+ for clocked in [false,true]{
+  let mut s=session();s.register(1,Service::ServiceRegistry,qcom_servreg::LOCAL_PORT).unwrap();s.prepare_service_available(1,Service::ServiceRegistry).unwrap();
+  let peer=Fake::new(0x3ff8,0x3ff8);let mut a=Adapter::attach(peer.clone(),s,1).unwrap();if clocked{a.set_registry_ack_clock(||NOW.fetch_add(1,Relaxed));}
+  let mut remote=control(5,2,2);for id in [7u32,8]{remote.extend(4096u32.to_le_bytes());remote.extend(id.to_le_bytes());}peer.push(&remote);a.poll_receive(1).unwrap();let mut previous=None;
+  for txn in [3u16,4]{let id=advertised(&mut a,&peer);let mut b=vec![0];b.extend(txn.to_le_bytes());b.extend([0x21,0,6,0,1,3,0,b'f',b'o',b'o']);let mut packet=qrtr(1,&b);packet[28..32].copy_from_slice(&qcom_servreg::LOCAL_PORT.to_le_bytes());peer.push(&data(id,&packet));let Ok(Receive::Session(Event::Request(request)))=a.poll_receive(1)else{panic!("registry request")};
+   a.queue_reply(1,&request,Reply::Failure{error:3}).unwrap();
+   if txn==3{assert!(a.registry_control_work().is_none());}else{let w=a.registry_control_work().unwrap();assert_eq!((w.rx,w.tx,w.finished),(0,0,false));assert_eq!(w.start.is_some(),clocked);peer.push(&control(14,2,previous.unwrap()));assert!(matches!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(_)))));assert!(a.registry_wire_headers().unwrap().finished);peer.push(&control(13,0,0));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert_eq!(a.registry_control_work().unwrap().rx_commands[13],1);}
+   let mut published=None;for _ in 0..16{let event=a.publish_next(1).unwrap();peer.take_tx();if let Transmit::Session(Published::Data{remote_intent,last_fragment:true})=event{published=Some(remote_intent);break;}}previous=Some(published.expect("reply published"));
+  }
+  let w=*a.registry_control_work().unwrap();assert!(w.finished);assert_eq!(w.end.is_some(),clocked);assert_eq!(w.rx,2);assert_eq!(w.tx_commands[9],1);assert!(w.headers.iter().flatten().any(|h|h.tx&&h.qmi==Some((2,4,0x21))));assert_eq!(w.unknown_times>0,!clocked);
+  let log=peer.log();assert_eq!(a.registry_control_work(),Some(&w));assert_eq!(peer.log(),log);peer.push(&control(13,0,0));a.poll_receive(1).unwrap();assert_eq!(a.registry_control_work(),Some(&w));
+  peer.0.borrow_mut().observation.generation=2;a.reset_after_transport_reset(2).unwrap();assert!(a.registry_control_work().is_none());
+ }
+}
+/* TX4_CONTROL_WORK_END */

@@ -37,3 +37,14 @@ fn registry_prearm_core_preserves_blocked_uncertain_and_unwound_first_outcomes()
         assert_eq!(s.registry_window_trace().target.unwrap().conversion.arms,0);
     }
 }
+
+/* TX4_CONTROL_WORK_BEGIN */
+#[cfg(feature="sunfish-tx4-control-work")]
+#[test]
+fn control_work_completion_requires_exact_opaque_target_and_survives_first_arm(){
+ let(mut s,three,four,_,release,backing)=prepared(false);let(_,_,foreign,_,_,_)=prepared(false);
+ assert_eq!(s.registry_control_work_state(&four),Some((false,None)));assert_eq!(s.registry_control_work_state(&three),None);assert_eq!(s.registry_control_work_state(&foreign),None);
+ arm(&mut s,release);assert_eq!(s.registry_control_work_state(&four),Some((false,None)));let _=reply(&mut s);assert_eq!(s.registry_control_work_state(&four),Some((true,None)));
+ s.reset_after_transport_reset(2).unwrap();assert_eq!(s.registry_control_work_state(&four),None);
+}
+/* TX4_CONTROL_WORK_END */

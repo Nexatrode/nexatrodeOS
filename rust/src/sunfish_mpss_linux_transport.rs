@@ -254,6 +254,10 @@ impl<I: BootIo> BootTransport<I> {
 
                 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
                 prearm_io: None,
+/* TX4_CONTROL_WORK_BEGIN */
+                #[cfg(feature="sunfish-tx4-control-work")]
+                control_work:None,
+/* TX4_CONTROL_WORK_END */
                 #[cfg(feature = "sunfish-tftp-tail-observer")]
                 tftp_tail_remaining: None,
                 #[cfg(feature = "sunfish-tftp-tail-observer")]

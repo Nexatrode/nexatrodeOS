@@ -7143,6 +7143,12 @@ impl Session {
         self.registry_window.target.is_some_and(|p| p.newer == *request && !p.publication_frozen)
     }
 
+/* TX4_CONTROL_WORK_BEGIN */
+    #[cfg(feature="sunfish-tx4-control-work")]
+    pub(crate) fn registry_control_work_state(&self,handle:&RequestHandle)->Option<(bool,Option<u64>)>{
+        self.registry_window.target.filter(|p|p.newer==*handle).map(|p|(p.publication_frozen,p.newer_published_at))
+    }
+/* TX4_CONTROL_WORK_END */
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     fn registry_prearm_flags(&self, request: RequestHandle) -> u32 {
         let receive = self.receive.iter().position(|rx| rx.id == request.intent && rx.state == RxState::ReplyQueued);

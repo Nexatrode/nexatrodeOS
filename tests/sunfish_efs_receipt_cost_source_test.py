@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='d6b94630'
+from sunfish_tx4_control_work_source_test import without_control_work
 def without_receipt_cost(path,s):
+ s=without_control_work(path,s)
  s=re.sub(r'/\* EFS_RECEIPT_COST_BEGIN \*/\n.*?/\* EFS_RECEIPT_COST_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-efs-receipt-cost-window = ["sunfish-tx4-prearm-ops"]\n','')
  return s
