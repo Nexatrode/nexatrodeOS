@@ -46,9 +46,20 @@ pub struct Report {
     pub error: Option<Error>,
 }
 
+/* ELF_FULL_RX_BEGIN */
+#[cfg(feature="sunfish-elf-full-rx-turn")]
+#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
+pub struct ElfFullRxTrace{pub flags:u32,pub received:u32,pub published:u32,pub acknowledged:u32,pub retry:u32}
+/* ELF_FULL_RX_END */
 /// Keeps physical notifications until the actual serialized owner requests
 /// their rearm. Continuations are a software work flag, not physical GSI bit3.
 pub struct Router<K: Kernel> {
+/* ELF_FULL_RX_BEGIN */
+    #[cfg(feature="sunfish-elf-full-rx-turn")]
+    elf_full_rx_taken:bool,
+    #[cfg(feature="sunfish-elf-full-rx-turn")]
+    elf_full_rx_trace:ElfFullRxTrace,
+/* ELF_FULL_RX_END */
     #[cfg(feature = "sunfish-original-final-ack-turn")]
     original_final_ack_turn: bool,
     kernel: K,
@@ -71,6 +82,12 @@ pub struct Router<K: Kernel> {
 impl<K: Kernel> Router<K> {
     pub fn new(kernel: K, generation: u64) -> Self {
         Self {
+/* ELF_FULL_RX_BEGIN */
+            #[cfg(feature="sunfish-elf-full-rx-turn")]
+            elf_full_rx_taken:false,
+            #[cfg(feature="sunfish-elf-full-rx-turn")]
+            elf_full_rx_trace:ElfFullRxTrace::default(),
+/* ELF_FULL_RX_END */
             #[cfg(feature = "sunfish-original-final-ack-turn")]
             original_final_ack_turn: false,
             kernel,
@@ -313,6 +330,39 @@ impl<K: Kernel> Router<K> {
         owner.dispatch_ready_blocker(self).map_err(|e|self.fail(Error::Owner(e)))
     }
 /* READY_HANDOFF_END */
+/* ELF_FULL_RX_BEGIN */
+    #[cfg(feature="sunfish-elf-full-rx-turn")]
+    pub fn elf_full_rx_trace(&self)->ElfFullRxTrace{self.elf_full_rx_trace}
+    /// One extra ordinary Owner pass for the first live full-pool ELF wait.
+    /// No FIFO peeking, writer bypass or synthetic completion. Consume the
+    /// opportunity before any checked I/O/kernel callback; never loop or rearm.
+    #[cfg(feature="sunfish-elf-full-rx-turn")]
+    pub fn service_elf_full_rx_turn<I:Io>(&mut self,owner:&mut Owner<I>)->Result<bool,Error>{
+        if let Err(e)=self.live(){owner.fault();return Err(e);}
+        if self.elf_full_rx_taken || !self.continuation || self.other!=0{return Ok(false);}
+        if owner.generation()!=self.generation || self.identity.is_some_and(|id|id!=owner.identity()){
+            owner.fault();return Err(self.fail(Error::Identity));
+        }
+        if !owner.elf_full_rx_waiting().map_err(|e|self.fail(Error::Owner(e)))?{return Ok(false);}
+        self.elf_full_rx_taken=true;
+        self.elf_full_rx_trace.flags|=1;
+        let progress=match self.dispatch(owner){Ok(p)=>p,Err(e)=>{self.elf_full_rx_trace.flags|=32;return Err(e);}};
+        self.elf_full_rx_trace.flags|=2;
+        self.elf_full_rx_trace.received=progress.received;
+        self.elf_full_rx_trace.published=progress.published;
+        self.elf_full_rx_trace.acknowledged=progress.acknowledged as u32;
+        if !owner.elf_capacity_handoff_pending().map_err(|e|self.fail(Error::Owner(e)))?{
+            self.elf_full_rx_trace.flags|=64;return Ok(true);
+        }
+        self.elf_full_rx_trace.flags|=4;
+        let retry=match self.service_elf_capacity_retry(owner){Ok(p)=>p,Err(e)=>{self.elf_full_rx_trace.flags|=32;return Err(e);}};
+        self.elf_full_rx_trace.retry=match retry{
+            Some(modem::ServiceProgress::ReplyQueued)=>{self.elf_full_rx_trace.flags|=8;1},
+            Some(modem::ServiceProgress::WaitingReply)=>{self.elf_full_rx_trace.flags|=16;2},
+            Some(modem::ServiceProgress::Idle)=>3,Some(modem::ServiceProgress::Progress)=>4,None=>5};
+        Ok(true)
+    }
+/* ELF_FULL_RX_END */
     /// One normal registry service attempt before TFTP may refill a released slot.
     #[cfg(feature="sunfish-elf-capacity-retry")]
     pub fn service_elf_capacity_retry<I:Io>(&mut self,owner:&mut Owner<I>)

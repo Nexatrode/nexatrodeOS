@@ -498,6 +498,16 @@ impl RuntimeDomain {
         };
         #[cfg(feature="sunfish-mcfg-close-cleanup")]
         if owner.pending_mcfg_close().is_some(){owner.resolve_mcfg_close(&mut self.server_check).map_err(|_|0x64u32)?;}
+/* ELF_FULL_RX_BEGIN */
+        #[cfg(feature="sunfish-elf-full-rx-turn")]
+        {
+            self.router.service_elf_full_rx_turn(owner).map_err(|_|0x61u32)?;
+            if owner.pending_mcfg_close().is_some(){owner.resolve_mcfg_close(&mut self.server_check).map_err(|_|0x64u32)?;}
+            if owner.pending_firmware_close().is_some(){owner.resolve_firmware_close(&mut self.firmware).map_err(|_|0x63u32)?;}
+            #[cfg(feature="sunfish-tftp-close-handoff-prototype")]
+            if owner.pending_tftp_close().is_some(){owner.resolve_pending_tftp_close(&mut self.server_check).map_err(|_|0x62u32)?;}
+        }
+/* ELF_FULL_RX_END */
 /* READY_HANDOFF_BEGIN */
         #[cfg(feature="sunfish-registry-ready-handoffs")]
         if matches!(self.router.service_ready_blocker(owner).map_err(|_|0x61u32)?,Some(qcom_modem_owner::ServiceProgress::ReplyQueued)){

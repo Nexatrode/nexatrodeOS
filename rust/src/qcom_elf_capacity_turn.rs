@@ -6,6 +6,23 @@ pub struct ElfCapacityTurnTrace{
  pub free_slot:Option<u8>,pub result:u8,pub arms:u32,pub full_skips:u32,
 }
 impl<I:Io> Owner<I>{
+/* ELF_FULL_RX_BEGIN */
+ /// Live pending-work metadata only. Never use FIFO history or diagnostic clocks
+ /// to authorize the additional ordinary dispatch. A close stays with its owner.
+ #[cfg(feature="sunfish-elf-full-rx-turn")]
+ pub fn elf_capacity_handoff_pending(&self)->Result<bool,Error>{
+  if self.stopped{return Err(Error::Stopped);}
+  if self.firmware_close_is_pending(){return Ok(false);}
+  #[cfg(feature="sunfish-tftp-close-handoff-prototype")]
+  if self.pending_tftp_close.is_some(){return Ok(false);}
+  Ok(!self.elf_capacity_taken && self.elf_capacity_waiting.is_some_and(|h|
+   self.elf_lookup_handle==Some(h) && self.requests.contains(&Some(h))))
+ }
+ #[cfg(feature="sunfish-elf-full-rx-turn")]
+ pub fn elf_full_rx_waiting(&self)->Result<bool,Error>{
+  Ok(self.elf_capacity_handoff_pending()? && self.adapter.normal_tx_free().is_none())
+ }
+/* ELF_FULL_RX_END */
  pub fn elf_capacity_turn_trace(&self)->ElfCapacityTurnTrace{self.elf_capacity_trace}
  pub(super) fn arm_elf_capacity_turn(&mut self,h:RequestHandle){
   if self.elf_capacity_taken || self.elf_lookup_handle!=Some(h) || self.adapter.normal_tx_free().is_some(){return;}

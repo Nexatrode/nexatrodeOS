@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* ELF_FULL_RX_BEGIN */
+#[cfg(feature="sunfish-elf-full-rx-turn")]
+#[path="pixel_mpss_elf_full_rx.rs"]
+mod elf_full_rx;
+/* ELF_FULL_RX_END */
 /* ELF_BOUNDARY_BEGIN */
 #[cfg(feature="sunfish-elf-wlan-boundary")]
 #[path="pixel_mpss_elf_wlan_boundary.rs"]
@@ -32,6 +37,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* ELF_FULL_RX_BEGIN */
+  #[cfg(feature="sunfish-elf-full-rx-turn")]
+  {self.show_elf_full_rx(d,owner);return;}
+/* ELF_FULL_RX_END */
 /* ELF_BOUNDARY_BEGIN */
   #[cfg(feature="sunfish-elf-wlan-boundary")]
   {self.show_elf_wlan_boundary(d,owner);return;}

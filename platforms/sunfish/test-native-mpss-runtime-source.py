@@ -207,7 +207,9 @@ class ManifestExtension(unittest.TestCase):
         self.assertLess(queued, gate)
         self.assertLess(gate, dispatch)
         self.assertLess(dispatch, service.index('owner.dispatch_service_registry_step'))
-        self.assertLess(dispatch, service.index('owner.resolve_pending_tftp_close(&mut self.server_check)'))
+        early = service[gate:service.index('#[cfg(feature = "sunfish-wlan-elf-oack-router-turn")]', gate)]
+        self.assertLess(early.index('self.router.dispatch(owner)'),
+                        early.index('owner.resolve_pending_tftp_close(&mut self.server_check)'))
 
     def test_early_tftp_service_is_opt_in_and_once_per_successful_pass(self):
         source = (ROOT / 'rust/src/pixel_mpss_runtime.rs').read_text()
