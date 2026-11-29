@@ -1,0 +1,102 @@
+{
+  "date": "2026-11-28",
+  "passed": true,
+  "scope": "Native upstream Page and platform event-loop plugin/timers, using a bounded single-mutator Core backend",
+  "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+  "platform": "ARM64 seL4/Microkit; 4-vCPU HVF diskless disposable UTM",
+  "upstream_page_executed": true,
+  "upstream_platform_timer_executed": true,
+  "upstream_event_loop_plugin_executed": true,
+  "upstream_html_event_loop_compiled": true,
+  "upstream_html_event_loop_executed": false,
+  "upstream_document_compiled": true,
+  "upstream_document_runtime_linked": false,
+  "upstream_document_executed": false,
+  "original_parser_tree_still_experimental": true,
+  "saved_data_used": false,
+  "regular_vm_modified": false,
+  "pixel_wifi_touched": false,
+  "upstream_working_tree_written": false,
+  "storage": false,
+  "network": false,
+  "usb_sharing": false,
+  "clipboard_sharing": false,
+  "shared_directory": false,
+  "positive_cold_boots": 3,
+  "checks": [
+    "HTML-entities-and-inline-JavaScript-mutation",
+    "wrapper-identity-and-GC-survival",
+    "forged-node-and-unprovided-IO-denied",
+    "implied-elements-malformed-repair-and-stale-handle-denial",
+    "table-foster-parenting-and-implied-tbody",
+    "template-content-isolation",
+    "eight-parser-reset-and-GC-rounds",
+    "generated-WebIDL-prototypes-brands-and-arguments",
+    "upstream-DOM-NodeList-and-IDL-conversion",
+    "generated-binding-stale-receiver-child-and-conversion-denial",
+    "upstream-headless-Page-client-and-service-boundary",
+    "upstream-event-loop-plugin-FIFO-and-GC",
+    "upstream-platform-timers-repeat-restart-cancel-and-GC",
+    "nested-loop-quit-and-Page-GC-survival",
+    "unrooted-Page-client-cycle-collected",
+    "checked-single-mutator-lock-policy"
+  ],
+  "denial_trials": {
+    "denial-queue": {
+      "passed": true,
+      "boots": 1,
+      "denial": "headless-event-queue-limit",
+      "fixture_deleted": true,
+      "loader_sha256": "cb702c48f95847130c05a771fb787b696eedaadc87894b2ff5c371bd21d3e388",
+      "trace_sha256": "dea4009cac2f2054158b21cce76e6bf269ff10fdd7761a3048312bfc9391dcb3"
+    },
+    "denial-thread": {
+      "passed": true,
+      "boots": 1,
+      "denial": "native-thread-wait",
+      "fixture_deleted": true,
+      "loader_sha256": "7ea249ea3b3f7e118bc6073b068be351b51a8ed1521092ec199ec428bb70a2b8",
+      "trace_sha256": "d81b9692cb198ce3843e7ffe7202c414a000e37deb9ba1d6432e8f853a6db614"
+    }
+  },
+  "active_timer_gc_survival_and_cleanup": true,
+  "unrooted_page_client_cycle_collected": true,
+  "timer_start_does_not_restart_active_timer": true,
+  "timer_restart_reschedules": true,
+  "rescheduled_due_timer_not_fired_early": true,
+  "nested_loop_restoration_and_quit": true,
+  "file_request_returns_unsupported_error": true,
+  "no_fake_vtables_or_data": true,
+  "unresolved_import_fallback": false,
+  "host_contract_tests_passed": 7,
+  "authority_mutation_cases_per_profile": 9,
+  "disposable_fixtures_deleted": true,
+  "repeated_build_reproduces_tested_elf_and_loader": true,
+  "artifacts": {
+    "libweb_probe.elf": "e827f0cec020105a2311d719f863019d46c56fc9a44eee6f76c651385914eebb",
+    "loader.img": "9cb262286272a5a8e94c291f1a195af949a56c3fa1f00afee0afc153b975af9d",
+    "probe.system": "5485e497a5f0c6c4ccf9598e36f76d2957e1d28991165ca05807a21068ace905"
+  },
+  "tested_manifest_sha256": "f179aeb08aa06a2e62b005e8fced254ad36eae4f9efcd4e9ea3843ec61a2a71e",
+  "current_manifest_sha256": "f179aeb08aa06a2e62b005e8fced254ad36eae4f9efcd4e9ea3843ec61a2a71e",
+  "normal_trace_sha256": [
+    "2a4c39e64e3638929ef431c59da5c4f88990fcf2afa9796457dcf249f1863fe7",
+    "2a4c39e64e3638929ef431c59da5c4f88990fcf2afa9796457dcf249f1863fe7",
+    "2a4c39e64e3638929ef431c59da5c4f88990fcf2afa9796457dcf249f1863fe7"
+  ],
+  "bounds": {
+    "pending_deferred_callbacks": 256,
+    "loop_nesting": 16,
+    "spin_deadline_seconds": 5,
+    "general_heap_bytes": 33554432,
+    "gc_pool_bytes": 33554432,
+    "vm_mapping_bytes": 8388608
+  },
+  "remaining_for_document": [
+    "Native document realm/agent setup",
+    "Real font/style and stylesheet services or explicitly deferred initialization",
+    "DOM event, selection and navigation dependencies",
+    "Document/EventTarget generated binding intrinsics",
+    "Run actual Document registration, tasks, microtasks and finalization in UTM"
+  ]
+}

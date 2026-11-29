@@ -20,10 +20,13 @@ def main(argv=None, *, stage_root=None, contract_path=None, extra_checks=(), fix
     contract.validate((stage/'probe.system').read_text())
     denial=bool(m['denial_test']);kind=m.get('denial_kind','svg')
     denials={'svg':('testing-unported-SVG-denial','non-HTML-namespace'),
-             'named-platform-properties':('testing-named-platform-property-denial','named-platform-properties')}
+             'named-platform-properties':('testing-named-platform-property-denial','named-platform-properties'),
+             'headless-queue':('testing-headless-event-queue-limit','headless-event-queue-limit'),
+             'native-thread':('testing-native-thread-wait','native-thread-wait')}
     assert kind in denials
     denial_check,denial_reason=denials[kind]
-    mode=('denial' if kind=='svg' else 'denial-named') if denial else 'positive'
+    modes={'svg':'denial','named-platform-properties':'denial-named','headless-queue':'denial-queue','native-thread':'denial-thread'}
+    mode=modes[kind] if denial else 'positive'
     tag=str(uuid.uuid4()).upper();bundle=stage/('LibJS-'+tag[:8]+'.utm');d=bundle/'Data';d.mkdir(parents=True)
     shutil.copyfile(stage/'loader.img',d/'loader.img')
     c=plistlib.loads(a.template.read_bytes());assert c['System']['Architecture']=='aarch64' and c['QEMU']['Hypervisor'] and c['System']['CPUCount']==4
