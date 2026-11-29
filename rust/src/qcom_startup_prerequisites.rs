@@ -43,6 +43,12 @@ fn matches_tx(r:&StartupRead,t:&Transmit,local:u32)->bool{
  &&matches!(t.kind,TxKind::TftpReply{source,destination}if source==Address{node:local,port:r.local_port}&&destination==r.peer)
  &&t.len>=32&&word(&t.bytes,4)==1&&word(&t.bytes,20)==r.reply_bytes
 }
+/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+impl StartupRead {
+ pub fn diagnostic_reservation(&self)->Option<crate::qcom_qrtr_flow::Reservation>{self.record}
+}
+/* EFS_PAIR_FIFO_END */
 impl StartupRead {pub fn record_sequence(&self)->Option<u64>{self.record.map(|r|r.sequence())}}
 /* RULESET_CONTROL_BEGIN */
 #[cfg(feature="sunfish-ruleset-control-window")]

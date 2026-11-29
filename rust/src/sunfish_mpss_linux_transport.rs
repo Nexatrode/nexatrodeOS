@@ -229,6 +229,11 @@ impl<I: BootIo> BootTransport<I> {
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_BEGIN */
+                #[cfg(feature="sunfish-elf-release-fifo")]
+                first_efs_reply:None,
+                #[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_END */
                 efs_reply: None,
 /* EFS_EARLY_TURN_BEGIN */
 #[cfg(feature="sunfish-efs-early-error-turn")]

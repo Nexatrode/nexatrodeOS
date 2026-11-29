@@ -2316,6 +2316,13 @@ impl<I: Io> Owner<I> {
 /* RULESET_SCHEDULE_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_BEGIN */
+    #[cfg(feature="sunfish-elf-release-fifo")]
+    pub fn first_efs_reply_fifo(&self)->Option<fifo::EfsReplyFifo>{self.adapter.first_efs_reply_fifo()}
+    #[cfg(feature="sunfish-elf-release-fifo")]
+    pub fn elf_freed_read_index(&self)->Option<usize>{self.adapter.elf_freed_read_index()}
+#[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_END */
     pub fn efs_reply_fifo(&self)->Option<fifo::EfsReplyFifo>{self.adapter.efs_reply_fifo()}
 /* RULESET_INGRESS_BEGIN */
     #[cfg(feature="sunfish-ruleset-ingress-window")]

@@ -77,3 +77,25 @@ fn efs_overlap_owner_known_close_does_not_admit_an_unsent_second_reply(){
 fn efs_overlap_core_logical_reset_clears_pair_authority(){
  let(mut s,mut w)=efs_overlap_core();s.enable_efs_reply_overlap();let(a,b,r)=efs_overlap_handles(&mut s,&mut w,b"\0\x01/readwrite/modem_efs\0octet\0");let body=qcom_tftp_server_check::MISSING_REPLY;s.queue_traced_tftp_response(1,&a,r,body,false).unwrap();let first=full_data(&mut s,&mut w);s.queue_traced_tftp_response(1,&b,r,body,false).unwrap();let second=full_data(&mut s,&mut w);s.ingest(1,&control(14,2,second)).unwrap();s.ingest(1,&control(14,2,first)).unwrap();drain(&mut s,&mut w);s.reset_after_transport_reset(2).unwrap();let t=s.efs_overlap_trace();assert_eq!((t.flags,t.offers,t.admitted),(0,0,0));assert!(s.queue_traced_tftp_response(1,&b,r,body,false).is_err());assert_eq!(s.efs_overlap_trace().offers,0);
 }
+#[cfg(feature="sunfish-elf-release-fifo")]
+#[test]
+fn efs_pair_fifo_keeps_both_windows_for_each_completion_order(){
+ for reverse in [false,true]{
+  let(p,mut o,mut i)=mc_owner();o.enable_efs_reply_overlap();let mut server=qcom_tftp_server_check::ServerCheck::new();let req=b"\0\x01/readwrite/modem_efs\0octet\0";
+  mc_input(&p,&mut o,&mut i,0x22,0x5000,req);o.service_tftp_server_check_step(&mut server,&mut i).unwrap();o.notified(8,&mut i).unwrap();let first=p.take_tx();
+  let a=o.first_efs_reply_fifo().unwrap();assert_eq!(a.reservation,o.startup_prerequisites().reads[2].unwrap().diagnostic_reservation());assert_eq!(a.armed,o.startup_prerequisites().reads[2].unwrap().published);assert!(!a.fifo.finished);assert!(o.efs_reply_fifo().is_none());
+  mc_input(&p,&mut o,&mut i,0x22,0x5000,req);o.service_tftp_server_check_step(&mut server,&mut i).unwrap();o.notified(8,&mut i).unwrap();let second=p.take_tx();let b=o.efs_reply_fifo().unwrap();assert_ne!(a.reservation,b.reservation);assert_eq!(b.reservation,o.startup_prerequisites().reads[3].unwrap().diagnostic_reservation());
+  o.notified(8,&mut i).unwrap();assert!(o.first_efs_reply_fifo().unwrap().fifo.peer_tail_at.is_some());assert!(o.efs_reply_fifo().unwrap().fifo.peer_tail_at.is_some());
+  mc_close(&p,&mut o,&mut i,0x22);for w in [o.first_efs_reply_fifo().unwrap(),o.efs_reply_fifo().unwrap()]{assert!(w.unread_at_close.is_some());assert!(!w.fifo.finished);}
+  acknowledge_outgoing_glink(&p,&mut o,&mut i,if reverse{&second}else{&first});assert_eq!(o.first_efs_reply_fifo().unwrap().fifo.finished,!reverse);assert_eq!(o.efs_reply_fifo().unwrap().fifo.finished,reverse);
+  acknowledge_outgoing_glink(&p,&mut o,&mut i,if reverse{&first}else{&second});for w in [o.first_efs_reply_fifo().unwrap(),o.efs_reply_fifo().unwrap()]{assert!(w.fifo.finished);assert!(w.fifo.completion.is_some());assert_eq!(w.fifo.completion.unwrap().visible_at_close,Some(false));}assert!(o.error().is_none());
+ }
+}
+#[cfg(feature="sunfish-elf-release-fifo")]
+#[test]
+fn efs_pair_fifo_foreign_reply_and_uncertain_publication_cannot_finish_first(){
+ let(p,mut o,mut i)=mc_owner();o.enable_efs_reply_overlap();let mut server=qcom_tftp_server_check::ServerCheck::new();let req=b"\0\x01/readwrite/modem_efs\0octet\0";
+ mc_input(&p,&mut o,&mut i,0x22,0x5000,req);o.service_tftp_server_check_step(&mut server,&mut i).unwrap();o.notified(8,&mut i).unwrap();let first=p.take_tx();let token=o.first_efs_reply_fifo().unwrap().reservation;
+ mc_input(&p,&mut o,&mut i,0x21,0x5000,b"\0\x01/readwrite/ota_firewall/ruleset\0octet\0");o.service_tftp_server_check_step(&mut server,&mut i).unwrap();o.notified(8,&mut i).unwrap();let foreign=p.take_tx();acknowledge_outgoing_glink(&p,&mut o,&mut i,&foreign);assert!(!o.first_efs_reply_fifo().unwrap().fifo.finished);assert_eq!(o.first_efs_reply_fifo().unwrap().reservation,token);
+ mc_input(&p,&mut o,&mut i,0x22,0x5000,req);o.service_tftp_server_check_step(&mut server,&mut i).unwrap();p.0.borrow_mut().fail_after_store=true;assert!(o.notified(8,&mut i).is_err());assert!(o.efs_reply_fifo().is_none());assert!(!o.first_efs_reply_fifo().unwrap().fifo.finished);assert_eq!(o.first_efs_reply_fifo().unwrap().reservation,token);let _=first;
+}

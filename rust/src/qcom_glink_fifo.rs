@@ -1558,6 +1558,11 @@ struct Ring<I> {
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_BEGIN */
+    #[cfg(feature="sunfish-elf-release-fifo")]
+    first_efs_reply: Option<efs_reply::EfsReplyWatch>,
+#[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_END */
     efs_reply: Option<efs_reply::EfsReplyWatch>,
 /* EFS_EARLY_TURN_BEGIN */
 #[cfg(feature="sunfish-efs-early-error-turn")]
@@ -1720,7 +1725,14 @@ impl<I: Io> Ring<I> {
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(not(feature="sunfish-elf-release-fifo"))]
+/* EFS_PAIR_FIFO_END */
         let efs_sample_start=self.efs_reply.as_ref().filter(|w|!w.window.trace.finished).and(self.first_server_check_clock).map(|c|c());
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(feature="sunfish-elf-release-fifo")]
+        let efs_sample_start=self.efs_pair_start();
+/* EFS_PAIR_FIFO_END */
 /* EFS_REPLY_FIFO_END */
         #[cfg(feature = "sunfish-wrq-stage-costs")]
         let wrq_sample_start = self.wrq_work_clock();
@@ -1887,9 +1899,18 @@ impl<I: Io> Ring<I> {
 /* RULESET_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(not(feature="sunfish-elf-release-fifo"))]
+/* EFS_PAIR_FIFO_END */
         if let Some(w)=self.efs_reply.as_mut().filter(|w|!w.window.trace.finished)&&let Some(length)=rx{
             w.window.sample(consumed,ring_distance(old_rx_head,new[3],length),ring_distance(new[2],new[3],length),efs_sample_start,self.first_server_check_clock.map(|c|c()));
         }
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(feature="sunfish-elf-release-fifo")]
+        if let Some(length)=rx{
+            self.sample_efs_pair(consumed,ring_distance(old_rx_head,new[3],length),ring_distance(new[2],new[3],length),efs_sample_start);
+        }
+/* EFS_PAIR_FIFO_END */
 /* EFS_REPLY_FIFO_END */
 /* RECEIPT_FIFO_BEGIN */
         #[cfg(feature="sunfish-registry-receipt-fifo")]
@@ -2453,6 +2474,11 @@ impl<I: Io> Adapter<I> {
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_BEGIN */
+                #[cfg(feature="sunfish-elf-release-fifo")]
+                first_efs_reply:None,
+#[cfg(feature="sunfish-efs-reply-fifo")]
+/* EFS_PAIR_FIFO_END */
                 efs_reply: None,
 /* EFS_EARLY_TURN_BEGIN */
 #[cfg(feature="sunfish-efs-early-error-turn")]
@@ -2617,6 +2643,11 @@ impl<I: Io> Adapter<I> {
     pub fn post_elf_mcfg(&self)->Option<&core::PostElfMcfgTrace>{self.session.post_elf_mcfg()}
 /* STARTUP_PREREQ_BEGIN */
 #[cfg(feature="sunfish-startup-prerequisites")]
+/* EFS_PAIR_FIFO_BEGIN */
+    #[cfg(feature="sunfish-elf-release-fifo")]
+    pub fn elf_freed_read_index(&self)->Option<usize>{self.session.elf_freed_read_index()}
+#[cfg(feature="sunfish-startup-prerequisites")]
+/* EFS_PAIR_FIFO_END */
     pub fn startup_prerequisites(&self)->&core::StartupPrerequisites{self.session.startup_prerequisites()}
 /* RULESET_SCHEDULE_BEGIN */
 #[cfg(feature="sunfish-ruleset-reply-schedule")]
@@ -3543,6 +3574,10 @@ impl<I: Io> Adapter<I> {
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
         let efs_before=self.session.startup_prerequisites().reads[efs_reply::watched_index(&self.session)].map(|r|(r.record_sequence(),r.flags));
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(feature="sunfish-elf-release-fifo")]
+        let efs_first_before=self.session.startup_prerequisites().reads[2].map(|r|(r.diagnostic_reservation(),r.flags));
+/* EFS_PAIR_FIFO_END */
 /* EFS_REPLY_FIFO_END */
         #[cfg(feature = "sunfish-wlan-first-oack-rx-fifo")]
         let before = self.ring.server_check_rx.as_ref()
@@ -3582,6 +3617,10 @@ impl<I: Io> Adapter<I> {
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
         self.observe_efs_reply_rx(efs_before,size);
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(feature="sunfish-elf-release-fifo")]
+        self.observe_first_efs_reply_rx(efs_first_before,size);
+/* EFS_PAIR_FIFO_END */
 /* EFS_REPLY_FIFO_END */
 /* RULESET_FIFO_BEGIN */
         #[cfg(feature="sunfish-ruleset-reply-fifo")]
@@ -4208,6 +4247,10 @@ impl<I: Io> Adapter<I> {
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
         let efs_waiting=self.ring.efs_reply.is_none()&&self.session.startup_prerequisites().reads[efs_reply::watched_index(&self.session)].is_some_and(|r|r.flags&24==8&&r.record_sequence().is_some());
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(feature="sunfish-elf-release-fifo")]
+        let first_efs_waiting=self.ring.first_efs_reply.is_none()&&self.session.startup_prerequisites().reads[2].is_some_and(|r|r.flags&24==8&&r.record_sequence().is_some());
+/* EFS_PAIR_FIFO_END */
 /* EFS_REPLY_FIFO_END */
         #[cfg(feature = "sunfish-ipa-registration-reply-headers")]
         let mut opening_header = None;
@@ -4417,6 +4460,10 @@ impl<I: Io> Adapter<I> {
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
         if efs_waiting{self.arm_efs_reply_fifo();}
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(feature="sunfish-elf-release-fifo")]
+        if first_efs_waiting{self.arm_first_efs_reply_fifo();}
+/* EFS_PAIR_FIFO_END */
 /* EFS_REPLY_FIFO_END */
 /* RULESET_FIFO_BEGIN */
         #[cfg(feature="sunfish-ruleset-reply-fifo")]
@@ -4862,6 +4909,10 @@ impl<I: Io> Adapter<I> {
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
         {self.ring.efs_reply=None;}
+/* EFS_PAIR_FIFO_BEGIN */
+        #[cfg(feature="sunfish-elf-release-fifo")]
+        {self.ring.first_efs_reply=None;}
+/* EFS_PAIR_FIFO_END */
 /* EFS_EARLY_TURN_BEGIN */
 #[cfg(feature="sunfish-efs-early-error-turn")]
         {self.ring.efs_error_turn=EfsErrorTurnTrace::default();}

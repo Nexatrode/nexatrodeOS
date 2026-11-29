@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='c89d40c5'
+from sunfish_elf_release_fifo_source_test import without_release_fifo
 def without_admission_pool(path,s):
+ s=without_release_fifo(path,s)
  s=re.sub(r'/\* ELF_ADMISSION_POOL_BEGIN \*/\n.*?/\* ELF_ADMISSION_POOL_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-elf-admission-pool-panel = ["sunfish-elf-queued-writer-panel"]\n','')
  return s

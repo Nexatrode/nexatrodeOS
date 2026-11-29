@@ -8,14 +8,34 @@ pub struct ElfTxSlot{
 #[derive(Clone,Copy,Debug)]
 pub struct ElfTxFull{pub at:Option<u64>,pub slots:[ElfTxSlot;TX_SLOTS]}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub struct ElfTxFree{pub at:Option<u64>,pub slot:u8,pub cause:u8,pub empty_mask:u8,pub original:ElfTxSlot}
+pub struct ElfTxFree{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+pub reservation:Option<crate::qcom_qrtr_flow::Reservation>,
+/* EFS_PAIR_FIFO_END */
+pub at:Option<u64>,pub slot:u8,pub cause:u8,pub empty_mask:u8,pub original:ElfTxSlot}
 #[derive(Clone,Copy,Debug)]
-pub struct ElfTxSlots{
+pub struct ElfTxSlots{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+opening_reservations:[Option<crate::qcom_qrtr_flow::Reservation>;TX_SLOTS],
+/* EFS_PAIR_FIFO_END */
+
  request:RequestHandle,pub first:ElfTxFull,pub latest:ElfTxFull,pub failures:u32,
  pub first_free:Option<ElfTxFree>,pub admitted:Option<u64>,pub admitted_slot:Option<u8>,
  pub admitted_empty:u8,pub finished:bool,
 }
+/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(not(feature="sunfish-elf-release-fifo"))]
+/* EFS_PAIR_FIFO_END */
 const _:()={assert!(::core::mem::size_of::<ElfTxSlots>()<=1024);assert!(MAX_DATAGRAM_BYTES<=u16::MAX as usize);};
+/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+const _:()={assert!(::core::mem::size_of::<ElfTxSlots>()<=1536);assert!(MAX_DATAGRAM_BYTES<=u16::MAX as usize);};
+/* EFS_PAIR_FIFO_END */
+/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+#[path="qcom_elf_release_match.rs"]
+mod release_match;
+/* EFS_PAIR_FIFO_END */
 impl Session{
  pub fn elf_tx_slots(&self)->Option<&ElfTxSlots>{self.elf_tx_slots.as_ref()}
  fn elf_tx_slot(&self,index:usize)->ElfTxSlot{
@@ -33,11 +53,19 @@ impl Session{
  pub(super) fn observe_elf_tx_full(&mut self,h:RequestHandle){
   if !self.elf_window_request_matches(h) || self.elf_tx_slots.as_ref().is_some_and(|c|c.finished){return;}
   let full=ElfTxFull{at:self.intent_ack_clock.map(|c|c()),slots:core::array::from_fn(|i|self.elf_tx_slot(i))};
-  if let Some(c)=self.elf_tx_slots.as_mut(){c.latest=full;c.failures=c.failures.saturating_add(1);}else{self.elf_tx_slots=Some(ElfTxSlots{request:h,first:full,latest:full,failures:1,first_free:None,admitted:None,admitted_slot:None,admitted_empty:0,finished:false});}
+  if let Some(c)=self.elf_tx_slots.as_mut(){c.latest=full;c.failures=c.failures.saturating_add(1);}else{self.elf_tx_slots=Some(ElfTxSlots{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+opening_reservations:core::array::from_fn(|i|self.transmit[i].reference_flow),
+/* EFS_PAIR_FIFO_END */
+request:h,first:full,latest:full,failures:1,first_free:None,admitted:None,admitted_slot:None,admitted_empty:0,finished:false});}
  }
  pub(super) fn observe_elf_tx_freed(&mut self,index:usize,cause:u8){
   if index>=TX_SLOTS || self.transmit[index].len!=0 || !self.elf_tx_slots.as_ref().is_some_and(|c|!c.finished&&c.first_free.is_none()){return;}
-  let at=self.intent_ack_clock.map(|c|c());let empty_mask=self.elf_tx_empty();let c=self.elf_tx_slots.as_mut().unwrap();c.first_free=Some(ElfTxFree{at,slot:index as u8,cause,empty_mask,original:c.first.slots[index]});
+  let at=self.intent_ack_clock.map(|c|c());let empty_mask=self.elf_tx_empty();let c=self.elf_tx_slots.as_mut().unwrap();c.first_free=Some(ElfTxFree{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+reservation:c.opening_reservations[index],
+/* EFS_PAIR_FIFO_END */
+at,slot:index as u8,cause,empty_mask,original:c.first.slots[index]});
  }
  pub(super) fn observe_elf_tx_admitted(&mut self,h:RequestHandle,index:usize){
   if !self.elf_tx_slots.as_ref().is_some_and(|c|!c.finished&&c.request==h){return;}

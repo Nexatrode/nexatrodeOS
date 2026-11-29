@@ -7,15 +7,36 @@ pub(super) fn watched_index(session:&core::Session)->usize {
  let _=session;2
 }
 /* EFS_REPLY_OVERLAP_END */
+/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+#[path="qcom_fifo_efs_pair.rs"]
+mod pair;
+/* EFS_PAIR_FIFO_END */
 #[derive(Clone,Copy,Debug)]
-pub struct EfsReplyFifo{pub record:u64,pub intent:u32,pub armed:Option<u64>,pub unread_at_arm:u32,pub unread_at_close:Option<u32>,pub fifo:RegistryReplyFifo}
-pub(super) struct EfsReplyWatch{pub(super) window:RegistryReplyWindow,record:u64,intent:u32,armed:Option<u64>,unread:u32,close_unread:Option<u32>}
+pub struct EfsReplyFifo{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+pub reservation:Option<crate::qcom_qrtr_flow::Reservation>,
+/* EFS_PAIR_FIFO_END */
+pub record:u64,pub intent:u32,pub armed:Option<u64>,pub unread_at_arm:u32,pub unread_at_close:Option<u32>,pub fifo:RegistryReplyFifo}
+pub(super) struct EfsReplyWatch{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+reservation:Option<crate::qcom_qrtr_flow::Reservation>,
+/* EFS_PAIR_FIFO_END */
+pub(super) window:RegistryReplyWindow,record:u64,intent:u32,armed:Option<u64>,unread:u32,close_unread:Option<u32>}
 impl<I:Io> Adapter<I>{
- pub fn efs_reply_fifo(&self)->Option<EfsReplyFifo>{self.ring.efs_reply.as_ref().map(|w|EfsReplyFifo{record:w.record,intent:w.intent,armed:w.armed,unread_at_arm:w.unread,unread_at_close:w.close_unread,fifo:w.window.trace})}
+ pub fn efs_reply_fifo(&self)->Option<EfsReplyFifo>{self.ring.efs_reply.as_ref().map(|w|EfsReplyFifo{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+reservation:w.reservation,
+/* EFS_PAIR_FIFO_END */
+record:w.record,intent:w.intent,armed:w.armed,unread_at_arm:w.unread,unread_at_close:w.close_unread,fifo:w.window.trace})}
  pub(super) fn arm_efs_reply_fifo(&mut self){
   if self.ring.efs_reply.is_some(){return;}let Some(r)=self.session.startup_prerequisites().reads[efs_reply::watched_index(&self.session)].filter(|r|r.kind==2&&r.flags&48==16&&r.opcode==5&&r.number==1&&r.reply_bytes==19)else{return;};
   let(Some(record),Some(length))=(r.record_sequence(),self.ring.rx_bytes)else{return;};let unread=ring_distance(self.ring.words[2],self.ring.words[3],length);let at=self.ring.first_server_check_clock.map(|c|c());
-  self.ring.efs_reply=Some(EfsReplyWatch{window:RegistryReplyWindow::new(distance(self.ring.words[0],self.ring.words[1]),unread,at),record,intent:r.remote_intent,armed:at,unread:unread as u32,close_unread:None});
+  self.ring.efs_reply=Some(EfsReplyWatch{/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+reservation:r.diagnostic_reservation(),
+/* EFS_PAIR_FIFO_END */
+window:RegistryReplyWindow::new(distance(self.ring.words[0],self.ring.words[1]),unread,at),record,intent:r.remote_intent,armed:at,unread:unread as u32,close_unread:None});
  }
  pub(super) fn observe_efs_reply_rx(&mut self,before:Option<(Option<u64>,u32)>,size:usize){
   let Some(w)=self.ring.efs_reply.as_mut().filter(|w|!w.window.trace.finished)else{return;};let Some(r)=self.session.startup_prerequisites().reads[efs_reply::watched_index(&self.session)].filter(|r|r.record_sequence()==Some(w.record))else{return;};let Some((Some(key),flags))=before.filter(|(key,_)|*key==Some(w.record))else{return;};let _=key;

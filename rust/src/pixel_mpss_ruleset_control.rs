@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* EFS_PAIR_FIFO_BEGIN */
+#[cfg(feature="sunfish-elf-release-fifo")]
+#[path="pixel_mpss_elf_release_fifo.rs"]
+mod elf_release_fifo;
+/* EFS_PAIR_FIFO_END */
 /* ELF_ADMISSION_POOL_BEGIN */
 #[cfg(feature="sunfish-elf-admission-pool-panel")]
 #[path="pixel_mpss_elf_admission_pool.rs"]
@@ -52,6 +57,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* EFS_PAIR_FIFO_BEGIN */
+  #[cfg(feature="sunfish-elf-release-fifo")]
+  {self.show_elf_release_fifo(d,owner);return;}
+/* EFS_PAIR_FIFO_END */
 /* ELF_ADMISSION_POOL_BEGIN */
   #[cfg(feature="sunfish-elf-admission-pool-panel")]
   {self.show_elf_admission_pool(d,owner);return;}
