@@ -1,0 +1,7 @@
+// Transitional fixture interface, NOT the upstream DOM Document interface.
+[Exposed=Window]
+interface ExperimentalDocument : ExperimentalNode {
+    ExperimentalNode? getElementById(DOMString id);
+    ExperimentalNode createElement(DOMString name);
+    readonly attribute ExperimentalNode? body;
+};

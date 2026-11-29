@@ -6,22 +6,28 @@ from utm_vault_key_storage import QmpPipe
 ROOT=Path(__file__).resolve().parents[1]
 CTL='/Applications/UTM.app/Contents/MacOS/utmctl'
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,default=ROOT/'build/ladybird-native-web');p.add_argument('--template',type=Path,required=True);a=p.parse_args()
-    stage=a.guest.resolve();assert stage.is_relative_to(ROOT/'build/ladybird-native-web') and (stage/'.disposable-build').is_file()
+def main(argv=None, *, stage_root=None, contract_path=None, extra_checks=(), fixture_name='NexatrodeOS LibWeb Tree Host'):
+    stage_root=(stage_root or ROOT/'build/ladybird-native-web').resolve()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,default=stage_root);p.add_argument('--template',type=Path,required=True);a=p.parse_args(argv)
+    stage=a.guest.resolve();assert stage.is_relative_to(stage_root) and (stage/'.disposable-build').is_file()
     m=json.loads((stage/'build.json').read_text());sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     assert m['saved_data_used'] is m['network'] is m['storage'] is False
     assert all(sha(stage/n)==h for n,h in m['artifacts'].items())
     assert all(sha(ROOT/n)==h for n,h in m['port_sources'].items())
     assert all(sha(stage/'port'/n)==h for n,h in m['ported_files'].items())
     assert all(sha(Path(n))==h for n,h in m['inputs'].items())
-    spec=importlib.util.spec_from_file_location('ladybird_vm_contract',ROOT/'experiments/ladybird-native-web/contract.py');contract=importlib.util.module_from_spec(spec);spec.loader.exec_module(contract)
+    spec=importlib.util.spec_from_file_location('ladybird_vm_contract',contract_path or ROOT/'experiments/ladybird-native-web/contract.py');contract=importlib.util.module_from_spec(spec);spec.loader.exec_module(contract)
     contract.validate((stage/'probe.system').read_text())
-    denial=bool(m['denial_test']);mode='denial' if denial else 'positive'
+    denial=bool(m['denial_test']);kind=m.get('denial_kind','svg')
+    denials={'svg':('testing-unported-SVG-denial','non-HTML-namespace'),
+             'named-platform-properties':('testing-named-platform-property-denial','named-platform-properties')}
+    assert kind in denials
+    denial_check,denial_reason=denials[kind]
+    mode=('denial' if kind=='svg' else 'denial-named') if denial else 'positive'
     tag=str(uuid.uuid4()).upper();bundle=stage/('LibJS-'+tag[:8]+'.utm');d=bundle/'Data';d.mkdir(parents=True)
     shutil.copyfile(stage/'loader.img',d/'loader.img')
     c=plistlib.loads(a.template.read_bytes());assert c['System']['Architecture']=='aarch64' and c['QEMU']['Hypervisor'] and c['System']['CPUCount']==4
-    c['Information'].update(UUID=tag,Name='NexatrodeOS LibWeb Tree Host — Disposable '+tag[:8])
+    c['Information'].update(UUID=tag,Name=fixture_name+' — Disposable '+tag[:8])
     c['Drive']=[];c['Network']=[];c['Serial']=[];c['Sharing']=dict(ClipboardSharing=False,DirectoryShareMode='None',DirectoryShareReadOnly=True)
     c['Input']=dict(MaximumUsbShare=0,UsbBusSupport='Disabled',UsbSharing=False)
     c['QEMU'].update(DebugLog=False,UEFIBoot=False,AdditionalArguments=['-global virtio-mmio.force-legacy=false',f'-device loader,file={d}/loader.img,addr=0x70000000,cpu-num=0',f'-serial file:{d}/trace.log',f'-qmp pipe:{d}/monitor'])
@@ -58,10 +64,11 @@ def main():
             else:raise TimeoutError('guest did not finish: '+text[-5000:])
             time.sleep(.5);text=trace.read_text(errors='replace')
             expected=['HTML-entities-and-inline-JavaScript-mutation','wrapper-identity-and-GC-survival','forged-node-and-unprovided-IO-denied','implied-elements-malformed-repair-and-stale-handle-denial','table-foster-parenting-and-implied-tbody','template-content-isolation','eight-parser-reset-and-GC-rounds']
+            expected+=list(extra_checks)
             assert all('LIBWEB|CHECK|'+x in text for x in expected),text[-5000:]
             if denial:
-                assert 'LIBWEB|CHECK|testing-unported-SVG-denial' in text
-                assert 'LIBWEB|DENY|non-HTML-namespace' in text,text[-5000:]
+                assert 'LIBWEB|CHECK|'+denial_check in text
+                assert 'LIBWEB|DENY|'+denial_reason in text,text[-5000:]
                 assert 'LIBWEB|PASS|' not in text,text[-5000:]
                 assert 'LADYBIRD|FAIL|abort' in text and 'faulting PD: ladybird_web' in text,text[-5000:]
             else:

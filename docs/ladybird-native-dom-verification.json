@@ -1,0 +1,108 @@
+{
+  "date": "2026-11-28",
+  "passed": true,
+  "scope": "First native DOM/WebIDL migration increment: upstream PlatformObject and NodeList; generated experimental node/document bindings; backing tree remains experimental",
+  "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+  "platform": "ARM64 seL4/Microkit; four-vCPU HVF diskless disposable UTM",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "regular_utm_modified": false,
+  "upstream_working_tree_written": false,
+  "network": false,
+  "storage": false,
+  "usb_sharing": false,
+  "clipboard_sharing": false,
+  "upstream_web_dom_document_backend": false,
+  "upstream_web_dom_node_executed": false,
+  "upstream_node_cpp_native_compilation_passed": true,
+  "upstream_static_node_list_executed": true,
+  "static_node_list_scope": "empty collection only",
+  "handwritten_js_property_wrappers_replaced": true,
+  "generated_webidl_bindings_executed": true,
+  "custom_transitional_idl_interfaces": [
+    "ExperimentalNode",
+    "ExperimentalDocument"
+  ],
+  "upstream_idl_inputs": 653,
+  "custom_idl_inputs": 2,
+  "provisional_host_headers_used": false,
+  "generator_sha256": "3b820f9e38750bc2354ddfd1a8a72ef52ecff835f356cbb1b9aaea0f44eecaff",
+  "borrowed_vm_headers_identical": 502,
+  "real_inline_script_executed": true,
+  "native_backing_record_mutation_independently_checked": true,
+  "upstream_html_algorithms_modified": false,
+  "browser_rendering_tested": false,
+  "runtime_upstream_cpp": [
+    "Bindings/PlatformObject.cpp (named-property exposure fails closed)",
+    "Bindings/InterfaceObject.cpp",
+    "Bindings/Intrinsics.cpp",
+    "Bindings/HostDefined.cpp",
+    "WebIDL/AbstractOperations.cpp",
+    "WebIDL/Tracing.cpp",
+    "DOM/NodeList.cpp",
+    "DOM/StaticNodeList.cpp"
+  ],
+  "positive_cold_boots": 3,
+  "checks": [
+    "HTML-entities-and-inline-JavaScript-mutation",
+    "wrapper-identity-and-GC-survival",
+    "forged-node-and-unprovided-IO-denied",
+    "implied-elements-malformed-repair-and-stale-handle-denial",
+    "table-foster-parenting-and-implied-tbody",
+    "template-content-isolation",
+    "eight-parser-reset-and-GC-rounds",
+    "generated-WebIDL-prototypes-brands-and-arguments",
+    "upstream-DOM-NodeList-and-IDL-conversion",
+    "generated-binding-stale-receiver-child-and-conversion-denial"
+  ],
+  "denial_trials": {
+    "denial": {
+      "boots": 1,
+      "passed": true,
+      "denial": "non-HTML-namespace",
+      "loader_sha256": "e18bd181d32ff8c4d9e74ac6a5720603163befbdd0de584fec5cd250a0879896",
+      "configuration_sha256": "8336edae857e669e0fca42c27524e84fc3eabbae137a247982ba94d0ad5ac75f",
+      "trace_sha256": "e30ef764405dae854b149d95d1cec804bdeb613fd2d19b50b5abf0067aa05fff",
+      "fixture_deleted": true
+    },
+    "denial-named": {
+      "boots": 1,
+      "passed": true,
+      "denial": "named-platform-properties",
+      "loader_sha256": "bb0257d75203759d46e66600fc6d50b6a6b26c813232e6b73175efb60f062051",
+      "configuration_sha256": "a68c5290a9dca8e53eef5a1897b8f1c827d188019c47f6e1e25c05538465ec28",
+      "trace_sha256": "4d0cf146cc9d3f5a8b2eab24dd905aa9112a16d6afbea5fde75adab616e9a3f3",
+      "fixture_deleted": true
+    }
+  },
+  "disposable_fixtures_deleted": true,
+  "host_contract_tests_passed": 5,
+  "authority_mutation_cases_per_profile": 9,
+  "repeated_pinned_build_reproduces_tested_elf_and_loader": true,
+  "artifacts": {
+    "libweb_probe.elf": "2acd5b55fff9ed3ade6ebbdac299a05814bdf008932c2880c4247f094afb1c53",
+    "loader.img": "d996568c41fcee0a27765f767dffe6a9cdf16fbcb195ed5cfa9e64f86da4ce09",
+    "probe.system": "5485e497a5f0c6c4ccf9598e36f76d2957e1d28991165ca05807a21068ace905"
+  },
+  "tested_manifest_sha256": "07835a277a5f86c718a2a0f65bb069500a94427b17f06fabd1df7b2f8d9bedc5",
+  "current_manifest_sha256": "07835a277a5f86c718a2a0f65bb069500a94427b17f06fabd1df7b2f8d9bedc5",
+  "normal_trace_sha256": [
+    "b0b2e56b66eb09a21f36147f1652aaa8153de7a5a2aa38da1904475c69ef9977",
+    "b0b2e56b66eb09a21f36147f1652aaa8153de7a5a2aa38da1904475c69ef9977",
+    "b0b2e56b66eb09a21f36147f1652aaa8153de7a5a2aa38da1904475c69ef9977"
+  ],
+  "tree_limits": {
+    "nodes": 512,
+    "attributes_per_element": 64,
+    "input_bytes": 65536,
+    "cumulative_string_bytes": 65536,
+    "parser_driver_turns": 16
+  },
+  "remaining": [
+    "Actual upstream Document/Element creation and tree ownership",
+    "Native headless Page/PageClient and HTML event-loop service boundary",
+    "Style/font and socket/synchronization compile dependencies",
+    "Full standard Node/Document bindings and nonempty NodeList tests",
+    "Layout, rendering and browser integration"
+  ]
+}

@@ -1,0 +1,7 @@
+// Transitional fixture interface, NOT the upstream DOM Node interface.
+[Exposed=Window]
+interface ExperimentalNode {
+    attribute DOMString textContent;
+    attribute DOMString id;
+    ExperimentalNode appendChild(ExperimentalNode node);
+};
