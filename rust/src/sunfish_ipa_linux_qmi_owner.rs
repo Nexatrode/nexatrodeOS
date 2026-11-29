@@ -910,6 +910,14 @@ impl<I: Io> Owner<I> {
             first_service_registry_reply_qrtr_resume_handle: None,
             #[cfg(feature = "sunfish-wlan-elf-timing")]
             elf_lookup_handle: None,
+/* ELF_EARLY_SERVICE_BEGIN */
+            #[cfg(feature="sunfish-elf-early-service")]
+            elf_receive_enabled:false,
+            #[cfg(feature="sunfish-elf-early-service")]
+            elf_receive_taken:false,
+            #[cfg(feature="sunfish-elf-early-service")]
+            elf_receive_progress:[0;2],
+/* ELF_EARLY_SERVICE_END */
             #[cfg(feature="sunfish-elf-first-slot-turn")]
             elf_slot_turn_taken:false,
 /* READY_HANDOFF_BEGIN */

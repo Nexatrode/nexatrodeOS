@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* ELF_EARLY_SERVICE_BEGIN */
+#[cfg(feature="sunfish-elf-early-service")]
+#[path="pixel_mpss_elf_early_service.rs"]
+mod elf_early_service;
+/* ELF_EARLY_SERVICE_END */
 /* ELF_FULL_RX_BEGIN */
 #[cfg(feature="sunfish-elf-full-rx-turn")]
 #[path="pixel_mpss_elf_full_rx.rs"]
@@ -37,6 +42,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* ELF_EARLY_SERVICE_BEGIN */
+  #[cfg(feature="sunfish-elf-early-service")]
+  {self.show_elf_early_service(d,owner);return;}
+/* ELF_EARLY_SERVICE_END */
 /* ELF_FULL_RX_BEGIN */
   #[cfg(feature="sunfish-elf-full-rx-turn")]
   {self.show_elf_full_rx(d,owner);return;}

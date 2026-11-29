@@ -365,7 +365,8 @@ mod native_irq {
     }
     #[cfg(feature="sunfish-elf-capacity-retry")]
     mod elf_capacity_cases {include!("sunfish_elf_capacity_retry_cases.rs");
-#[cfg(feature="sunfish-elf-full-rx-turn")]include!("sunfish_elf_full_rx_cases.rs");}
+#[cfg(feature="sunfish-elf-full-rx-turn")]include!("sunfish_elf_full_rx_cases.rs");
+#[cfg(feature="sunfish-elf-early-service")]include!("sunfish_elf_early_service_cases.rs");}
 
     #[cfg(feature="sunfish-elf-queued-handoff")]
     mod elf_queue_cases {include!("sunfish_elf_queued_turn_cases.rs");}

@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='e7dc5065'
+from sunfish_elf_early_service_source_test import without_early
 def without_full_rx(path,s):
+ s=without_early(path,s)
  s=re.sub(r'/\* ELF_FULL_RX_BEGIN \*/\n.*?/\* ELF_FULL_RX_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-elf-full-rx-turn = ["sunfish-elf-wlan-boundary"]\n','')
  return s

@@ -1143,6 +1143,14 @@ pub struct Owner<I> {
     first_service_registry_reply_qrtr_resume_handle: Option<RequestHandle>,
     #[cfg(feature = "sunfish-wlan-elf-timing")]
     elf_lookup_handle: Option<RequestHandle>,
+/* ELF_EARLY_SERVICE_BEGIN */
+    #[cfg(feature="sunfish-elf-early-service")]
+    elf_receive_enabled:bool,
+    #[cfg(feature="sunfish-elf-early-service")]
+    elf_receive_taken:bool,
+    #[cfg(feature="sunfish-elf-early-service")]
+    elf_receive_progress:[u32;2],
+/* ELF_EARLY_SERVICE_END */
     #[cfg(feature="sunfish-elf-first-slot-turn")]
     elf_slot_turn_taken:bool,
 /* READY_HANDOFF_BEGIN */
@@ -1472,6 +1480,14 @@ impl<I: Io> Owner<I> {
             first_service_registry_reply_qrtr_resume_handle: None,
             #[cfg(feature = "sunfish-wlan-elf-timing")]
             elf_lookup_handle: None,
+/* ELF_EARLY_SERVICE_BEGIN */
+            #[cfg(feature="sunfish-elf-early-service")]
+            elf_receive_enabled:false,
+            #[cfg(feature="sunfish-elf-early-service")]
+            elf_receive_taken:false,
+            #[cfg(feature="sunfish-elf-early-service")]
+            elf_receive_progress:[0;2],
+/* ELF_EARLY_SERVICE_END */
             #[cfg(feature="sunfish-elf-first-slot-turn")]
             elf_slot_turn_taken:false,
 /* READY_HANDOFF_BEGIN */
@@ -1626,6 +1642,21 @@ impl<I: Io> Owner<I> {
             Err(error) => Err(self.stop(error.into())),
         }
     }
+/* ELF_EARLY_SERVICE_BEGIN */
+    /// Opt in once before the first ELF lookup. A consumed handoff cannot rearm.
+    #[cfg(feature="sunfish-elf-early-service")]
+    pub fn enable_elf_receive_handoff(&mut self)->Result<(),Error>{
+        self.check()?;
+        if self.elf_receive_enabled || self.elf_receive_taken || self.elf_lookup_handle.is_some(){
+            return Err(Error::Service(actions::Error::InvalidRequest));
+        }
+        self.elf_receive_enabled=true;Ok(())
+    }
+    #[cfg(feature="sunfish-elf-early-service")]
+    pub fn elf_receive_handoff_trace(&self)->[u32;3]{
+        [u32::from(self.elf_receive_enabled)|(u32::from(self.elf_receive_taken)<<1),self.elf_receive_progress[0],self.elf_receive_progress[1]]
+    }
+/* ELF_EARLY_SERVICE_END */
     /// Startup-only configuration. The caller must kick initial bounded work
     /// before entering the IRQ loop. Never attach control to an active session.
     pub fn start_control(&mut self) -> Result<(), Error> {
@@ -4354,6 +4385,20 @@ impl<I: Io> Owner<I> {
             {
                 break;
             }
+/* ELF_EARLY_SERVICE_BEGIN */
+            // Finish the ordinary checked RX/writer iteration, then let the
+            // normal dispatcher service the first held ELF lookup. As with
+            // budget expiry, retain IRQ ownership and schedule continuation.
+            #[cfg(feature="sunfish-elf-early-service")]
+            if self.elf_receive_enabled && !self.elf_receive_taken
+                && let Receive::Session(Event::Request(h))=rx
+                && self.elf_lookup_handle==Some(h) && self.requests.contains(&Some(h))
+            {
+                self.elf_receive_taken=true;
+                self.elf_receive_progress=[progress.received as u32,progress.published as u32];
+                break;
+            }
+/* ELF_EARLY_SERVICE_END */
 /* READY_HANDOFF_BEGIN */
             #[cfg(feature="sunfish-registry-ready-handoffs")]
             if let Receive::Session(Event::ReplyRxDone(h))=rx

@@ -1,0 +1,34 @@
+// Actual checked Owner/Router/FIFO schedules; no synthetic handset deadline.
+fn early_setup(enabled:bool)->(Fake,Owner<Fake>,Router<K>,u32){
+ let(p,mut o)=owner();o.prepare_service_registry().unwrap();o.prepare_tftp_server(0x5000).unwrap();if enabled{o.enable_elf_receive_handoff().unwrap();}o.start_control().unwrap();let mut a=control(5,2,16);for id in 0u32..16{a.extend(4096u32.to_le_bytes());a.extend(id.to_le_bytes());}p.push(&a);let mut irq=Irqs::default();o.notified(8,&mut irq).unwrap();take_owner_datagrams(&p,&mut o,&mut irq);owner_control_peer_hello(&p,&mut o,&mut irq);take_owner_datagrams(&p,&mut o,&mut irq);for _ in 0..16{o.notified(8,&mut irq).unwrap();let bytes=p.take_tx();if bytes.is_empty()&&o.tftp_queue_snapshot().0.all_tx_used==0{break;}acknowledge_outgoing_glink(&p,&mut o,&mut irq,&bytes);}assert_eq!(o.tftp_queue_snapshot().0.all_tx_used,0);
+ let rid=o.offer_receive().unwrap();o.notified(8,&mut irq).unwrap();p.take_tx();
+
+ (p,o,Router::new(K::default(),1),rid)
+}
+fn early_query(rid:u32)->Vec<u8>{let mut q=servreg_query_datagram_with_transaction(b"kernel/elf_loader",5);q[16..20].copy_from_slice(&0u32.to_le_bytes());data(rid,&q)}
+#[test]
+fn early_elf_services_before_control_backlog_with_ordered_grant(){
+ for clock in [false,true]{let(p,mut o,mut r,rid)=early_setup(true);if clock{o.set_rmtfs_event_clock(||1000);}
+ p.push(&early_query(rid));full_rx_backlog(&p,None);r.capture(1<<4).unwrap();let g=r.dispatch(&mut o).unwrap();assert_eq!(g.requests,1);assert!(g.deferred);assert_eq!(o.elf_receive_handoff_trace(),[3,1,1]);assert!(r.report().continuation_pending);assert_eq!(o.dispatch_service_registry_step(&mut r),Ok(qcom_modem_owner::ServiceProgress::ReplyQueued));
+ assert!(r.dispatch_queued_elf_reply(&mut o).unwrap());for _ in 0..8{r.dispatch(&mut o).unwrap();if o.elf_window_trace().unwrap().writer.finished{break;}}
+ assert!(o.elf_window_trace().unwrap().writer.finished);assert!(o.service_registry_trace().elf_exchange.unwrap().qmi_matches_reference);
+ let c=full_rx_commands(&p.take_tx());let ad=c.iter().position(|c|*c==5).unwrap();let ack=c.iter().position(|c|*c==8).unwrap();assert!(c.contains(&9));assert!(ad<ack,"{c:?}");assert_eq!(o.elf_receive_handoff_trace(),[3,1,1]);assert!(o.enable_elf_receive_handoff().is_err());}
+}
+#[test]
+fn early_elf_disabled_preserves_receive_drain(){let(p,mut o,mut r,rid)=early_setup(false);p.push(&early_query(rid));full_rx_backlog(&p,None);r.capture(1<<4).unwrap();let g=r.dispatch(&mut o).unwrap();assert!(g.received>1);assert_eq!(o.elf_receive_handoff_trace(),[0;3]);assert!(!r.report().continuation_pending||g.deferred);assert!(o.enable_elf_receive_handoff().is_err());}
+#[test]
+fn early_elf_partial_frame_does_not_handoff_before_acceptance(){let(p,mut o,mut r,rid)=early_setup(true);let q=early_query(rid);p.push(&q[..16]);r.capture(1<<4).unwrap();r.dispatch(&mut o).unwrap();assert_eq!(o.elf_receive_handoff_trace(),[1,0,0]);assert!(o.service_registry_trace().elf.is_none());p.push(&q[16..]);if !r.report().continuation_pending{r.capture(1<<4).unwrap();}r.dispatch(&mut o).unwrap();assert_eq!(o.elf_receive_handoff_trace()[0],3);}
+#[test]
+fn early_elf_lifecycle_fault_never_earns_handoff(){let(p,mut o,mut r,rid)=early_setup(true);p.push(&early_query(rid));p.0.borrow_mut().observation.ready=false;p.clear();r.capture(1<<4).unwrap();assert!(r.dispatch(&mut o).is_err());assert!(writes(&p.log()).is_empty());assert_eq!(o.elf_receive_handoff_trace(),[1,0,0]);assert!(o.error().is_some());}
+#[test]
+fn early_elf_uncertain_writer_cannot_report_success(){let(p,mut o,mut r,rid)=early_setup(true);p.push(&early_query(rid));p.0.borrow_mut().fail_after_store=true;r.capture(1<<4).unwrap();assert!(r.dispatch(&mut o).is_err());assert_eq!(o.elf_receive_handoff_trace()[0],1);assert!(o.error().is_some());p.clear();assert!(r.dispatch(&mut o).is_err());assert!(p.log().is_empty());}
+#[test]
+fn early_elf_full_pool_still_uses_normal_capacity_checks(){let(p,mut o,mut r,rid)=early_setup(true);for n in 0..7{o.queue_tftp_response(qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:1,port:0x5001},destination:qcom_qmi_router::Address{node:0,port:0x70+n}},b"\0\x04\0\x01",&mut r).unwrap();}for _ in 0..4{r.dispatch(&mut o).unwrap();p.take_tx();}let mut q=early_query(rid);q[32..36].copy_from_slice(&1u32.to_le_bytes());p.push(&q);r.capture(1<<4).unwrap();let g=r.dispatch(&mut o).unwrap();assert_eq!(o.elf_receive_handoff_trace()[0],3,"{g:?}");assert_eq!(o.dispatch_service_registry_step(&mut r),Ok(qcom_modem_owner::ServiceProgress::WaitingReply));assert!(o.elf_tx_slots().unwrap().admitted_slot.is_none());assert!(o.elf_tx_slots().unwrap().first_free.is_none());}
+#[test]
+fn early_elf_pending_close_uses_normal_cleanup_before_publication(){
+ use qcom_qrtr_tftp::{AuthorizedWlanImage,IncomingRoute,Peer,Server};let(p,mut o,mut r,rid)=early_setup(true);let mut fw=Server::new_bounded(1,0,0x5000,0x5100,0x51ff,&[],AuthorizedWlanImage::test_fixture(b"firmware")).unwrap();let rrq=tftp_rrq(b"/readonly/firmware/image/wlanmdsp.mbn",&[(b"blksize",b"8")]);let mut out=[0;qcom_tftp::MAX_REQUEST_BYTES];assert!(matches!(fw.receive(IncomingRoute{destination_node:1,destination_port:0x5000,source:Peer{node:0,port:0x57}},&rrq,&mut out),qcom_qrtr_tftp::Dispatch::Send{..}));o.snapshot_tftp_firmware_peers(&fw).unwrap();let close=o.offer_receive().unwrap();r.schedule().unwrap();r.dispatch(&mut o).unwrap();p.take_tx();p.push(&early_query(rid));p.push(&data(close,&owner_control_frame(6,[0,0x57,0,0])));r.capture(1<<4).unwrap();r.dispatch(&mut o).unwrap();assert_eq!(o.elf_receive_handoff_trace()[0],3);assert_eq!(o.dispatch_service_registry_step(&mut r),Ok(qcom_modem_owner::ServiceProgress::ReplyQueued));assert!(r.dispatch_queued_elf_reply(&mut o).unwrap());assert!(o.pending_firmware_close().is_some());assert!(!o.elf_window_trace().unwrap().writer.finished);o.resolve_firmware_close(&mut fw).unwrap();assert!(fw.active_peers().iter().all(Option::is_none));r.dispatch(&mut o).unwrap();assert!(o.elf_window_trace().unwrap().writer.finished);
+}
+#[test]
+fn early_elf_non_elf_query_keeps_ordinary_receive_pass(){let(p,mut o,mut r,rid)=early_setup(true);let mut q=servreg_query_datagram_with_transaction(b"tms/servreg",3);q[16..20].copy_from_slice(&0u32.to_le_bytes());p.push(&data(rid,&q));full_rx_backlog(&p,None);r.capture(1<<4).unwrap();let g=r.dispatch(&mut o).unwrap();assert!(g.received>1);assert_eq!(o.elf_receive_handoff_trace(),[1,0,0]);assert!(o.service_registry_trace().elf.is_none());}
+#[test]
+fn early_elf_unwind_before_checked_iteration_finishes_cannot_yield(){let(p,mut o,mut r,rid)=early_setup(true);p.push(&early_query(rid));p.0.borrow_mut().panic_on_notify=true;r.capture(1<<4).unwrap();assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||r.dispatch(&mut o))).is_err());assert_eq!(o.elf_receive_handoff_trace()[0],1);p.0.borrow_mut().panic_on_notify=false;p.clear();assert!(r.dispatch(&mut o).is_err());assert!(p.log().is_empty());}
