@@ -1,0 +1,10 @@
+[package]
+name = "nexatrode-document-fonts"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+ttf-parser = { version = "=0.25.1", default-features = false, features = ["no-std-float"] }
