@@ -16,7 +16,7 @@ class AdmissionLedgerPanel(unittest.TestCase):
   code=code.replace('fn main(){','#[path='+json.dumps(source)+']mod admission_ledger;\nfn main(){')
   code+=r'''
  for i in 0..8{let a=Admission{at:Some(160+i as u64*3),sequence:2+i as u32*2,reason:if i==7{0}else{1+i as u8%4},count:2,gates:0x1900+i as u16,entries:[Some(Entry{transaction:0x10+i as u16,flags:0x30+i as u8,kind:4,remote_intent:0xf0000000+i as u32}),Some(Entry{transaction:0x40+i as u16,flags:0x70+i as u8,kind:7,remote_intent:0xe0000000+i as u32})]};o.window.as_mut().unwrap().ledger[i]=Some(a);}
- o.window.as_mut().unwrap().ledger_omitted=5;o.window.as_mut().unwrap().attempts=13;r.show_elf_admission_ledger(&d,&o);
+ o.window.as_mut().unwrap().ledger_omitted=5;o.window.as_mut().unwrap().attempts=13;d.rows.borrow_mut().clear();r.show_elf_admission_ledger(&d,&o);
  assert_eq!(values(3),[20,90,110,120]);assert_eq!(values(4),[30,35,40,10,5,5]);assert_eq!(values(5),[40,45,76,80,65,100]);assert_eq!(values(6),[u32::MAX;6]);assert_eq!(values(9),[13,5,3,0,3,31]);
  for i in 0..8{let a=o.window.as_ref().unwrap().ledger[i].unwrap();assert_eq!(values(10+i*2),[60+i as u32*3,2+i as u32*2,a.reason as u32,2,0x1900+i as u32]);assert_eq!(values(11+i*2),[((0x10+i as u32)<<16)|((0x30+i as u32)<<8)|4,0xf0000000+i as u32,((0x40+i as u32)<<16)|((0x70+i as u32)<<8)|7,0xe0000000+i as u32]);}
  assert_eq!(values(28),[15,u32::MAX,20,0,112,118]);assert_eq!(values(27),[1,0x7fffffff,0,0,4,1]);assert_eq!(&pixels[..1080*2340],&pixels[1080*2340..]);
