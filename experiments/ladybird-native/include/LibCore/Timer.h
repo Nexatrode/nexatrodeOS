@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#pragma once
+#include <AK/Function.h>
+#include <AK/RefCounted.h>
+#include <AK/RefPtr.h>
+#include <AK/Vector.h>
+extern "C" uint64_t native_us();
+namespace Core {
+// Real cooperative timers, pumped explicitly by this single-thread probe.
+class Timer : public RefCounted<Timer> {
+public:
+    static NonnullRefPtr<Timer> create() { return adopt_ref(*new Timer); }
+    static NonnullRefPtr<Timer> create_repeating(int ms, Function<void()> callback) {
+        auto t=create(); t->m_ms=ms; t->on_timeout=move(callback); return t;
+    }
+    Timer() { m_next=s_head; s_head=this; }
+    ~Timer() { for(auto**p=&s_head;*p;p=&(*p)->m_next) if(*p==this){*p=m_next;break;} }
+    void set_interval(int ms) { VERIFY(ms>=0); m_ms=ms; }
+    void set_single_shot(bool v) { m_single=v; }
+    bool is_active() const { return m_active; }
+    void start() { m_due=native_us()+uint64_t(m_ms)*1000; m_active=true; }
+    void restart() { start(); }
+    void stop() { m_active=false; }
+    static void pump() {
+        Vector<NonnullRefPtr<Timer>> due;
+        auto now=native_us();
+        for(auto*t=s_head;t;t=t->m_next) if(t->m_active&&now>=t->m_due) due.append(*t);
+        for(auto&t:due) if(t->m_active){t->m_active=!t->m_single;t->m_due=now+uint64_t(t->m_ms)*1000;if(t->on_timeout)t->on_timeout();}
+    }
+    Function<void()> on_timeout;
+private:
+    inline static Timer* s_head=nullptr;
+    Timer* m_next=nullptr;
+    uint64_t m_due=0;
+    int m_ms=1;
+    bool m_active=false, m_single=false;
+};
+}

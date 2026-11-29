@@ -1,0 +1,11 @@
+[package]
+name = "nexatrode-libjs-std"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "std"
+
+[dependencies]
+hashbrown = { version = "=0.15.5", default-features = false, features = ["default-hasher", "inline-more", "allocator-api2", "raw-entry"] }
+core_maths = "=0.1.1"

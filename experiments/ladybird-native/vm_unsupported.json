@@ -1,0 +1,473 @@
+{
+  "scope": "Fail-stop bindings for unported Unicode/Intl functions only; no result is returned.",
+  "functions": [
+    {
+      "symbol": "_ZN7Unicode23parse_unicode_locale_idEN2AK10StringViewE",
+      "description": "Unicode::parse_unicode_locale_id(AK::StringView)"
+    },
+    {
+      "symbol": "_ZNK2AK6String20equals_ignoring_caseERKS0_",
+      "description": "AK::String::equals_ignoring_case(AK::String const&) const"
+    },
+    {
+      "symbol": "_ZN7Unicode30canonicalize_unicode_locale_idEN2AK10StringViewE",
+      "description": "Unicode::canonicalize_unicode_locale_id(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode20available_time_zonesEv",
+      "description": "Unicode::available_time_zones()"
+    },
+    {
+      "symbol": "_ZN7Unicode25resolve_primary_time_zoneEN2AK10StringViewE",
+      "description": "Unicode::resolve_primary_time_zone(AK::StringView)"
+    },
+    {
+      "symbol": "_ZNK7Unicode8LocaleID9to_stringEv",
+      "description": "Unicode::LocaleID::to_string() const"
+    },
+    {
+      "symbol": "_ZN7Unicode19is_locale_availableEN2AK10StringViewE",
+      "description": "Unicode::is_locale_available(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode18add_likely_subtagsEN2AK10StringViewE",
+      "description": "Unicode::add_likely_subtags(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode21remove_likely_subtagsEN2AK10StringViewE",
+      "description": "Unicode::remove_likely_subtags(AK::StringView)"
+    },
+    {
+      "symbol": "_ZNK7Unicode10LanguageID9to_stringEv",
+      "description": "Unicode::LanguageID::to_string() const"
+    },
+    {
+      "symbol": "_ZN7Unicode14default_localeEv",
+      "description": "Unicode::default_locale()"
+    },
+    {
+      "symbol": "_ZN7Unicode24available_keyword_valuesEN2AK10StringViewES1_",
+      "description": "Unicode::available_keyword_values(AK::StringView, AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode37canonicalize_unicode_extension_valuesEN2AK10StringViewES1_",
+      "description": "Unicode::canonicalize_unicode_extension_values(AK::StringView, AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode18is_type_identifierEN2AK10StringViewE",
+      "description": "Unicode::is_type_identifier(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode18grouping_to_stringENS_8GroupingE",
+      "description": "Unicode::grouping_to_string(Unicode::Grouping)"
+    },
+    {
+      "symbol": "_ZN7Unicode20grouping_from_stringEN2AK10StringViewE",
+      "description": "Unicode::grouping_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode17get_currency_codeEN2AK10StringViewE",
+      "description": "Unicode::get_currency_code(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode17style_from_stringEN2AK10StringViewE",
+      "description": "Unicode::style_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode27numeric_display_from_stringEN2AK10StringViewE",
+      "description": "Unicode::numeric_display_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode18RelativeTimeFormat6createEN2AK10StringViewENS_5StyleE",
+      "description": "Unicode::RelativeTimeFormat::create(AK::StringView, Unicode::Style)"
+    },
+    {
+      "symbol": "_ZN7Unicode31segmenter_granularity_to_stringENS_20SegmenterGranularityE",
+      "description": "Unicode::segmenter_granularity_to_string(Unicode::SegmenterGranularity)"
+    },
+    {
+      "symbol": "_ZN7Unicode19available_calendarsEv",
+      "description": "Unicode::available_calendars()"
+    },
+    {
+      "symbol": "_ZN7Unicode16parse_month_codeEN2AK10StringViewE",
+      "description": "Unicode::parse_month_code(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode17create_month_codeEhb",
+      "description": "Unicode::create_month_code(unsigned char, bool)"
+    },
+    {
+      "symbol": "_ZN7Unicode25calendar_date_to_iso_dateERKN2AK6StringEihh",
+      "description": "Unicode::calendar_date_to_iso_date(AK::String const&, int, unsigned char, unsigned char)"
+    },
+    {
+      "symbol": "_ZN7Unicode25iso_date_to_calendar_dateERKN2AK6StringENS_7ISODateE",
+      "description": "Unicode::iso_date_to_calendar_date(AK::String const&, Unicode::ISODate)"
+    },
+    {
+      "symbol": "_ZN7Unicode33calendar_year_contains_month_codeERKN2AK6StringEiNS0_10StringViewE",
+      "description": "Unicode::calendar_year_contains_month_code(AK::String const&, int, AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode23calendar_months_in_yearERKN2AK6StringEi",
+      "description": "Unicode::calendar_months_in_year(AK::String const&, int)"
+    },
+    {
+      "symbol": "_ZN7Unicode22calendar_days_in_monthERKN2AK6StringEih",
+      "description": "Unicode::calendar_days_in_month(AK::String const&, int, unsigned char)"
+    },
+    {
+      "symbol": "_ZN7Unicode20available_collationsEv",
+      "description": "Unicode::available_collations()"
+    },
+    {
+      "symbol": "_ZN7Unicode20available_currenciesEv",
+      "description": "Unicode::available_currencies()"
+    },
+    {
+      "symbol": "_ZN7Unicode24available_number_systemsEv",
+      "description": "Unicode::available_number_systems()"
+    },
+    {
+      "symbol": "_ZN7Unicode31calendar_max_days_in_month_codeERKN2AK6StringENS0_10StringViewE",
+      "description": "Unicode::calendar_max_days_in_month_code(AK::String const&, AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode35iso_year_and_month_code_to_iso_dateERKN2AK6StringEiNS0_10StringViewEh",
+      "description": "Unicode::iso_year_and_month_code_to_iso_date(AK::String const&, int, AK::StringView, unsigned char)"
+    },
+    {
+      "symbol": "_ZN7Unicode22hour_cycle_from_stringEN2AK10StringViewE",
+      "description": "Unicode::hour_cycle_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode18default_hour_cycleEN2AK10StringViewE",
+      "description": "Unicode::default_hour_cycle(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode34calendar_pattern_style_from_stringEN2AK10StringViewE",
+      "description": "Unicode::calendar_pattern_style_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode27date_time_style_from_stringEN2AK10StringViewE",
+      "description": "Unicode::date_time_style_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode14DateTimeFormat30create_for_date_and_time_styleEN2AK10StringViewES2_RKNS1_8OptionalINS_9HourCycleEEERKNS3_IbEERKNS3_INS_13DateTimeStyleEEESE_",
+      "description": "Unicode::DateTimeFormat::create_for_date_and_time_style(AK::StringView, AK::StringView, AK::Optional<Unicode::HourCycle> const&, AK::Optional<bool> const&, AK::Optional<Unicode::DateTimeStyle> const&, AK::Optional<Unicode::DateTimeStyle> const&)"
+    },
+    {
+      "symbol": "_ZN7Unicode14DateTimeFormat26create_for_pattern_optionsEN2AK10StringViewES2_RKNS_15CalendarPatternE",
+      "description": "Unicode::DateTimeFormat::create_for_pattern_options(AK::StringView, AK::StringView, Unicode::CalendarPattern const&)"
+    },
+    {
+      "symbol": "_ZN7Unicode23plural_form_from_stringEN2AK10StringViewE",
+      "description": "Unicode::plural_form_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode20notation_from_stringEN2AK10StringViewE",
+      "description": "Unicode::notation_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode27compact_display_from_stringEN2AK10StringViewE",
+      "description": "Unicode::compact_display_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode12NumberFormat6createEN2AK10StringViewERKNS_14DisplayOptionsERKNS_15RoundingOptionsE",
+      "description": "Unicode::NumberFormat::create(AK::StringView, Unicode::DisplayOptions const&, Unicode::RoundingOptions const&)"
+    },
+    {
+      "symbol": "_ZN7Unicode15style_to_stringENS_5StyleE",
+      "description": "Unicode::style_to_string(Unicode::Style)"
+    },
+    {
+      "symbol": "_ZN7Unicode31disambiguated_time_zone_offsetsEN2AK10StringViewENS0_12UnixDateTimeE",
+      "description": "Unicode::disambiguated_time_zone_offsets(AK::StringView, AK::UnixDateTime)"
+    },
+    {
+      "symbol": "_ZN7Unicode16time_zone_offsetEN2AK10StringViewENS0_12UnixDateTimeE",
+      "description": "Unicode::time_zone_offset(AK::StringView, AK::UnixDateTime)"
+    },
+    {
+      "symbol": "_ZN7Unicode17current_time_zoneEv",
+      "description": "Unicode::current_time_zone()"
+    },
+    {
+      "symbol": "_ZN7Unicode20hour_cycle_to_stringENS_9HourCycleE",
+      "description": "Unicode::hour_cycle_to_string(Unicode::HourCycle)"
+    },
+    {
+      "symbol": "_ZN7Unicode25date_time_style_to_stringENS_13DateTimeStyleE",
+      "description": "Unicode::date_time_style_to_string(Unicode::DateTimeStyle)"
+    },
+    {
+      "symbol": "_ZN7Unicode32calendar_pattern_style_to_stringENS_20CalendarPatternStyleE",
+      "description": "Unicode::calendar_pattern_style_to_string(Unicode::CalendarPatternStyle)"
+    },
+    {
+      "symbol": "_ZN7Unicode47code_point_has_space_separator_general_categoryEj",
+      "description": "Unicode::code_point_has_space_separator_general_category(unsigned int)"
+    },
+    {
+      "symbol": "_ZN7Unicode28list_format_type_from_stringEN2AK10StringViewE",
+      "description": "Unicode::list_format_type_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode10ListFormat6createEN2AK10StringViewENS_14ListFormatTypeENS_5StyleE",
+      "description": "Unicode::ListFormat::create(AK::StringView, Unicode::ListFormatType, Unicode::Style)"
+    },
+    {
+      "symbol": "_ZN7Unicode33segmenter_granularity_from_stringEN2AK10StringViewE",
+      "description": "Unicode::segmenter_granularity_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode9Segmenter6createEN2AK10StringViewENS_20SegmenterGranularityE",
+      "description": "Unicode::Segmenter::create(AK::StringView, Unicode::SegmenterGranularity)"
+    },
+    {
+      "symbol": "_ZN7Unicode25numeric_display_to_stringENS_14NumericDisplayE",
+      "description": "Unicode::numeric_display_to_string(Unicode::NumericDisplay)"
+    },
+    {
+      "symbol": "_ZN7Unicode26list_format_type_to_stringENS_14ListFormatTypeE",
+      "description": "Unicode::list_format_type_to_string(Unicode::ListFormatType)"
+    },
+    {
+      "symbol": "_ZN7Unicode26language_display_to_stringENS_15LanguageDisplayE",
+      "description": "Unicode::language_display_to_string(Unicode::LanguageDisplay)"
+    },
+    {
+      "symbol": "_ZN7Unicode19script_display_nameEN2AK10StringViewES1_",
+      "description": "Unicode::script_display_name(AK::StringView, AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode28date_time_field_display_nameEN2AK10StringViewES1_NS_5StyleE",
+      "description": "Unicode::date_time_field_display_name(AK::StringView, AK::StringView, Unicode::Style)"
+    },
+    {
+      "symbol": "_ZN7Unicode19region_display_nameEN2AK10StringViewES1_",
+      "description": "Unicode::region_display_name(AK::StringView, AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode21calendar_display_nameEN2AK10StringViewES1_",
+      "description": "Unicode::calendar_display_name(AK::StringView, AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode21language_display_nameEN2AK10StringViewES1_NS_15LanguageDisplayE",
+      "description": "Unicode::language_display_name(AK::StringView, AK::StringView, Unicode::LanguageDisplay)"
+    },
+    {
+      "symbol": "_ZN7Unicode21currency_display_nameEN2AK10StringViewES1_NS_5StyleE",
+      "description": "Unicode::currency_display_name(AK::StringView, AK::StringView, Unicode::Style)"
+    },
+    {
+      "symbol": "_ZN7Unicode25parse_unicode_language_idEN2AK10StringViewE",
+      "description": "Unicode::parse_unicode_language_id(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode24get_time_zone_transitionEN2AK10StringViewENS0_12UnixDateTimeENS_18TimeZoneTransition7OptionsE",
+      "description": "Unicode::get_time_zone_transition(AK::StringView, AK::UnixDateTime, Unicode::TimeZoneTransition::Options)"
+    },
+    {
+      "symbol": "_ZN7Unicode28language_display_from_stringEN2AK10StringViewE",
+      "description": "Unicode::language_display_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode15usage_to_stringENS_5UsageE",
+      "description": "Unicode::usage_to_string(Unicode::Usage)"
+    },
+    {
+      "symbol": "_ZN7Unicode21sensitivity_to_stringENS_11SensitivityE",
+      "description": "Unicode::sensitivity_to_string(Unicode::Sensitivity)"
+    },
+    {
+      "symbol": "_ZN7Unicode20case_first_to_stringENS_9CaseFirstE",
+      "description": "Unicode::case_first_to_string(Unicode::CaseFirst)"
+    },
+    {
+      "symbol": "_ZN7Unicode29number_format_style_to_stringENS_17NumberFormatStyleE",
+      "description": "Unicode::number_format_style_to_string(Unicode::NumberFormatStyle)"
+    },
+    {
+      "symbol": "_ZN7Unicode26currency_display_to_stringENS_15CurrencyDisplayE",
+      "description": "Unicode::currency_display_to_string(Unicode::CurrencyDisplay)"
+    },
+    {
+      "symbol": "_ZN7Unicode23currency_sign_to_stringENS_12CurrencySignE",
+      "description": "Unicode::currency_sign_to_string(Unicode::CurrencySign)"
+    },
+    {
+      "symbol": "_ZN7Unicode18notation_to_stringENS_8NotationE",
+      "description": "Unicode::notation_to_string(Unicode::Notation)"
+    },
+    {
+      "symbol": "_ZN7Unicode25compact_display_to_stringENS_14CompactDisplayE",
+      "description": "Unicode::compact_display_to_string(Unicode::CompactDisplay)"
+    },
+    {
+      "symbol": "_ZN7Unicode22sign_display_to_stringENS_11SignDisplayE",
+      "description": "Unicode::sign_display_to_string(Unicode::SignDisplay)"
+    },
+    {
+      "symbol": "_ZN7Unicode23rounding_mode_to_stringENS_12RoundingModeE",
+      "description": "Unicode::rounding_mode_to_string(Unicode::RoundingMode)"
+    },
+    {
+      "symbol": "_ZN7Unicode31trailing_zero_display_to_stringENS_19TrailingZeroDisplayE",
+      "description": "Unicode::trailing_zero_display_to_string(Unicode::TrailingZeroDisplay)"
+    },
+    {
+      "symbol": "_ZN7Unicode30normalization_form_from_stringEN2AK10StringViewE",
+      "description": "Unicode::normalization_form_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode9normalizeEN2AK10StringViewENS_17NormalizationFormE",
+      "description": "Unicode::normalize(AK::StringView, Unicode::NormalizationForm)"
+    },
+    {
+      "symbol": "_ZNK2AK6String12to_lowercaseERKNS_8OptionalINS_10StringViewEEE",
+      "description": "AK::String::to_lowercase(AK::Optional<AK::StringView> const&) const"
+    },
+    {
+      "symbol": "_ZNK2AK6String12to_uppercaseERKNS_8OptionalINS_10StringViewEEE",
+      "description": "AK::String::to_uppercase(AK::Optional<AK::StringView> const&) const"
+    },
+    {
+      "symbol": "_ZN7Unicode22time_zone_display_nameEN2AK10StringViewES1_NS_14TimeZoneOffset5InDSTEd",
+      "description": "Unicode::time_zone_display_name(AK::StringView, AK::StringView, Unicode::TimeZoneOffset::InDST, double)"
+    },
+    {
+      "symbol": "_ZN7Unicode21plural_form_to_stringENS_10PluralFormE",
+      "description": "Unicode::plural_form_to_string(Unicode::PluralForm)"
+    },
+    {
+      "symbol": "_ZN7Unicode25plural_category_to_stringENS_14PluralCategoryE",
+      "description": "Unicode::plural_category_to_string(Unicode::PluralCategory)"
+    },
+    {
+      "symbol": "_ZN7Unicode21time_unit_from_stringEN2AK10StringViewE",
+      "description": "Unicode::time_unit_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode24sign_display_from_stringEN2AK10StringViewE",
+      "description": "Unicode::sign_display_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode31number_format_style_from_stringEN2AK10StringViewE",
+      "description": "Unicode::number_format_style_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode28currency_display_from_stringEN2AK10StringViewE",
+      "description": "Unicode::currency_display_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode25currency_sign_from_stringEN2AK10StringViewE",
+      "description": "Unicode::currency_sign_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode25rounding_mode_from_stringEN2AK10StringViewE",
+      "description": "Unicode::rounding_mode_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode33trailing_zero_display_from_stringEN2AK10StringViewE",
+      "description": "Unicode::trailing_zero_display_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode23rounding_type_to_stringENS_12RoundingTypeE",
+      "description": "Unicode::rounding_type_to_string(Unicode::RoundingType)"
+    },
+    {
+      "symbol": "_ZN7Unicode19available_calendarsEN2AK10StringViewE",
+      "description": "Unicode::available_calendars(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode20available_collationsEN2AK10StringViewE",
+      "description": "Unicode::available_collations(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode21available_hour_cyclesEN2AK10StringViewE",
+      "description": "Unicode::available_hour_cycles(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode24available_number_systemsEN2AK10StringViewE",
+      "description": "Unicode::available_number_systems(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode30available_time_zones_in_regionEN2AK10StringViewE",
+      "description": "Unicode::available_time_zones_in_region(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode42is_locale_character_ordering_right_to_leftEN2AK10StringViewE",
+      "description": "Unicode::is_locale_character_ordering_right_to_left(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode19week_info_of_localeEN2AK10StringViewE",
+      "description": "Unicode::week_info_of_locale(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode14digital_formatEN2AK10StringViewE",
+      "description": "Unicode::digital_format(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode17usage_from_stringEN2AK10StringViewE",
+      "description": "Unicode::usage_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode22case_first_from_stringEN2AK10StringViewE",
+      "description": "Unicode::case_first_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode23sensitivity_from_stringEN2AK10StringViewE",
+      "description": "Unicode::sensitivity_from_string(AK::StringView)"
+    },
+    {
+      "symbol": "_ZN7Unicode8Collator6createEN2AK10StringViewENS_5UsageES2_NS1_8OptionalINS_11SensitivityEEENS_9CaseFirstEbNS4_IbEE",
+      "description": "Unicode::Collator::create(AK::StringView, Unicode::Usage, AK::StringView, AK::Optional<Unicode::Sensitivity>, Unicode::CaseFirst, bool, AK::Optional<bool>)"
+    },
+    {
+      "symbol": "unicode_simple_case_fold",
+      "description": "unicode_simple_case_fold"
+    },
+    {
+      "symbol": "unicode_resolved_property_matches",
+      "description": "unicode_resolved_property_matches"
+    },
+    {
+      "symbol": "unicode_code_point_matches_range_ignoring_case",
+      "description": "unicode_code_point_matches_range_ignoring_case"
+    },
+    {
+      "symbol": "unicode_get_case_closure",
+      "description": "unicode_get_case_closure"
+    },
+    {
+      "symbol": "unicode_property_matches",
+      "description": "unicode_property_matches"
+    },
+    {
+      "symbol": "unicode_resolve_property",
+      "description": "unicode_resolve_property"
+    },
+    {
+      "symbol": "unicode_is_string_property",
+      "description": "unicode_is_string_property"
+    },
+    {
+      "symbol": "unicode_get_string_property_data",
+      "description": "unicode_get_string_property_data"
+    },
+    {
+      "symbol": "unicode_is_valid_ecma262_property",
+      "description": "unicode_is_valid_ecma262_property"
+    },
+    {
+      "symbol": "unicode_property_matches_case_insensitive",
+      "description": "unicode_property_matches_case_insensitive"
+    },
+    {
+      "symbol": "unicode_property_all_case_equivalents_match",
+      "description": "unicode_property_all_case_equivalents_match"
+    }
+  ]
+}

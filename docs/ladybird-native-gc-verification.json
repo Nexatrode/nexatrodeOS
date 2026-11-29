@@ -1,0 +1,129 @@
+{
+  "date": "2026-11-28",
+  "passed": true,
+  "scope": "Native LibJS Cell and LibGC allocation/collection bring-up; no JavaScript parser or VM",
+  "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+  "upstream_archive_sha256": "b82cab30788aa5f6392d39736db35bbcb807fb9ec2b5d447cba944d7af6e42c8",
+  "platform": "native ARM64 seL4/Microkit; 4-vCPU accelerated UTM",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "upstream_working_tree_written": false,
+  "network": false,
+  "storage": false,
+  "vm_cleanup": "fresh fixture stopped and removed from UTM after three cold boots",
+  "javascript_source_execution": false,
+  "full_libjs_vm_tested": false,
+  "upstream_mark_root_trace_and_sweep_sources_modified": false,
+  "platform_backends": [
+    "type-isolated bounded GC chunks without decommit thread",
+    "native stack bounds and AAPCS64 setjmp",
+    "bounded weak-page anonymous mappings",
+    "hardware monotonic clock and cooperative timers",
+    "picolibc allocation and small C++ runtime"
+  ],
+  "allocations_per_boot": 508003,
+  "destructions_per_boot": 508003,
+  "live_test_cells_after_heap_destruction": 0,
+  "gc_chunk_high_water_bytes": 8388608,
+  "provisioned_bytes": {
+    "general_heap": 33554432,
+    "gc_pool": 33554432,
+    "weak_pool_in_bss": 1048576,
+    "stack": 1048576
+  },
+  "checks": [
+    "AAPCS64-register-snapshot",
+    "explicit-root-and-cycle-survive",
+    "allocation-pressure-automatic-GC",
+    "unrooted-graph-reclaimed",
+    "conservative-stack-root-survives",
+    "stack-root-released-and-weak-cleared",
+    "eight-reuse-rounds",
+    "allocation-quota-and-unsupported-mapping-denied"
+  ],
+  "host_contract": {
+    "tests": 2,
+    "rejected_mutations": 8
+  },
+  "cold_boots": 3,
+  "artifacts": {
+    "libjs_probe.elf": "f05c3a705b80a95f65c4c00b9e83a3c90def1e9239ccf2b2353a1feee2504feb",
+    "loader.img": "94ea918dbf3a79641224e9f5dd22534fb1c46758d4c13080e4bfc5db7a027919",
+    "probe.system": "c48e69942e9fc2d15d86b6bdd7d323c84f3b87532f3af75a9ff6727072daf034"
+  },
+  "sources": {
+    "experiments/ladybird-native/build.py": "a157080e7861509d14d564c0e7d57ee6371faeeb62ade7e10f4507dad982ea7f",
+    "experiments/ladybird-native/runtime.c": "de57d95c398bec584a4cc2beb961981eb4ec0a3dfe7ec5b814284244dfa0166c",
+    "experiments/ladybird-native/probe.cpp": "23a261434f901fefaecea4d2c5e334e4b6decfddab2c9bb52e85ee6571d1092f",
+    "experiments/ladybird-native/registers.S": "1cba7f4249e28fc4328820c89a7cf88aad80db53f7efc2cc6888badccda4817b",
+    "experiments/ladybird-native/README.md": "c4f3a676d2440968cd9d9691daf1b07447f22609b2d6f3f5c8b421eb770f7a71",
+    "experiments/ladybird-native/platform.cpp": "cdea6f3356428c725f40aea10a71153fe1592f27c20104a66028fea53566eb3f",
+    "experiments/ladybird-native/contract.py": "bab77942e301104649cec814a4a5569d576c475fccfa37f3ec4ce3dce57a3ffb",
+    "experiments/ladybird-native/include/setjmp.h": "8cdb8234e333fbf821eb2de796fa3540499b755474cb75930163e6c416ebc228",
+    "experiments/ladybird-native/include/sched.h": "88e8ac64de9f2830ab873528eb19b370691f568ab2de64ea3d19c9597d240a6b",
+    "experiments/ladybird-native/include/pthread.h": "8b386c220e2a543afa32893ff4219799e15d8ee89e96fb26730d1109db8efa0b",
+    "experiments/ladybird-native/include/LibGC/BlockAllocator.h": "7dafe3c605c06f070ade318b14e805a9324dd9abfbe11ab3a2de76f13f8604c9",
+    "experiments/ladybird-native/include/sys/mman.h": "a93c8b7e7a8462f72d8bf5aed635b18c9bd0ddfb68bde7384df925acff52c8d1",
+    "experiments/ladybird-native/include/LibCore/Timer.h": "cb72e208d739aaa9032d656e9319f72c044b498bb38547a6d011888bf47b2470"
+  },
+  "harness_sha256": "7efb3a0a01d026fb449e8aca746d0e15c509bf58d3589309ac367af10775f880",
+  "contract_test_sha256": "f5b668192542de675c09866e1bbc388e3c4c12a077c0c71649a021c051c59219",
+  "upstream_algorithm_sources": {
+    "Libraries/LibGC/Heap.cpp": "a3b51cbb8939277323a4a9ee04446a0d7fd47d4e10dab6fd297204b9698dba5a",
+    "Libraries/LibGC/Cell.cpp": "7aa876814d25aab607ca337cab59cbd15306e9b5f25388f28193ec346c9c9817",
+    "Libraries/LibGC/CellAllocator.cpp": "9ed2021f2d584fe4f38d41c1674927005b7b59aaec009a3f76d09e6672b3c002",
+    "Libraries/LibGC/HeapBlock.cpp": "850533bd94a1e87462d5f5fde7a919c33c3bcd1ea1f33838a0f30a1bb6f12518",
+    "Libraries/LibGC/WeakBlock.cpp": "099f549514a7757459245fac882162d5cf8d36d2d776feac5db2587f32fa5497",
+    "Libraries/LibJS/Heap/Cell.cpp": "6fca9290e1354b74f0b506c526951cbd58751447c1b1a63bdc6ab155cf293bcf"
+  },
+  "all_build_provenance_hashes_checked": true,
+  "boots": [
+    [
+      "LADYBIRD|BOOT|LibJS-Cell+LibGC|native-aarch64|single-mutator",
+      "LADYBIRD|STACK|base=7fffffefe000|top=7fffffffe000|size=1048576",
+      "LADYBIRD|CHECK|AAPCS64-register-snapshot",
+      "LADYBIRD|CHECK|explicit-root-and-cycle-survive|created=10002|destroyed=10000",
+      "LADYBIRD|CHECK|allocation-pressure-automatic-GC|created=410002|destroyed=409999",
+      "LADYBIRD|CHECK|unrooted-graph-reclaimed|destroyed=410002",
+      "LADYBIRD|CHECK|conservative-stack-root-survives",
+      "LADYBIRD|CHECK|stack-root-released-and-weak-cleared",
+      "LADYBIRD|CHECK|eight-reuse-rounds|reserved=8388608|live=0",
+      "LADYBIRD|CHECK|allocation-quota-and-unsupported-mapping-denied",
+      "LADYBIRD|PASS|created=508003|destroyed=508003|live=0"
+    ],
+    [
+      "LADYBIRD|BOOT|LibJS-Cell+LibGC|native-aarch64|single-mutator",
+      "LADYBIRD|STACK|base=7fffffefe000|top=7fffffffe000|size=1048576",
+      "LADYBIRD|CHECK|AAPCS64-register-snapshot",
+      "LADYBIRD|CHECK|explicit-root-and-cycle-survive|created=10002|destroyed=10000",
+      "LADYBIRD|CHECK|allocation-pressure-automatic-GC|created=410002|destroyed=409999",
+      "LADYBIRD|CHECK|unrooted-graph-reclaimed|destroyed=410002",
+      "LADYBIRD|CHECK|conservative-stack-root-survives",
+      "LADYBIRD|CHECK|stack-root-released-and-weak-cleared",
+      "LADYBIRD|CHECK|eight-reuse-rounds|reserved=8388608|live=0",
+      "LADYBIRD|CHECK|allocation-quota-and-unsupported-mapping-denied",
+      "LADYBIRD|PASS|created=508003|destroyed=508003|live=0"
+    ],
+    [
+      "LADYBIRD|BOOT|LibJS-Cell+LibGC|native-aarch64|single-mutator",
+      "LADYBIRD|STACK|base=7fffffefe000|top=7fffffffe000|size=1048576",
+      "LADYBIRD|CHECK|AAPCS64-register-snapshot",
+      "LADYBIRD|CHECK|explicit-root-and-cycle-survive|created=10002|destroyed=10000",
+      "LADYBIRD|CHECK|allocation-pressure-automatic-GC|created=410002|destroyed=409999",
+      "LADYBIRD|CHECK|unrooted-graph-reclaimed|destroyed=410002",
+      "LADYBIRD|CHECK|conservative-stack-root-survives",
+      "LADYBIRD|CHECK|stack-root-released-and-weak-cleared",
+      "LADYBIRD|CHECK|eight-reuse-rounds|reserved=8388608|live=0",
+      "LADYBIRD|CHECK|allocation-quota-and-unsupported-mapping-denied",
+      "LADYBIRD|PASS|created=508003|destroyed=508003|live=0"
+    ]
+  ],
+  "limits": [
+    "C++ LibJS Cell/LibGC harness only; no JavaScript parser, bytecode, VM or realm",
+    "Single mutator; not a general pthread or virtual-memory implementation",
+    "GC chunks remain provisioned; high-water is not total process or guest RAM",
+    "No browser IPC, HTML, frontend, networking, persistent profile or Pixel test",
+    "No claim of full application RAM erasure or browser sandbox security proof"
+  ],
+  "evidence": "build/ladybird-native/build.json, validation.json, boot-1.log, boot-2.log, boot-3.log"
+}

@@ -1,0 +1,22 @@
+{
+  "private_typeinfo.cpp": {
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.6/libcxxabi/src/private_typeinfo.cpp",
+    "sha256": "18b2e539c812b48dec7ef6105af9c33a529d4883858012339091181a7993bae2"
+  },
+  "private_typeinfo.h": {
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.6/libcxxabi/src/private_typeinfo.h",
+    "sha256": "54359ac0179a9d1036b768a7e714f4b39c5146c3c02fda00b37ba280be31e683"
+  },
+  "abort_message.h": {
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.6/libcxxabi/src/abort_message.h",
+    "sha256": "fa83ba616354c2985d66f2a188289232cec678aa8f31a6f966e2ad164ca28558"
+  },
+  "__cxxabi_config.h": {
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.6/libcxxabi/include/__cxxabi_config.h",
+    "sha256": "ff46b2235c7ab0aeb7cefc5747eaf1ef575aad14ca15043b881c002abecc2163"
+  },
+  "stdlib_typeinfo.cpp": {
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.6/libcxxabi/src/stdlib_typeinfo.cpp",
+    "sha256": "5d0b584b9341eb49ea5e640a475dc690d44b0770712222e2667185b1e814367f"
+  }
+}
