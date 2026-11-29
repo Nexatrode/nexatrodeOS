@@ -1,0 +1,196 @@
+{
+  "date": "2026-11-28",
+  "passed": true,
+  "scope": "Upstream LibWeb Rust HTML parser -> bounded experimental tree host -> real LibJS mutation; NOT upstream Web::DOM, WebIDL, layout or browser",
+  "unicode_commit_pushed_to_origin_main": "122e83ad99960273c6438eb2cf944370d43f4ecc",
+  "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+  "platform": "ARM64 seL4/Microkit, four-vCPU HVF accelerated diskless disposable UTM",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "upstream_working_tree_written": false,
+  "network": false,
+  "storage": false,
+  "usb_sharing": false,
+  "clipboard_sharing": false,
+  "positive_cold_boots": 3,
+  "denial_cold_boots": 1,
+  "disposable_fixtures_deleted": true,
+  "upstream_html_algorithms_modified": false,
+  "real_inline_script_executed_in_libjs": true,
+  "native_tree_mutation_independently_checked": true,
+  "upstream_cpp_web_dom_ported": false,
+  "generated_webidl_bindings_ported": false,
+  "browser_rendering_tested": false,
+  "tree_host_limits": {
+    "nodes": 512,
+    "attributes_per_element": 64,
+    "input_bytes": 65536,
+    "cumulative_string_bytes": 65536,
+    "parser_driver_turns": 16
+  },
+  "checks": [
+    "HTML-entities-and-inline-JavaScript-mutation",
+    "wrapper-identity-and-GC-survival",
+    "forged-node-and-unprovided-IO-denied",
+    "implied-elements-malformed-repair-and-stale-handle-denial",
+    "table-foster-parenting-and-implied-tbody",
+    "template-content-isolation",
+    "eight-parser-reset-and-GC-rounds"
+  ],
+  "host_contract_tests_passed": 3,
+  "rejected_authority_or_layout_mutations": 9,
+  "real_parser_source_files_verified": 7,
+  "existing_js_unicode_regex_ffi_headers_identical": true,
+  "repeated_locked_build_reproduces_tested_loader": true,
+  "boundary": {
+    "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+    "scope": "Dependency audit, not a successful Web::DOM build",
+    "libweb_cpp_sources": 1199,
+    "libweb_direct_dependencies": [
+      "LibCore",
+      "LibCompress",
+      "LibCrypto",
+      "LibJS",
+      "LibHTTP",
+      "LibGfx",
+      "LibIPC",
+      "LibRegex",
+      "LibSyntax",
+      "LibTextCodec",
+      "LibUnicode",
+      "LibMedia",
+      "LibWasm",
+      "LibXML",
+      "LibIDL",
+      "LibURL",
+      "LibTLS",
+      "LibRequests",
+      "LibGC",
+      "LibSync",
+      "LibThreading",
+      "skia",
+      "${ANGLE_TARGETS}",
+      "SDL3::SDL3",
+      "LibXml2::LibXml2"
+    ],
+    "pinned_files": {
+      "Libraries/LibWeb/CMakeLists.txt": "7c7cf5ab69650635f59a2ac4a423df2e1e23b676ccadcce326049d7300802803",
+      "Libraries/LibWeb/DOM/Document.cpp": "4bc632fd4470f900c89f45cd03b882fea57ee3f3df0a29ecfec72089baed5c86",
+      "Libraries/LibWeb/HTML/Parser/HTMLParser.cpp": "5d33e98938384a4049710959b58487e79bdccc9ce23ef3048aac97f43ed1a159",
+      "Libraries/LibWeb/Bindings/MainThreadVM.cpp": "d1eef0d4d73d7c1c07e019e77c5ece2947c84e8ebbaff6e046821de9834baf23",
+      "Libraries/LibWeb/Page/Page.h": "ea3338517e4348ed8fb831b6b8b4d13df2aea2a10e826ce02dede8eaf296e1e2"
+    },
+    "running_here": [
+      "LibWeb Rust HTML tokenizer and tree-construction algorithms",
+      "bounded native experimental tree callbacks",
+      "small real LibJS native bindings and inline-script execution"
+    ],
+    "not_ported": [
+      "Web::DOM::Document, Node, Element and EventTarget implementation",
+      "generated WebIDL prototypes/constructors and platform-object semantics",
+      "MainThreadVM/Window/Page integration and browser event loop",
+      "CSS/style/layout, LibGfx/fonts/Skia painting",
+      "browser IPC, network/image services, origins and production sandbox"
+    ],
+    "next_boundary": "Replace experimental callbacks and test bindings with upstream Web::DOM plus its generated WebIDL bindings; build the necessary Page/realm and graphics dependencies explicitly. Do not count the test-tree prototype as that port."
+  },
+  "positive": {
+    "artifacts": {
+      "libweb_probe.elf": "862029e203b4dec80d3e509e85c70cc2df0d55dbaa55504c8e9576f3edb3a737",
+      "loader.img": "bc3e50fd3ea8d94a8a776c8bcc8cba799b865bd5a6a7985c40b207212a3ab5d9",
+      "probe.system": "5485e497a5f0c6c4ccf9598e36f76d2957e1d28991165ca05807a21068ace905"
+    },
+    "build_manifest_sha256": "5ea5d520115db16963b943f25ef0c8f892fd16e2051ea88a13bce757032b413a",
+    "validation_sha256": "abc959dadd684118d3520f3a80b5faac24c26b69aba45924dbd66cf0c899dfc6",
+    "boots": [
+      [
+        "LIBWEB|BOOT|upstream-Rust-tree-builder|experimental-tree-host",
+        "LIBWEB|CHECK|HTML-entities-and-inline-JavaScript-mutation",
+        "LIBWEB|CHECK|wrapper-identity-and-GC-survival",
+        "LIBWEB|CHECK|forged-node-and-unprovided-IO-denied",
+        "LIBWEB|CHECK|implied-elements-malformed-repair-and-stale-handle-denial",
+        "LIBWEB|CHECK|table-foster-parenting-and-implied-tbody",
+        "LIBWEB|CHECK|template-content-isolation",
+        "LIBWEB|CHECK|eight-parser-reset-and-GC-rounds",
+        "LIBWEB|PASS|HTML-tree-and-LibJS-mutation"
+      ],
+      [
+        "LIBWEB|BOOT|upstream-Rust-tree-builder|experimental-tree-host",
+        "LIBWEB|CHECK|HTML-entities-and-inline-JavaScript-mutation",
+        "LIBWEB|CHECK|wrapper-identity-and-GC-survival",
+        "LIBWEB|CHECK|forged-node-and-unprovided-IO-denied",
+        "LIBWEB|CHECK|implied-elements-malformed-repair-and-stale-handle-denial",
+        "LIBWEB|CHECK|table-foster-parenting-and-implied-tbody",
+        "LIBWEB|CHECK|template-content-isolation",
+        "LIBWEB|CHECK|eight-parser-reset-and-GC-rounds",
+        "LIBWEB|PASS|HTML-tree-and-LibJS-mutation"
+      ],
+      [
+        "LIBWEB|BOOT|upstream-Rust-tree-builder|experimental-tree-host",
+        "LIBWEB|CHECK|HTML-entities-and-inline-JavaScript-mutation",
+        "LIBWEB|CHECK|wrapper-identity-and-GC-survival",
+        "LIBWEB|CHECK|forged-node-and-unprovided-IO-denied",
+        "LIBWEB|CHECK|implied-elements-malformed-repair-and-stale-handle-denial",
+        "LIBWEB|CHECK|table-foster-parenting-and-implied-tbody",
+        "LIBWEB|CHECK|template-content-isolation",
+        "LIBWEB|CHECK|eight-parser-reset-and-GC-rounds",
+        "LIBWEB|PASS|HTML-tree-and-LibJS-mutation"
+      ]
+    ]
+  },
+  "denial": {
+    "artifacts": {
+      "libweb_probe.elf": "a58c1caf39e85bfb91ec8bf210ad1dac9ab7b05a42a155aba6113ace2428369e",
+      "loader.img": "dcfd3db659a9e38f46febd618fa31b5c8e36b8d0284a3c8f9a2791e665a93119",
+      "probe.system": "5485e497a5f0c6c4ccf9598e36f76d2957e1d28991165ca05807a21068ace905"
+    },
+    "build_manifest_sha256": "aea206c987b9a45bad50295dc873c6dd1611bfd2d0b9dcafd707b8308469e08e",
+    "validation_sha256": "fa206a8f43e01935091c5227f6ef5f892067750a80939025b0060086fbe11528",
+    "expected_operation": "non-HTML-namespace",
+    "boot": [
+      "LIBWEB|BOOT|upstream-Rust-tree-builder|experimental-tree-host",
+      "LIBWEB|CHECK|HTML-entities-and-inline-JavaScript-mutation",
+      "LIBWEB|CHECK|wrapper-identity-and-GC-survival",
+      "LIBWEB|CHECK|forged-node-and-unprovided-IO-denied",
+      "LIBWEB|CHECK|implied-elements-malformed-repair-and-stale-handle-denial",
+      "LIBWEB|CHECK|table-foster-parenting-and-implied-tbody",
+      "LIBWEB|CHECK|template-content-isolation",
+      "LIBWEB|CHECK|eight-parser-reset-and-GC-rounds",
+      "LIBWEB|CHECK|testing-unported-SVG-denial",
+      "LIBWEB|DENY|non-HTML-namespace"
+    ],
+    "no_success_after_denial": true
+  },
+  "sources": {
+    "experiments/ladybird-native-web/build.py": "bd4bea937e5d23f124962821baff0bf86f0967d240e1c92d727c29da73ff138e",
+    "experiments/ladybird-native-web/audit.py": "8b55d39c8b519524c5c955d014265fa8f20d25873cb533ade1eabf34d5e2a218",
+    "experiments/ladybird-native-web/compose.py": "3edfeed0df9b475a8c3df389417ba7a3afa391f38b35e3dda386ab4defa16ec6",
+    "experiments/ladybird-native-web/probe.cpp": "c65791311c549eb2eb0f09b8e17746342c602cd3829de8fd1e4c150711d2c313",
+    "experiments/ladybird-native-web/web-Cargo.lock": "259316fadf86fc074a811886dc16103660669cd8b527a8fae976d7effb16d1c1",
+    "experiments/ladybird-native-web/README.md": "8129af62fd7ed12a820b72dd0a4c058931da01f4036f8b28312f5664d36bbc33",
+    "experiments/ladybird-native-web/contract.py": "2275207af56efef544a3a4e253f9a330fde622151be2d1f3637b62fb93266a5f",
+    "experiments/ladybird-native-web/prepare.py": "eb6bc157e5473a888c64e8871fa1219464e421a6844758deca6bdeeb210070a6"
+  },
+  "harness_sha256": "f59be7b04a62fe0e51dbfbc48c8bc03573c95639cd35782b03812fa8a28204c6",
+  "contract_test_sha256": "de23c798e2f521061425c8a5f4a841e07b100fb5aea30910d0bd8aa2c1b24304",
+  "limits": [
+    "Bounded experimental C++ tree records and small bound native JS API; not upstream Web::DOM or WebIDL semantics",
+    "No CSS/layout/fonts/Skia rendering, browser UI, origins, event loop, networking or image-service integration",
+    "Single mutator with fixed trusted inline scripts; no production browser security or general conformance claim",
+    "Realm and VM retained until disposable process destruction; full teardown not claimed",
+    "Non-HTML namespaces, external scripts, custom-element names and unsupported shadow-root creation denied"
+  ],
+  "evidence": [
+    "build/ladybird-native-web/build.json",
+    "build/ladybird-native-web/validation-positive.json",
+    "build/ladybird-native-web/positive-boot-1.log",
+    "build/ladybird-native-web/positive-boot-2.log",
+    "build/ladybird-native-web/positive-boot-3.log",
+    "build/ladybird-native-web/verified-denial/build.json",
+    "build/ladybird-native-web/verified-denial/validation-denial.json",
+    "build/ladybird-native-web/verified-denial/denial-boot-1.log",
+    "build/ladybird-native-web/libweb-boundary.json",
+    "build/ladybird-web-host-tests.log",
+    "build/ladybird-web-repeat-build.log"
+  ]
+}
