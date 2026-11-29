@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
+from sunfish_elf_admission_receipts_source_test import without_admission_receipts
 ROOT=Path(__file__).resolve().parents[1];BASE='b2a3871e293d9eef0755f1bd6162c734f1a818ac'
 def without_elf_writer(path,s):
+ s=without_admission_receipts(path,s)
  s=re.sub(r'/\* TX4_ELF_WRITER_BEGIN \*/\n.*?/\* TX4_ELF_WRITER_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-tx4-elf-writer = ["sunfish-tx4-control-work"]\n','')
  return s

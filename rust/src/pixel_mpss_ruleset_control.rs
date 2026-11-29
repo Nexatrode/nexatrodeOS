@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* ELF_ADMISSION_RECEIPTS_BEGIN */
+#[cfg(feature="sunfish-elf-admission-receipts")]
+#[path="pixel_mpss_elf_admission_receipts.rs"]
+mod admission_receipts;
+/* ELF_ADMISSION_RECEIPTS_END */
 /* TX4_ELF_WRITER_BEGIN */
 #[cfg(feature="sunfish-tx4-elf-writer")]
 #[path="pixel_mpss_tx4_elf_writer.rs"]
@@ -87,6 +92,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* ELF_ADMISSION_RECEIPTS_BEGIN */
+  #[cfg(feature="sunfish-elf-admission-receipts")]
+  {self.show_elf_admission_receipts(d,owner);return;}
+/* ELF_ADMISSION_RECEIPTS_END */
 /* TX4_ELF_WRITER_BEGIN */
   #[cfg(feature="sunfish-tx4-elf-writer")]
   {self.show_tx4_elf_writer(d,owner);return;}
