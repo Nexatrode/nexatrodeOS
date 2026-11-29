@@ -1,0 +1,6 @@
+Public Suffix List
+Source: https://publicsuffix.org/list/public_suffix_list.dat
+License: Mozilla Public License, v. 2.0 (MPL-2.0.txt).
+Pinned unmodified input SHA-256: 92bb44fa2f00c134a669a60afaaace0ba2a60910e961192674baee810a3dd464
+The build bundle includes this input as public_suffix_list.dat. Generated
+PublicSuffixData.cpp is produced by the pinned Ladybird generator.
