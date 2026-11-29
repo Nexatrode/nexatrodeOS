@@ -10,6 +10,8 @@ class AdmissionPoolPanel(unittest.TestCase):
    if isinstance(n,ast.With):break
    prefix.append(n)
   ns={};exec(compile(ast.fix_missing_locations(ast.Module(body=prefix,type_ignores=[])),'writer-fixture','exec'),base.__dict__,ns);code=ns['code'];code=code[:code.index('\n r.router.t.flags=')]
+  # 1080-pixel surface, 48-pixel left margin, six-column glyphs at scale3.
+  code=code.replace('sum::<usize>()<=64','sum::<usize>()<=(1080-48)/(6*3)')
   tree=ast.parse((ROOT/'tests/sunfish_elf_tx_slots_panel_test.py').read_text());slots=next(n.value for n in ast.walk(tree)if isinstance(n,ast.Constant)and isinstance(n.value,str)and 'pub mod qcom_glink_qmi{'in n.value)
   definitions=slots[slots.index('pub mod qcom_glink_qmi{'):slots.index('struct ModemOwner{')]
   definitions+=slots[slots.index('#[derive(Clone,Copy,Default)]struct CapTurn'):slots.index('impl ModemOwner{')]
