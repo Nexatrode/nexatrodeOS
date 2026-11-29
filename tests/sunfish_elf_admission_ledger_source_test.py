@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='e093b7bd'
+from sunfish_tx4_publication_window_source_test import without_tx4_window
 def without_ledger(path,s):
+ s=without_tx4_window(path,s)
  s=re.sub(r'/\* ELF_ADMISSION_LEDGER_BEGIN \*/\n.*?/\* ELF_ADMISSION_LEDGER_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-elf-admission-ledger = ["sunfish-elf-release-fifo"]\n','')
  return s

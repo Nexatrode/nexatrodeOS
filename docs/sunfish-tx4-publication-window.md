@@ -1,0 +1,22 @@
+# Transaction4 publication window
+
+IMG_9848 retains the complete five-attempt ELF admission chain: two same-peer failures while transaction4 is unstarted, two ordinary full-pool failures after transaction4 publishes, then admission after a real QRTR-credit completion frees slot0. First rejection→transaction4 publication is1480.070ms; the following first-capacity→free interval is661.072ms. ELF already uses the third-reply allowance without waiting for either older registry receipt. Both EFS replies completed before close. WLAN RRQ and WLFW remain zero. See [the physical result](sunfish-elf-admission-ledger-IMG_9848.md).
+
+Source and saved-note review found the next useful observations already exist. `RegistryWindowPair` retains the exact startup transaction3/4 request identities and freezes transaction4's `RegistryPublication` on matching full publication. It has ordinary priority and borrowed-grant gate counters. `RegistryPrearmTrace`, Adapter `RegistryPrearmIo` and the first converted-grant lifetime retain first writer choice/result, ordered advertisement/ACK, exact backing/token and I/O-category observations. Earlier prearm/deferred-paint and credit-turn results precede the current early-service/EFS profile; they are comparisons, not this boot's missing timeline.
+
+The **TX4 PUBLICATION WINDOW** panel displays those existing observations beside transaction4 lifecycle, ELF's first two admission snapshots, pool/retry metadata, EFS completion/close, original final ACK and WLAN outcome. It adds no transport hook, capture storage, clock read, FIFO sample, writer turn, priority, credit or retirement rule. All protocol source remains byte-identical. The only existing Rust-file edit is a feature-gated display dispatch; one new renderer draws its27 rows directly rather than chaining and repeatedly overwriting older panels. This changes display CPU work and can affect elapsed boot timing; it is not a zero-overhead or protocol scheduling claim.
+
+OLDER/NEWER and peer fields identify the retained pair. SNAP0 is absent,1 is live and2 frozen. A publication whose transaction does not match4 is omitted. No pair means its I/O/prearm/conversion fields are unavailable rather than borrowed from another target. All numeric rows fit the physical display width. FFFFFFFF means absent or unknown, not zero delay. Gate counters summarize calls, not wall time spent at a gate. PREARM observations stop at first conversion arming/full publication and do not claim every later writer callback. CONV is the first retained converted opportunity; its choice/result and exit are observations, not a recreated schedule. Only disjoint top-level I/O categories are summed; nested counters are not added twice.
+
+Verification is explicit about reuse. The new source-boundary and physical renderer tests are compiled/run, including five compileable functional mutations for snapshot identity, grant-counter attribution, I/O category attribution, upper service slots and exact blocker-owner selection. Synthetic distinct field values test attribution; the preview is not a predicted device schedule. The protocol has not changed: all protected Rust sources, actual compiler dependencies and external fixture hashes are checked against the prior verified manifest, the new feature is absent from protocol dependencies, and the three verified parent protocol binaries plus63 verified parent negative binaries are hash-checked and rerun. Those are reused binaries, not fresh protocol compilations. The native image is rebuilt in full and receives fresh stack,304-case capability, payload/SDK/CapDL/archive and committed-source byte-identical checks.
+
+The existing5MiB selected handoff stack audit still requires262144 bytes headroom. It excludes TLS, indirect calls and other descendants and is not whole-program worst-case stack. Delivery manifest records measured values, exact sources and immutable artifact hashes. The private device inputs remain private.
+
+After verification, temporarily boot from cold fastboot:
+
+```sh
+"$HOME/Library/Android/sdk/platform-tools/fastboot" -s 02281FQC200058 boot \
+ /Volumes/untitled/sel4-personal-os/.cache/sunfish-native-wifi/private/native-tx4-publication-window-v1/fastboot.img
+```
+
+Wait at least one minute and send the settled TX4 PUBLICATION WINDOW panel. No device command is run by the agent. The question is where the unpublished transaction4 window is spent in this current profile; earlier EFS and third-reply mechanisms should not be reimplemented.

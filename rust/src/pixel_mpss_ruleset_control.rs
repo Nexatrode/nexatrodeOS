@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* TX4_PUBLICATION_WINDOW_BEGIN */
+#[cfg(feature="sunfish-tx4-publication-window")]
+#[path="pixel_mpss_tx4_publication_window.rs"]
+mod tx4_publication_window;
+/* TX4_PUBLICATION_WINDOW_END */
 /* ELF_ADMISSION_LEDGER_BEGIN */
 #[cfg(feature="sunfish-elf-admission-ledger")]
 #[path="pixel_mpss_elf_admission_ledger.rs"]
@@ -62,6 +67,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* TX4_PUBLICATION_WINDOW_BEGIN */
+  #[cfg(feature="sunfish-tx4-publication-window")]
+  {self.show_tx4_publication_window(d,owner);return;}
+/* TX4_PUBLICATION_WINDOW_END */
 /* ELF_ADMISSION_LEDGER_BEGIN */
   #[cfg(feature="sunfish-elf-admission-ledger")]
   {self.show_elf_admission_ledger(d,owner);return;}
