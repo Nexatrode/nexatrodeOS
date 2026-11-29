@@ -15,9 +15,9 @@
 #include "input_handoff.h"
 
 #define INPUT_DEVICE_ID 18
-/* UTM tablet floods ABS samples; 8 descriptors refilled mid-IRQ used to mark
- * the device FAILED and freeze the guest cursor. Keep more in flight. */
-#define INPUT_QUEUE_SIZE 32
+/* Use QEMU's full event queue. An input report is atomic: QEMU drops it if
+ * its keys plus SYN do not fit. A 21-character unlock burst needs 47 slots. */
+#define INPUT_QUEUE_SIZE 64
 #define INPUT_DEVICE_COUNT 2
 #define INPUT_QUEUE_STRIDE 0x1000
 /* Event buffers live above the virtqueue metadata (desc/avail/used). */
@@ -36,6 +36,18 @@ struct virtio_input_event {
     uint16_t code;
     uint32_t value;
 } __attribute__((packed));
+
+#define INPUT_AVAIL_OFFSET (INPUT_QUEUE_SIZE * sizeof(struct virtq_desc))
+#define INPUT_USED_OFFSET ((INPUT_AVAIL_OFFSET + sizeof(uint16_t) * \
+                           (2U + INPUT_QUEUE_SIZE) + 3U) & ~3U)
+_Static_assert((INPUT_QUEUE_SIZE & (INPUT_QUEUE_SIZE - 1U)) == 0,
+               "VirtIO queue size must be a power of two");
+_Static_assert(INPUT_USED_OFFSET + sizeof(uint16_t) * 2U +
+               INPUT_QUEUE_SIZE * sizeof(struct virtq_used_elem) <= INPUT_EVENTS_OFFSET,
+               "VirtIO metadata must not overlap event buffers");
+_Static_assert(INPUT_EVENTS_OFFSET + INPUT_QUEUE_SIZE *
+               sizeof(struct virtio_input_event) <= INPUT_QUEUE_STRIDE,
+               "VirtIO events must fit the reserved device page");
 
 uintptr_t virtio_regs;
 uintptr_t input_queues;
@@ -150,7 +162,8 @@ static void init_device(unsigned index, uintptr_t mmio_offset, const char *name)
     device->regs->Status |= VIRTIO_DEVICE_STATUS_DRIVER_OK;
     __sync_synchronize();
     device->regs->QueueNotify = 0;
-    sddf_dprintf("INPUT|READY: %s VirtIO event queue active\n", name);
+    sddf_dprintf("INPUT|READY: %s VirtIO event queue active (%u descriptors)\n",
+                 name, INPUT_QUEUE_SIZE);
 }
 
 static void handle_events(unsigned index)
