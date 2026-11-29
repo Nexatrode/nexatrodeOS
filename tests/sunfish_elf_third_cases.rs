@@ -4,9 +4,12 @@ fn third(s:&mut Session,h:&RequestHandle)->Result<(),Error>{
  s.queue_elf_third_reply(h,Reply::Success{optional_tlvs:r.optional_tlvs()})
 }
 fn third_control_setup()->(Session,RequestHandle,RequestHandle,RequestHandle,u32,Option<u32>){
+ third_control_setup_published(true)
+}
+fn third_control_setup_published(four_published:bool)->(Session,RequestHandle,RequestHandle,RequestHandle,u32,Option<u32>){
  let mut s=Session::new(config(),1).unwrap();s.register(1,Service::ServiceRegistry,qcom_servreg::LOCAL_PORT).unwrap();s.prepare_service_available(1,Service::ServiceRegistry).unwrap();s.prepare_tftp_server(1,0x5000).unwrap();s.start_control(1).unwrap();s.ingest(1,&intents(&[(100,4096),(101,4096),(102,4096)])).unwrap();
  let id=offer(&mut s);s.ingest(1,&data(9,id,&qrtr_control(2,[0;4]),0)).unwrap();for _ in 0..3{let i=tx(&mut s);s.ingest(1,&control(14,i)).unwrap();}
- s.ingest(1,&intents(&[(7,4096),(8,4096),(9,4096),(10,4096)])).unwrap();let ids=[offer(&mut s),offer(&mut s),offer(&mut s)];let h3=request(&mut s,ids[0],3,b"avs/audio");queue(&mut s,&h3,b"avs/audio").unwrap();let i3=tx(&mut s);let h4=request(&mut s,ids[1],4,b"tms/servreg");queue(&mut s,&h4,b"tms/servreg").unwrap();let i4=tx(&mut s);let elf=request(&mut s,ids[2],5,b"kernel/elf_loader");(s,h3,h4,elf,i3,Some(i4))
+ s.ingest(1,&intents(&[(7,4096),(8,4096),(9,4096),(10,4096)])).unwrap();let ids=[offer(&mut s),offer(&mut s),offer(&mut s)];let h3=request(&mut s,ids[0],3,b"avs/audio");queue(&mut s,&h3,b"avs/audio").unwrap();let i3=tx(&mut s);let h4=request(&mut s,ids[1],4,b"tms/servreg");queue(&mut s,&h4,b"tms/servreg").unwrap();let i4=four_published.then(||tx(&mut s));let elf=request(&mut s,ids[2],5,b"kernel/elf_loader");(s,h3,h4,elf,i3,i4)
 }
 #[test]
 fn elf_third_keeps_three_distinct_owners_and_all_completion_orders(){
@@ -54,3 +57,14 @@ fn elf_third_uncertain_writer_and_wrong_reply_never_release_older_owners(){
 
 #[cfg(feature="sunfish-elf-tx-slots")]
 include!("sunfish_elf_tx_slots_cases.rs");
+#[cfg(feature="sunfish-elf-admission-ledger")]
+#[test]
+fn elf_ledger_retains_unpublished_capacity_and_admitted_gates_in_order(){
+ for clock in [false,true]{
+ let(mut s,h3,_,elf,i3,_)=third_control_setup_published(false);if clock{s.set_registry_ack_clock(||17);}assert_eq!(third(&mut s,&elf),Err(Error::FlowBusy));let first=s.elf_window_trace().unwrap().ledger[0].unwrap();assert_eq!(first.reason,1);assert_eq!(first.count,2);assert!(first.entries.iter().flatten().any(|e|e.transaction==4&&e.flags&2==0));
+ let _=tx(&mut s);for peer in 10..16{s.queue_tftp_response(1,qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:1,port:0x5001},destination:qcom_qmi_router::Address{node:0,port:peer}},b"\0\x04\0\x01").unwrap();}
+ assert_eq!(third(&mut s,&elf),Err(Error::NoCapacity));let second=s.elf_window_trace().unwrap().ledger[1].unwrap();assert_eq!(second.reason,2);assert!(second.entries.iter().flatten().all(|e|e.flags&2!=0));
+ done(&mut s,h3,i3);third(&mut s,&elf).unwrap();let w=s.elf_window_trace().unwrap();assert_eq!(w.ledger[..3].iter().map(|s|s.unwrap().reason).collect::<Vec<_>>(),[1,2,0]);assert!(w.ledger[3..].iter().all(Option::is_none));assert_eq!(w.ledger[0],Some(first));assert_eq!(w.ledger[1],Some(second));assert_eq!(w.ledger[2],w.admitted);assert_eq!(w.ledger_omitted,0);assert_eq!(w.ledger[0].unwrap().at,clock.then_some(17));assert!(w.ledger[2].unwrap().sequence>w.ledger[1].unwrap().sequence+1);
+ s.reset_after_transport_reset(2).unwrap();assert!(s.elf_window_trace().is_none());
+ }
+}

@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='1b8fb633'
+from sunfish_elf_admission_ledger_source_test import without_ledger
 def without_release_fifo(path,s):
+ s=without_ledger(path,s)
  s=re.sub(r'/\* EFS_PAIR_FIFO_BEGIN \*/\n.*?/\* EFS_PAIR_FIFO_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-elf-release-fifo = ["sunfish-elf-admission-pool-panel"]\n','')
  return s

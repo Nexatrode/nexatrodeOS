@@ -5,6 +5,11 @@ use super::*;
 mod publication;
 #[cfg(feature="sunfish-elf-writer-trace")]
 pub use publication::{ElfWriterTrace,ElfWriterRecord};
+/* ELF_ADMISSION_LEDGER_BEGIN */
+#[cfg(feature="sunfish-elf-admission-ledger")]
+#[path="qcom_elf_admission_ledger.rs"]
+mod ledger;
+/* ELF_ADMISSION_LEDGER_END */
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct ElfWindowEntry {
     request:Option<RequestHandle>,pub transaction:u16,pub flags:u8,pub kind:u8,pub remote_intent:u32,
@@ -21,6 +26,12 @@ pub struct ElfWindowReceipt {
 }
 #[derive(Clone,Copy,Debug)]
 pub struct ElfWindowTrace {
+/* ELF_ADMISSION_LEDGER_BEGIN */
+    #[cfg(feature="sunfish-elf-admission-ledger")]
+    pub ledger:[Option<ElfWindowSnapshot>;8],
+    #[cfg(feature="sunfish-elf-admission-ledger")]
+    pub ledger_omitted:u32,
+/* ELF_ADMISSION_LEDGER_END */
     request:RequestHandle,local:Address,peer:Address,sequence:u32,
     pub attempts:u32,pub first_failure:Option<ElfWindowSnapshot>,pub last_failure:Option<ElfWindowSnapshot>,
     pub admitted:Option<ElfWindowSnapshot>,pub receipts:[Option<ElfWindowReceipt>;4],
@@ -30,7 +41,14 @@ pub struct ElfWindowTrace {
     #[cfg(feature="sunfish-elf-writer-trace")]
     pub writer:ElfWriterTrace,
 }
+/* ELF_ADMISSION_LEDGER_BEGIN */
+#[cfg(not(feature="sunfish-elf-admission-ledger"))]
+/* ELF_ADMISSION_LEDGER_END */
 const _:()={assert!(::core::mem::size_of::<ElfWindowTrace>()<=3072);};
+/* ELF_ADMISSION_LEDGER_BEGIN */
+#[cfg(feature="sunfish-elf-admission-ledger")]
+const _:()={assert!(::core::mem::size_of::<ElfWindowTrace>()<=4096);};
+/* ELF_ADMISSION_LEDGER_END */
 impl Session {
     #[cfg(feature="sunfish-elf-tx-slots")]
     pub(super) fn elf_window_request_matches(&self,h:RequestHandle)->bool{self.elf_window.as_ref().is_some_and(|w|w.request==h)}
@@ -38,7 +56,13 @@ impl Session {
     pub(super) fn start_elf_window(&mut self,h:RequestHandle,index:usize){
         if self.elf_window.is_some(){return;}
         let b=&self.receive[index].bytes;
-        self.elf_window=Some(ElfWindowTrace{request:h,local:Address{node:word(b,24),port:word(b,28)},peer:Address{node:word(b,8),port:word(b,12)},sequence:0,
+        self.elf_window=Some(ElfWindowTrace{/* ELF_ADMISSION_LEDGER_BEGIN */
+            #[cfg(feature="sunfish-elf-admission-ledger")]
+            ledger:[None;8],
+            #[cfg(feature="sunfish-elf-admission-ledger")]
+            ledger_omitted:0,
+/* ELF_ADMISSION_LEDGER_END */
+request:h,local:Address{node:word(b,24),port:word(b,28)},peer:Address{node:word(b,8),port:word(b,12)},sequence:0,
             attempts:0,first_failure:None,last_failure:None,admitted:None,receipts:[None;4],receipt_count:0,receipt_omitted:0,last_before_admission:None,flags:1,finished:false,
             #[cfg(feature="sunfish-elf-writer-trace")]
             writer:ElfWriterTrace::default()});
@@ -73,6 +97,10 @@ impl Session {
             && route.source==c.local && route.destination==c.peer && route.service==Service::ServiceRegistry)else{return;};
         let mut snapshot=self.elf_window_snapshot(c,reason);snapshot.at=self.intent_ack_clock.map(|f|f());
         let c=self.elf_window.as_mut().unwrap();c.sequence=c.sequence.saturating_add(1);snapshot.sequence=c.sequence;c.attempts=c.attempts.saturating_add(1);
+/* ELF_ADMISSION_LEDGER_BEGIN */
+        #[cfg(feature="sunfish-elf-admission-ledger")]
+        ledger::record(&mut c.ledger,&mut c.ledger_omitted,c.attempts,snapshot);
+/* ELF_ADMISSION_LEDGER_END */
         if reason==0 {c.admitted=Some(snapshot);c.flags|=4;c.last_before_admission=c.receipts.iter().flatten().max_by_key(|r|r.sequence).map(|r|r.transaction);}
         else {c.first_failure.get_or_insert(snapshot);c.last_failure=Some(snapshot);c.flags|=2;}
     }

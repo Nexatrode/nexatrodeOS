@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* ELF_ADMISSION_LEDGER_BEGIN */
+#[cfg(feature="sunfish-elf-admission-ledger")]
+#[path="pixel_mpss_elf_admission_ledger.rs"]
+mod admission_ledger;
+/* ELF_ADMISSION_LEDGER_END */
 /* EFS_PAIR_FIFO_BEGIN */
 #[cfg(feature="sunfish-elf-release-fifo")]
 #[path="pixel_mpss_elf_release_fifo.rs"]
@@ -57,6 +62,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* ELF_ADMISSION_LEDGER_BEGIN */
+  #[cfg(feature="sunfish-elf-admission-ledger")]
+  {self.show_elf_admission_ledger(d,owner);return;}
+/* ELF_ADMISSION_LEDGER_END */
 /* EFS_PAIR_FIFO_BEGIN */
   #[cfg(feature="sunfish-elf-release-fifo")]
   {self.show_elf_release_fifo(d,owner);return;}

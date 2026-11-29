@@ -1,0 +1,22 @@
+# ELF admission ledger
+
+IMG_9847 completed both retained EFS replies before close and several seconds before the first full-pool ELF attempt. A QRTR credit later freed slot0. ELF made five admission attempts, two rejected for capacity. Two other failed checks are therefore missing from the settled panel's chronology. First/last failure snapshots already exist, but can hide a transition between earlier gates. Older IMG_9838 showed an unpublished transaction4 before capacity; IMG_9843 admitted first try; IMG_9845 waited in admission then publication. Those are alternatives to distinguish, not a reconstructed explanation for IMG_9847's1793.504ms before first capacity rejection.
+
+`sunfish-elf-admission-ledger` inherits the complete ELF RELEASE FIFO profile. The only Core addition copies the already-timestamped `ElfWindowSnapshot` at its existing normal admission observation. It retains eight attempts; after overflow, first four and latest four survive and omission count saturates. Sequence values include intervening receipt events. Success is retained as reason0. Existing first/last/admitted snapshots, receipts, EFS windows and reservation matches remain intact. No new status observation, FIFO sample, clock call, writer turn, queue exception, QRTR credit, retirement rule, capability or server policy is added. Capture storage and passive snapshot-copy overhead increase; this is not claimed to have zero runtime cost.
+
+The **ELF ADMISSION LEDGER** panel combines receive-end/registry-entry/selection clocks, transaction3 publication/read/receipt and transaction4 publication/completion, both EFS publication/completion/close clocks, first/last full-pool and real first-free metadata, every retained attempt with both older owners, capacity retry and ELF publication outcome. All numbers are hexadecimal; FFFFFFFF is unavailable. Every numeric row fits the actual1080px display width in both framebuffers.
+
+Each attempt has two rows. `TRY AT SEQUENCE REASON COUNT GATES` holds its timestamp, event sequence, queue reason, same-peer owner count and aggregate owner gates. Reason0 is admission; reason1 is same-peer eligibility/ownership; reason2 is no ordinary transmit slot. Other reason codes follow the existing queue checks, not a new classification. `OWNER A TXN_FLAGS_KIND ID OWNER B ID` has four fields: A packed transaction/flags/kind, A full32-bit intent, B packed transaction/flags/kind, B full32-bit intent. Packing is transaction<<16 | flags<<8 | kind. Missing owners remain all-ones. Owner flags preserve started1, fully published2, GLINK done4, local QRTR condition satisfied8, remote slot16, reference token32. Gates remain the existing observer bits; they do not independently authorize admission.
+
+The actual Core replay produces unpublished transaction4→ordinary full pool→real transaction3 retirement→successful ELF admission. All three observations, owner identities, receipt sequence gaps, absence of invented timestamps and reset are checked. Additional bounded-storage tests retain eight distinct snapshots, opening/tail windows and saturated omissions. Functional removal controls must compile and fail when the observation hook, tail preservation, omission accounting or display attribution is removed. Existing fault/backpressure/order/credit replays remain in the regression suites. The old verified parent binaries were also rerun against five relevant EFS, unpublished-owner, reference-credit and full-slot cases; this is a replay comparison, not a handset-time reconstruction.
+
+The selected nested runtime handoff stack is audited against the existing5MiB stack with262144 bytes required headroom. This is not a whole-program worst-case proof; indirect descendants and TLS are excluded. Private manifest and logs bind source, host binaries, image, stack audit, capability mutations, SDK/CapDL reproduction and committed-source byte-identical rebuild. The first boot will test the physical outcome; faster ELF alone is not a proven Wi-Fi prerequisite or a Wi-Fi completion claim.
+
+After verification, boot temporarily from a cold bootloader:
+
+```sh
+"$HOME/Library/Android/sdk/platform-tools/fastboot" -s 02281FQC200058 boot \
+ /Volumes/untitled/sel4-personal-os/.cache/sunfish-native-wifi/private/native-elf-admission-ledger-v1/fastboot.img
+```
+
+Wait at least a minute and photograph the settled ELF ADMISSION LEDGER panel. No device commands are run by the agent. See [IMG_9847 evidence](sunfish-elf-release-fifo-IMG_9847.md) and [the earlier boundary](sunfish-elf-wlan-boundary-IMG_9838.md).
