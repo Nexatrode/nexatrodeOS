@@ -9,7 +9,7 @@ fn early_query(rid:u32)->Vec<u8>{let mut q=servreg_query_datagram_with_transacti
 #[test]
 fn early_elf_services_before_control_backlog_with_ordered_grant(){
  for clock in [false,true]{let(p,mut o,mut r,rid)=early_setup(true);if clock{o.set_rmtfs_event_clock(||1000);}
- p.push(&early_query(rid));full_rx_backlog(&p,None);r.capture(1<<4).unwrap();let g=r.dispatch(&mut o).unwrap();assert_eq!(g.requests,1);assert!(g.deferred);assert_eq!(o.elf_receive_handoff_trace(),[3,1,1]);assert!(r.report().continuation_pending);assert_eq!(o.dispatch_service_registry_step(&mut r),Ok(qcom_modem_owner::ServiceProgress::ReplyQueued));
+ p.push(&early_query(rid));full_rx_backlog(&p,None);r.capture(1<<4).unwrap();let g=r.dispatch(&mut o).unwrap();assert_eq!(g.requests,1);assert_eq!(g.received,1,"the service handoff precedes the remaining RX backlog");assert!(g.deferred);assert_eq!(o.elf_receive_handoff_trace(),[3,1,1]);assert!(r.report().continuation_pending);assert_eq!(o.dispatch_service_registry_step(&mut r),Ok(qcom_modem_owner::ServiceProgress::ReplyQueued));
  assert!(r.dispatch_queued_elf_reply(&mut o).unwrap());for _ in 0..8{r.dispatch(&mut o).unwrap();if o.elf_window_trace().unwrap().writer.finished{break;}}
  assert!(o.elf_window_trace().unwrap().writer.finished);assert!(o.service_registry_trace().elf_exchange.unwrap().qmi_matches_reference);
  let c=full_rx_commands(&p.take_tx());let ad=c.iter().position(|c|*c==5).unwrap();let ack=c.iter().position(|c|*c==8).unwrap();assert!(c.contains(&9));assert!(ad<ack,"{c:?}");assert_eq!(o.elf_receive_handoff_trace(),[3,1,1]);assert!(o.enable_elf_receive_handoff().is_err());}
