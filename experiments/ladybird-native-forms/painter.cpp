@@ -1,0 +1,230 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#include "paint.h"
+#include "frame.h"
+#include "native_css.h"
+#include "parser_bridge.h"
+#include <AK/Vector.h>
+#include <AK/StringBuilder.h>
+#include <LibJS/Script.h>
+#include <LibJS/Runtime/ValueInlines.h>
+#include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Element.h>
+#include <LibWeb/HTML/Navigable.h>
+#include <LibWeb/HTML/HTMLAnchorElement.h>
+#include <LibWeb/HTML/HTMLInputElement.h>
+#include <LibWeb/HTML/HTMLButtonElement.h>
+#include <LibWeb/HTML/HTMLFormElement.h>
+#include <LibWeb/UIEvents/KeyboardEvent.h>
+#include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/UIEvents/FocusEvent.h>
+#include <LibWeb/UIEvents/InputEvent.h>
+#include <LibWeb/Bindings/InputEvent.h>
+#include <LibWeb/Bindings/Intrinsics.h>
+#include <LibWeb/Bindings/Event.h>
+#include <LibWeb/HTML/AttributeNames.h>
+#include <LibGC/Root.h>
+#include <LibURL/Parser.h>
+#include <LibWeb/Layout/LayoutState.h>
+#include <LibWeb/Layout/Viewport.h>
+#include <LibWeb/Layout/Box.h>
+#include <LibWeb/Platform/FontPlugin.h>
+#include <LibGfx/TextLayout.h>
+#include <stdio.h>
+extern "C" {
+void paint_clip(int,int,int,int);void paint_rect(float,float,float,float,uint32_t);
+void paint_glyph(float,float,float,unsigned,uint32_t);void paint_begin();unsigned paint_end();uint64_t paint_hash();
+unsigned paint_present();
+int paint_reject_invalid();
+}
+namespace NativePaint {
+struct Command {bool glyph;float x,y,w,h;uint32_t color,id;};
+static Vector<Command> commands;
+static bool enabled;
+static unsigned capture_count;
+static float viewport_width=696;
+struct Hit {float x,y,w,h;String href;};
+static Vector<Hit> hits;
+struct ControlHit {float x,y,w,h;String id;};
+static Vector<ControlHit> controls;
+static void setup_forms(Web::DOM::Document&);static bool form_key(unsigned,int,int);static void click_control(Web::DOM::Element&);static void press_control(Web::DOM::Element&);static void release_control(Web::DOM::Element*);
+static GC::Root<Web::DOM::Document> active_document;
+static GC::Root<Web::DOM::Element> mouse_down_target;
+static Vector<unsigned> history;
+static unsigned page_id,generation;
+static float scroll_y;
+static float maximum_scroll;
+static int pointer_x=10,pointer_y=10;
+static bool address_focused,select_all;
+static char address_text[128]="nexatrode://local/first-page";
+static const char* status_text="Click a link, scroll, or type a local address";
+static void load_page(unsigned,bool);
+static uint32_t color(Gfx::Color c){return uint32_t(c.alpha())<<24|uint32_t(c.red())<<16|uint32_t(c.green())<<8|c.blue();}
+static void rect(float x,float y,float w,float h,uint32_t c){if((c>>24) && w>0 && h>0){VERIFY(commands.size()<32768);commands.append({false,x,y,w,h,c,0});}}
+void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& viewport){
+ if(!enabled)return;commands.clear();hits.clear();controls.clear();unsigned boxes=0,glyphs=0;float bottom=346;
+ viewport.for_each_in_inclusive_subtree_of_type<Web::Layout::Box>([&](auto const& box){
+  VERIFY(++boxes<=2048);auto const& used=state.get(box);auto origin=used.cumulative_offset();
+  auto x=origin.x().to_float(),y=origin.y().to_float();auto const& style=box.computed_values();
+  float l=(used.border_box_left()-used.padding_left).to_float(),r=(used.border_box_right()-used.padding_right).to_float(),t=(used.border_box_top()-used.padding_top).to_float(),b=(used.border_box_bottom()-used.padding_bottom).to_float();
+  float bx=x-used.border_box_left().to_float(),by=y-used.border_box_top().to_float(),bw=used.border_box_width().to_float(),bh=used.border_box_height().to_float();
+  bottom=max(bottom,by+bh);
+  if(auto* element=as_if<Web::DOM::Element>(box.dom_node());element && (is<Web::HTML::HTMLInputElement>(*element)||is<Web::HTML::HTMLButtonElement>(*element))){VERIFY(controls.size()<16);controls.append({bx,by,bw,bh,element->id().value().to_string()});}
+  rect(bx,by,bw,bh,color(style.background_color()));
+  rect(bx,by,bw,t,color(style.border_top().color));rect(bx,by+bh-b,bw,b,color(style.border_bottom().color));
+  rect(bx,by,l,bh,color(style.border_left().color));rect(bx+bw-r,by,r,bh,color(style.border_right().color));
+  for(auto const& line:used.line_boxes)for(auto const& fragment:line.fragments()){
+   auto run=fragment.glyph_run();if(!run)continue;VERIFY(fragment.writing_mode()==Web::CSS::WritingMode::HorizontalTb);
+   auto off=fragment.offset();auto baseline=y+off.y().to_float()+fragment.baseline().to_float();
+   auto const& font=run->font();auto c=color(fragment.layout_node().computed_values().color());
+   auto* dom=fragment.layout_node().dom_node();
+   for(auto element=dom ? dom->parent_element() : nullptr;element;element=element->parent_element()){
+    if(auto* anchor=as_if<Web::HTML::HTMLAnchorElement>(*element)){
+     VERIFY(hits.size()<128);hits.append({x+off.x().to_float(),y+off.y().to_float(),fragment.width().to_float(),fragment.height().to_float(),anchor->href()});break;
+    }
+   }
+   for(auto const& glyph:run->glyphs()){
+    VERIFY(++glyphs<16384 && commands.size()<32768);
+    commands.append({true,x+off.x().to_float()+glyph.position.x(),baseline+glyph.position.y()+font.pixel_metrics().ascent,font.pixel_size(),0,c,glyph.glyph_id});
+   }
+  }
+  return Web::TraversalDecision::Continue;
+ });
+ maximum_scroll=max(0.f,bottom-346);++capture_count;printf("PAINT|CAPTURE|%u|boxes=%u|glyphs=%u|commands=%zu\n",capture_count,boxes,glyphs,commands.size());
+ VERIFY(boxes>3 && glyphs>40);
+}
+static void text(float x,float baseline,float size,StringView utf8,uint32_t c){
+ // FontPlugin accepts points; this host decoration requests CSS pixel sizes.
+ auto font=Web::Platform::FontPlugin::the().default_font(size*.75f);auto string=Utf16String::from_utf8(utf8);
+ auto run=Gfx::shape_text({},0,string.utf16_view(),*font,Gfx::GlyphRun::TextType::Ltr);
+ for(auto const& g:run->glyphs())paint_glyph(x+g.position.x(),baseline+g.position.y()+font->pixel_metrics().ascent,font->pixel_size(),g.glyph_id,c);
+}
+static uint64_t render(unsigned phase,float scroll){
+ paint_begin();paint_rect(0,0,800,500,0xff081b2c);
+ // Native window decoration is outside the HTML content, like a browser host.
+ auto window_width=viewport_width+32;float wx=(800-window_width)/2,wy=22;
+ paint_rect(wx+4,wy+7,window_width,456,0xff04121f);paint_rect(wx,wy,window_width,456,0xffb7d8e7);
+ paint_rect(wx+1,wy+1,window_width-2,454,0xfff7f9fd);paint_rect(wx+1,wy+1,window_width-2,39,0xff102b40);
+ paint_rect(wx+17,wy+17,8,8,0xff69e0d2);text(wx+36,wy+26,14,"Ladybird"sv,0xffe6f4fa);
+ text(wx+118,wy+26,11,"Native on NexatrodeOS"sv,0xffa2bfce);
+ paint_rect(wx+1,wy+40,window_width-2,29,0xffe8eef6);
+ text(wx+12,wy+59,11,"Back"sv,history.is_empty()?0xff9aabb9:0xff305b77);
+ text(wx+54,wy+59,11,"Reload"sv,0xff305b77);
+ paint_rect(wx+110,wy+44,window_width-122,21,address_focused?0xff38b8c9:0xffb9cfdd);
+ paint_rect(wx+111,wy+45,window_width-124,19,address_focused&&select_all?0xffd7f1f6:0xfff9fcff);
+ paint_clip(int((wx+112)*2),int((wy+44)*2),int((window_width-125)*2),44);
+ text(wx+118,wy+59,11,StringView{address_text,__builtin_strlen(address_text)},0xff305b77);
+ paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);
+ float ox=wx+16,oy=wy+70;paint_clip(int(ox*2),int(oy*2),int(viewport_width*2),692);
+ paint_rect(ox,oy,viewport_width,346,0xfff7f9fd);
+ for(auto const& c:commands)if(c.glyph)paint_glyph(ox+c.x,oy+c.y-scroll,c.w,c.id,c.color);else paint_rect(ox+c.x,oy+c.y-scroll,c.w,c.h,c.color);
+ for(auto const& hit:controls){auto element=active_document->get_element_by_id(MUST(FlyString::from_utf8(hit.id.bytes_as_string_view())));
+  if(auto* input=as_if<Web::HTML::HTMLInputElement>(element.ptr())){auto value=input->value().to_utf8_but_should_be_ported_to_utf16();text(ox+hit.x+8,oy+hit.y-scroll+22,15,value.bytes_as_string_view(),0xff23374f);}
+  if(element.ptr()==active_document->active_element()){paint_rect(ox+hit.x,oy+hit.y-scroll,hit.w,2,0xff148991);paint_rect(ox+hit.x,oy+hit.y-scroll+hit.h-2,hit.w,2,0xff148991);}
+ }
+ paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);paint_rect(wx+1,wy+416,window_width-2,39,0xffe8eef6);
+ text(wx+16,wy+440,11,StringView{status_text,__builtin_strlen(status_text)},0xff45627c);
+ text(33,493,10,"Disposable UTM - no wallet, chats, disk or network"sv,0xff86a9bd);
+ // Focused, window-local cursor. The browser sees no raw input queue.
+ for(int row=0;row<12;++row)paint_rect(pointer_x,pointer_y+row,1+row/2,1,0xff3eeaff);
+ auto revision=paint_end();VERIFY(paint_present()==0);
+ auto hash=paint_hash();printf("PAINT|FRAME|phase=%u|revision=%u|hash=%llu|width=%.0f|scroll=%.0f\n",phase,revision,(unsigned long long)hash,viewport_width,scroll);return hash;
+}
+static void wait_capture(){uint64_t start,f,n;asm volatile("mrs %0,cntpct_el0":"=r"(start));asm volatile("mrs %0,cntfrq_el0":"=r"(f));do{asm volatile("mrs %0,cntpct_el0":"=r"(n));}while(n-start<f*3);}
+static unsigned script_count;
+static void script(Web::DOM::Document& doc,StringView source){printf("FORMS|SCRIPT-CHECK|n=%u\n",++script_count);auto parsed=JS::Script::parse(source,doc.realm(),"native-visible-page"sv);VERIFY(!parsed.is_error());auto value=doc.vm().run(*parsed.release_value());VERIFY(!value.is_error());VERIFY(value.release_value().to_boolean());}
+static const char* page_url(unsigned id){return id?"nexatrode://local/second-page":"nexatrode://local/first-page";}
+static void load_page(unsigned id,bool remember){
+ auto& doc=*active_document;VERIFY(id<=1);
+ if(remember && id!=page_id){if(history.size()==16)history.remove(0);history.append(page_id);}
+ page_id=id;scroll_y=0;address_focused=select_all=false;__builtin_strcpy(address_text,page_url(id));
+ mouse_down_target=nullptr;doc.set_focused_area(nullptr);doc.remove_all_children();auto url=URL::Parser::basic_parse(StringView{address_text,__builtin_strlen(address_text)});VERIFY(url.has_value());doc.set_url(url.release_value());
+ auto html=id?R"HTML(<!doctype html><html><head><title>Second local page</title></head><body>
+ <p id="kicker">LADYBIRD / INTERACTIVE NATIVE BROWSER</p><h1>Second local page.</h1>
+ <p>The click opened another packaged HTML document. The DOM, styles, line layout and pixels were rebuilt natively.</p>
+ <div id="card"><h2>Try the address field</h2><p>Click the address, or press Ctrl+L. Type nexatrode://local/first-page and press Enter.</p><p><a id="next" href="nexatrode://local/first-page">Return to the first local page</a></p></div>
+ <p>Back, Alt+Left and the address field use the native host's bounded local history. Reload rebuilds this document.</p>
+ <p>Only the two packaged local pages can open. There is no disk or network access.</p></body></html>)HTML":R"HTML(<!doctype html><html><head><title>Native DOM forms</title></head><body>
+ <p id="kicker">LADYBIRD / NATIVE DOM EVENTS</p><h1>Native forms.</h1>
+ <form id="entry"><p>Name</p><input id="name" type="text" value="Ada">
+ <p>City</p><input id="city" type="text" value="Paris">
+ <button id="save" type="submit">Save locally</button><button id="reset" type="reset">Reset form</button>
+ <input id="fixed" type="text" readonly value="Read only"><button id="locked" type="button" disabled>Disabled button</button>
+ </form><p id="result">Ready for input.</p>
+ <p>Click or Tab to focus. Type in the real text fields. Save uses a local JavaScript submit handler.</p>
+ <p>Cancel tests: x is canceled by keydown; ! is canceled by beforeinput.</p>
+ <div id="card"><h2>Local navigation</h2><p><a id="next" href="nexatrode://local/second-page">Open the second local page</a></p></div>
+ <p id="bottom">Forms stay local. No disk, network or saved data.</p></body></html>)HTML";
+ NativeHTML::parse(doc,StringView{html,__builtin_strlen(html)},false);
+ NativeCSS::install_ua(doc,"html,body,div,p,h1,h2,form,input,button{display:block;}head,title,script,style{display:none;}span,a{display:inline;}"sv);
+ NativeCSS::install(doc,R"CSS(body{font-family:sans-serif;font-size:17px;color:#23374f;background-color:#f7f9fd;margin-left:22px;margin-right:22px;margin-top:18px;}
+ p{margin-top:0px;margin-bottom:16px;}h1{font-size:32px;margin-top:0px;margin-bottom:15px;}h2{font-size:21px;margin-top:0px;margin-bottom:12px;}
+ #kicker{font-size:11px;color:#177d87;margin-bottom:13px;}a{color:#0876a4;}
+ #card{background-color:#e6f0f8;padding-left:18px;padding-right:18px;padding-top:16px;padding-bottom:5px;border-left-width:3px;border-left-style:solid;border-left-color:#2fb6ad;margin-bottom:20px;}
+ input,button{display:block;appearance:none;box-sizing:border-box;width:360px;height:36px;margin-bottom:12px;padding-left:8px;padding-top:6px;border-width:1px;border-style:solid;border-color:#a0b7c8;background-color:#e6f0f8;}button{background-color:#d5efeb;}
+ )CSS"sv);
+ doc.navigable()->set_viewport_size({696,346});doc.update_layout(Web::DOM::UpdateLayoutReason::Debugging);
+ auto anchor=doc.get_element_by_id("next"_fly_string);VERIFY(anchor && is<Web::HTML::HTMLAnchorElement>(*anchor));
+ script(doc,id?"document.getElementById('next').href==='nexatrode://local/first-page'"sv:"document.getElementById('next').href==='nexatrode://local/second-page'"sv);
+ if(!id)setup_forms(doc);
+ doc.heap().collect_garbage();VERIFY(!hits.is_empty());
+ status_text="Local page ready - mouse and keyboard connected";++generation;
+ printf("BROWSER|PAGE|id=%u|generation=%u|links=%zu\n",page_id,generation,hits.size());render(100,scroll_y);
+ for(auto const& c:controls)printf("FORMS|BOX|id=%s|x=%.2f|y=%.2f|w=%.2f|h=%.2f\n",c.id.to_byte_string().characters(),c.x,c.y,c.w,c.h);
+ auto const& hit=hits.first();printf("BROWSER|LINK-BOX|x=%.2f|y=%.2f|w=%.2f|h=%.2f\n",hit.x,hit.y,hit.w,hit.h);
+}
+static void navigate(){
+ if(!__builtin_strcmp(address_text,page_url(0)))load_page(0,true);
+ else if(!__builtin_strcmp(address_text,page_url(1)))load_page(1,true);
+ else{status_text="Only the two packaged local pages are available";printf("BROWSER|BLOCKED|unprovided-local-address\n");render(100,scroll_y);}
+}
+static void back(){if(!history.is_empty()){auto id=history.take_last();load_page(id,false);printf("BROWSER|BACK\n");}}
+static char ascii(unsigned code,bool shifted){
+ const char* row=nullptr;unsigned at=0;
+ if(code>=16&&code<=25){row="qwertyuiop";at=code-16;}else if(code>=30&&code<=38){row="asdfghjkl";at=code-30;}else if(code>=44&&code<=50){row="zxcvbnm";at=code-44;}
+ if(row){char c=row[at];return shifted?c-32:c;}
+ if(code>=2&&code<=11)return (shifted?"!@#$%^&*()":"1234567890")[code-2];
+ switch(code){case 12:return shifted?'_':'-';case 13:return shifted?'+':'=';case 26:return shifted?'{':'[';case 27:return shifted?'}':']';case 39:return shifted?':':';';case 51:return shifted?'<':',';case 52:return shifted?'>':'.';case 53:return shifted?'?':'/';case 57:return ' ';default:return 0;}
+}
+#include "forms.inc"
+void input(unsigned kind,int a,int b,int flags){
+ if(!active_document)return;
+ if(kind==1){pointer_x=a/2;pointer_y=b/2;render(100,scroll_y);return;}
+ if(kind==5){mouse_down_target=nullptr;address_focused=select_all=false;if(!page_id)focus_control(nullptr);return;}
+ if(kind==2){float x=pointer_x,y=pointer_y;
+  if(!a){Web::DOM::Element* target=nullptr;if(!page_id && x>=52&&x<748&&y>=92&&y<438)for(auto const& hit:controls)if(x-52>=hit.x && x-52<hit.x+hit.w && y-92+scroll_y>=hit.y && y-92+scroll_y<hit.y+hit.h)target=active_document->get_element_by_id(MUST(FlyString::from_utf8(hit.id.bytes_as_string_view()))).ptr();release_control(target);return;}
+  if(y>=62 && y<91){if(x>=44&&x<85){back();return;}if(x>=87&&x<140){load_page(page_id,false);printf("BROWSER|RELOAD\n");return;}if(x>=146&&x<751){address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");render(100,scroll_y);return;}}
+  address_focused=select_all=false;
+  if(!page_id && x>=52&&x<748&&y>=92&&y<438)for(auto const& hit:controls)if(x-52>=hit.x && x-52<hit.x+hit.w && y-92+scroll_y>=hit.y && y-92+scroll_y<hit.y+hit.h){auto element=active_document->get_element_by_id(MUST(FlyString::from_utf8(hit.id.bytes_as_string_view())));VERIFY(element);press_control(*element);return;}
+  if(x>=52&&x<748&&y>=92&&y<438)for(auto const& hit:hits)if(x-52>=hit.x && x-52<hit.x+hit.w && y-92+scroll_y>=hit.y && y-92+scroll_y<hit.y+hit.h){
+    VERIFY(hit.href.bytes_as_string_view().length()<sizeof(address_text));__builtin_memcpy(address_text,hit.href.bytes_as_string_view().characters_without_null_termination(),hit.href.bytes_as_string_view().length());address_text[hit.href.bytes_as_string_view().length()]=0;printf("BROWSER|LINK-CLICK\n");navigate();return;}
+  render(100,scroll_y);return;
+ }
+ if(kind==4){scroll_y=max(0.f,min(maximum_scroll,scroll_y-a*45.f));printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);return;}
+ if(kind!=3)return;
+ if(b && (((flags&2)&&(a==38||a==19)) || ((flags&4)&&a==105))){}
+ else if(!page_id && !address_focused && form_key(a,b,flags))return;
+ if(!b)return;bool ctrl=flags&2,shift=flags&1,alt=flags&4;
+ if(ctrl && a==38){address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");render(100,scroll_y);return;}
+ if(ctrl && a==19){load_page(page_id,false);printf("BROWSER|RELOAD\n");return;}
+ if(alt && a==105){back();return;}
+ if(address_focused){
+  if(ctrl && a==30)select_all=true;
+  else if(a==1){address_focused=select_all=false;__builtin_strcpy(address_text,page_url(page_id));}
+  else if(a==28){navigate();return;}
+  else if(a==14){auto n=__builtin_strlen(address_text);if(select_all){address_text[0]=0;select_all=false;}else if(n)address_text[n-1]=0;}
+  else if(!ctrl&&!alt){char c=ascii(a,shift);if(c){if(select_all){address_text[0]=0;select_all=false;}auto n=__builtin_strlen(address_text);if(n+1<sizeof(address_text)){address_text[n]=c;address_text[n+1]=0;}}}
+  render(100,scroll_y);return;
+ }
+ if(a==103 || a==104)scroll_y=max(0.f,scroll_y-(a==104?220:35));
+ else if(a==108 || a==109)scroll_y=min(maximum_scroll,scroll_y+(a==109?220:35));
+ else if(a==102)scroll_y=0;else if(a==107)scroll_y=maximum_scroll;else return;
+ printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);
+}
+void demo(Web::DOM::Document& doc,Web::Page&){
+ VERIFY(paint_reject_invalid());printf("PAINT|CHECK|five-invalid-frame-requests-rejected\n");
+ auto idna=URL::Parser::basic_parse("https://bücher.example/"sv);VERIFY(idna.has_value() && idna->serialize()=="https://xn--bcher-kva.example/"sv);
+ VERIFY(!URL::Parser::basic_parse("http://[invalid]/"sv).has_value());printf("BROWSER|CHECK|native-URL-IDNA-and-invalid-host\n");
+ active_document=&doc;enabled=true;load_page(0,false);printf("BROWSER|READY|interactive-local-forms\n");
+}
+}
+extern "C" void native_browser_event(unsigned kind,int a,int b,int flags){NativePaint::input(kind,a,b,flags);}
