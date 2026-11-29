@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='17f15b3c'
+from sunfish_elf_queued_writer_source_test import without_queued_writer
 def without_early(path,s):
+ s=without_queued_writer(path,s)
  s=re.sub(r'/\* ELF_EARLY_SERVICE_BEGIN \*/\n.*?/\* ELF_EARLY_SERVICE_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-elf-early-service = ["sunfish-elf-full-rx-turn"]\n','')
  return s

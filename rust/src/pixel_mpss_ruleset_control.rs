@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* ELF_QUEUED_WRITER_BEGIN */
+#[cfg(feature="sunfish-elf-queued-writer-panel")]
+#[path="pixel_mpss_elf_queued_writer.rs"]
+mod elf_queued_writer;
+/* ELF_QUEUED_WRITER_END */
 /* ELF_EARLY_SERVICE_BEGIN */
 #[cfg(feature="sunfish-elf-early-service")]
 #[path="pixel_mpss_elf_early_service.rs"]
@@ -42,6 +47,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* ELF_QUEUED_WRITER_BEGIN */
+  #[cfg(feature="sunfish-elf-queued-writer-panel")]
+  {self.show_elf_queued_writer(d,owner);return;}
+/* ELF_QUEUED_WRITER_END */
 /* ELF_EARLY_SERVICE_BEGIN */
   #[cfg(feature="sunfish-elf-early-service")]
   {self.show_elf_early_service(d,owner);return;}
