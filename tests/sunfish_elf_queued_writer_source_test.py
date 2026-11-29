@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='606c7705'
+from sunfish_elf_admission_pool_source_test import without_admission_pool
 def without_queued_writer(path,s):
+ s=without_admission_pool(path,s)
  s=re.sub(r'/\* ELF_QUEUED_WRITER_BEGIN \*/\n.*?/\* ELF_QUEUED_WRITER_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-elf-queued-writer-panel = ["sunfish-elf-early-service"]\n','')
  return s
