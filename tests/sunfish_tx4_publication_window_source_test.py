@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='22786a58'
+from sunfish_tx4_prearm_ops_source_test import without_prearm_ops
 def without_tx4_window(path,s):
+ s=without_prearm_ops(path,s)
  s=re.sub(r'/\* TX4_PUBLICATION_WINDOW_BEGIN \*/\n.*?/\* TX4_PUBLICATION_WINDOW_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-tx4-publication-window = ["sunfish-elf-admission-ledger"]\n','')
  return s

@@ -165,6 +165,11 @@ pub trait Io {
         #[cfg(feature="sunfish-wlan-elf-phase-io")] {self.elf_io_totals()}
         #[cfg(not(feature="sunfish-wlan-elf-phase-io"))] {None}
     }
+/* TX4_PREARM_OPS_BEGIN */
+    /// CPU-only counts for the completed matching pre-arm window; no hardware observation.
+    #[cfg(feature="sunfish-tx4-prearm-ops")]
+    fn registry_prearm_operations(&self)->Option<[u32;11]>{None}
+/* TX4_PREARM_OPS_END */
     /// Only return counters when the native profiler is enabled for this call.
     #[cfg(feature = "sunfish-tftp-reserved-writer-io")]
     fn reserved_io_totals(&self) -> Option<[u64; 12]> { None }
@@ -1197,6 +1202,11 @@ impl RegistryPrearmIo {
 }
 
 
+/* TX4_PREARM_OPS_BEGIN */
+#[cfg(feature="sunfish-tx4-prearm-ops")]
+#[path="qcom_prearm_operation_delta.rs"]
+mod prearm_operation_delta;
+/* TX4_PREARM_OPS_END */
 /// Small scalar projection: no TFTP payload, filenames or per-transfer snapshots.
 #[cfg(feature="sunfish-registry-tx3-wire-headers")]
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -2668,6 +2678,10 @@ impl<I: Io> Adapter<I> {
     }
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     pub fn registry_prearm_io(&self) -> Option<RegistryPrearmIo> { self.ring.prearm_io }
+/* TX4_PREARM_OPS_BEGIN */
+    #[cfg(feature="sunfish-tx4-prearm-ops")]
+    pub fn registry_prearm_operations(&self)->Option<[u32;11]>{self.ring.prearm_io.as_ref()?.arm?;self.ring.io.registry_prearm_operations()}
+/* TX4_PREARM_OPS_END */
 
     #[cfg(feature = "sunfish-wlan-elf-queue-trace")]
     pub fn registry_queue_pressure(&self, handle: &core::RequestHandle) -> Option<core::RegistryQueuePressure> {

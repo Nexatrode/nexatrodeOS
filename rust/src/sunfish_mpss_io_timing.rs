@@ -54,15 +54,38 @@ impl IoTiming {
 /// Four disjoint outer I/O categories for one diagnostic queue-to-arm window.
 #[cfg(feature="sunfish-registry-prearm-io-trace")]
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
-pub struct WindowTiming { total:[u64;4], seen:bool, enabled:bool }
+pub struct WindowTiming {/* TX4_PREARM_OPS_BEGIN */
+#[cfg(feature="sunfish-tx4-prearm-ops")]
+operations:[u64;7],
+#[cfg(feature="sunfish-tx4-prearm-ops")]
+operation_calls:[u32;11],
+#[cfg(feature="sunfish-tx4-prearm-ops")]
+invalid:bool,
+/* TX4_PREARM_OPS_END */
+ total:[u64;4], seen:bool, enabled:bool }
 #[cfg(feature="sunfish-registry-prearm-io-trace")]
 impl WindowTiming {
-    pub fn begin(&mut self){self.total=[0;4];self.seen=true;self.enabled=true;}
+    pub fn begin(&mut self){self.total=[0;4];/* TX4_PREARM_OPS_BEGIN */
+#[cfg(feature="sunfish-tx4-prearm-ops")]
+{self.operations=[0;7];self.operation_calls=[0;11];self.invalid=false;}
+/* TX4_PREARM_OPS_END */
+self.seen=true;self.enabled=true;}
     pub fn finish(&mut self){self.enabled=false;}
     pub fn enabled(&self)->bool{self.enabled}
+/* TX4_PREARM_OPS_BEGIN */
+    #[cfg(not(feature="sunfish-tx4-prearm-ops"))]
+/* TX4_PREARM_OPS_END */
     pub fn record(&mut self,category:usize,ticks:u64){if self.enabled{self.total[category]=self.total[category].saturating_add(ticks);}}
+/* TX4_PREARM_OPS_BEGIN */
+    #[cfg(not(feature="sunfish-tx4-prearm-ops"))]
+/* TX4_PREARM_OPS_END */
     pub fn snapshot(&self)->Option<[u64;12]>{self.seen.then(||[self.total[0],self.total[1],self.total[2],self.total[3],0,0,0,0,0,0,0,0])}
 }
+/* TX4_PREARM_OPS_BEGIN */
+#[cfg(feature="sunfish-tx4-prearm-ops")]
+#[path="sunfish_prearm_operation_timing.rs"]
+mod operations;
+/* TX4_PREARM_OPS_END */
 #[cfg(all(test,feature="sunfish-registry-prearm-io-trace"))]
 #[test]
 fn prearm_window_counter_is_independent_of_owner_scope_and_freezes_without_resetting_evidence(){

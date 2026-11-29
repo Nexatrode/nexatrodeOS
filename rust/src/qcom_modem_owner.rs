@@ -2281,6 +2281,10 @@ impl<I: Io> Owner<I> {
 /* RECEIPT_FIFO_END */
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     pub fn registry_prearm_io(&self) -> Option<fifo::RegistryPrearmIo> { self.adapter.registry_prearm_io() }
+/* TX4_PREARM_OPS_BEGIN */
+    #[cfg(feature="sunfish-tx4-prearm-ops")]
+    pub fn registry_prearm_operations(&self)->Option<[u32;11]>{self.adapter.registry_prearm_operations()}
+/* TX4_PREARM_OPS_END */
     pub fn service_registry_trace(&self) -> ServiceRegistryTrace {
         let trace = self.service_registry_trace;
         #[cfg(feature = "sunfish-wlan-elf-exchange-trace")]

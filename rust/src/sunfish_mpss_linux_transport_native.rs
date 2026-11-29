@@ -132,6 +132,12 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             let elapsed = clock().wrapping_sub(started);
             self.timing.record(category, elapsed);
             #[cfg(feature="sunfish-registry-prearm-io-trace")]
+/* TX4_PREARM_OPS_BEGIN */
+            #[cfg(feature="sunfish-tx4-prearm-ops")]
+            self.prearm_timing.record_operation(category,detail,elapsed);
+            #[cfg(feature="sunfish-registry-prearm-io-trace")]
+            #[cfg(not(feature="sunfish-tx4-prearm-ops"))]
+/* TX4_PREARM_OPS_END */
             self.prearm_timing.record(category, elapsed);
             #[cfg(feature = "sunfish-tftp-publish-op-observer")]
             if let Some(detail) = detail { self.timing.record_detail(detail, elapsed); }
@@ -268,6 +274,10 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> 
     fn registry_prearm_timing(&mut self,enabled:bool){if enabled{self.prearm_timing.begin();}else{self.prearm_timing.finish();}}
     #[cfg(all(feature="sunfish-registry-prearm-io-trace",feature="sunfish-native-startup-mpss-runtime"))]
     fn registry_prearm_totals(&self)->Option<[u64;12]>{self.clock.and(self.prearm_timing.snapshot())}
+/* TX4_PREARM_OPS_BEGIN */
+    #[cfg(feature="sunfish-tx4-prearm-ops")]
+    fn registry_prearm_operations(&self)->Option<[u32;11]>{self.clock.and(self.prearm_timing.completed_operation_calls())}
+/* TX4_PREARM_OPS_END */
     #[cfg(feature = "sunfish-tftp-reserved-writer-io")]
     fn reserved_io_totals(&self) -> Option<[u64; 12]> {
         self.timing.enabled().then(|| self.elf_io_totals()).flatten()

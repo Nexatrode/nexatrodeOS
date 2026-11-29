@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* TX4_PREARM_OPS_BEGIN */
+#[cfg(feature="sunfish-tx4-prearm-ops")]
+#[path="pixel_mpss_tx4_prearm_ops.rs"]
+mod tx4_prearm_ops;
+/* TX4_PREARM_OPS_END */
 /* TX4_PUBLICATION_WINDOW_BEGIN */
 #[cfg(feature="sunfish-tx4-publication-window")]
 #[path="pixel_mpss_tx4_publication_window.rs"]
@@ -67,6 +72,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* TX4_PREARM_OPS_BEGIN */
+  #[cfg(feature="sunfish-tx4-prearm-ops")]
+  {self.show_tx4_prearm_ops(d,owner);return;}
+/* TX4_PREARM_OPS_END */
 /* TX4_PUBLICATION_WINDOW_BEGIN */
   #[cfg(feature="sunfish-tx4-publication-window")]
   {self.show_tx4_publication_window(d,owner);return;}
