@@ -1,0 +1,55 @@
+{
+  "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+  "upstream_document_constructed_and_initialized": true,
+  "scope": "Actual upstream Document startup; limited headless realm, embedded TrueType metrics and empty stylesheet profile",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "storage": false,
+  "network": false,
+  "positive_cold_boots": 3,
+  "checks_per_positive_boot": 7,
+  "positive_checks": [
+    "real-embedded-TrueType-metrics",
+    "native-principal-realm-and-page",
+    "upstream-Document-constructed-and-initialized",
+    "generated-Document-and-Node-properties",
+    "Document-GC-and-limited-authority",
+    "native-HTML-task-loop",
+    "real-empty-stylesheet-and-font-set-after-GC"
+  ],
+  "negative_cold_boots": 1,
+  "negative_case": "nonempty stylesheet explicitly denied before success",
+  "host_contract_checks": 6,
+  "font_parser_tests": 2,
+  "all_disposable_fixtures_deleted": true,
+  "reproducible_elf_and_loader": true,
+  "artifacts": {
+    "libweb_probe.elf": "cd8245165ba69008026ebd20a50343b0e8a90a732bc071e40ba91152e3fdd10e",
+    "loader.img": "f6cd479f8021f6d09068b74b712e5ccc361ef84cb9f43a480102d1fd8397bff7"
+  },
+  "build_manifest_sha256": "1b7b5e3a74d6e382465ce52e14d4ca6f7343e3f0fee146e2854e167d9da947d7",
+  "harness_sha256": "03ec15d97b614aa8d9acca441df61e12cdcdd0c8f760ebea173444f7f37253da",
+  "negative_loader_sha256": "0654372dfac810a8c28980ac722136ad44f7099d6c312312dee9e40b0bdd0616",
+  "font_metrics": {
+    "units_per_em": 2048,
+    "glyphs": 3387,
+    "ascent": 2146,
+    "descent": -555,
+    "x_height": 1082,
+    "zero_advance": 1150
+  },
+  "limits": [
+    "Headless inert Document only; no Window or rendered page",
+    "Empty unowned stylesheet profile; nonempty CSS denied",
+    "Read-only limited Document and Node bindings; no element creation",
+    "Font metrics and scalar glyph lookup; no shaping or glyph rendering",
+    "Finite embedded fixture entropy; no production entropy service",
+    "VM/realm process lifetime; full teardown not tested"
+  ],
+  "unresolved_strong_imports": 0,
+  "optional_weak_sdk_imports": [
+    "_user_strerror"
+  ],
+  "fake_vtables_or_data": false,
+  "unresolved_symbol_fallback": false
+}

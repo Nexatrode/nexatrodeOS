@@ -1,0 +1,57 @@
+{
+  "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+  "scope": "Upstream HTML tree builder with real DOM nodes and generated JavaScript mutation bindings",
+  "saved_data_used": false,
+  "pixel_wifi_touched": false,
+  "storage": false,
+  "network": false,
+  "positive_cold_boots": 3,
+  "checks_per_positive_boot": 13,
+  "checks": [
+    "real-embedded-TrueType-metrics",
+    "native-principal-realm-and-page",
+    "upstream-Document-constructed-and-initialized",
+    "generated-Document-and-Node-properties",
+    "Document-GC-and-limited-authority",
+    "native-HTML-task-loop",
+    "real-empty-stylesheet-and-font-set-after-GC",
+    "HTML-parser-and-JavaScript-mutate-real-DOM",
+    "mutated-upstream-DOM-survives-GC",
+    "real-removal-reinsertion-ID-cache-and-live-NodeList",
+    "upstream-mutation-errors-and-unprovided-APIs",
+    "table-repair-and-detached-node-lifetime",
+    "eight-real-parser-reloads-and-GC"
+  ],
+  "negative_cold_boots": 1,
+  "negative_case": "SVG namespace explicitly denied after all positive checks, without success marker",
+  "host_contract_checks": 6,
+  "real_upstream_dom_cells": true,
+  "upstream_rust_html_tree_builder": true,
+  "generated_webidl_mutations": true,
+  "record_tree_backend": false,
+  "reproducible_elf_and_loader": true,
+  "restored_normal_loader_matches_tested_image": true,
+  "all_disposable_fixtures_deleted": true,
+  "artifacts": {
+    "libweb_probe.elf": "c1e2fd1539f6df4665172f60a786f0dc6ea8a971d9d81d05d51609f7331c81fe",
+    "loader.img": "4a18ca50efffb7b0db836279b6a316c1d3922811ab8b657fd0218e6ee6be71dd"
+  },
+  "negative_loader_sha256": "40be041ecff404ba2d233807d3df59c6857a4900f573b0ba208b1c5a7e76ab41",
+  "build_manifest_sha256": "8d0099e92312fdfae3279f0e9ea62c1f666516435171afe28266c9df6d96a898",
+  "harness_sha256": "a3a2976049bf44cf616c8db7b7c86ad15bc8616170ac01b4bb02ccdf6c271f93",
+  "unresolved_strong_imports": 0,
+  "optional_weak_sdk_imports": [
+    "_user_strerror"
+  ],
+  "unresolved_import_fallback": false,
+  "fake_vtables_or_data": false,
+  "limits": [
+    "Headless engine test; no rendered Ladybird UI or browser process sandbox",
+    "Inert HTML-namespace DOM::Element; specialized HTML controls/loading not implemented",
+    "Trusted inline script driver; full HTMLScriptElement lifecycle, external scripts and document.write absent",
+    "Custom elements, non-HTML namespaces, templates and shadow roots unavailable",
+    "CSS rendering and full event/observer services unavailable",
+    "Parser quotas are not a complete JavaScript execution budget",
+    "Finite disposable entropy; no production entropy service; VM process-lifetime teardown not tested"
+  ]
+}
