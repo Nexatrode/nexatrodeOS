@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='9688df35'
 def without_service_inventory(path,s):
+ s=re.sub(r'/\* ELF_BOUNDARY_BEGIN \*/\n.*?/\* ELF_BOUNDARY_END \*/\n','',s,flags=re.S)
+ if path=='rust/Cargo.toml':s=s.replace('sunfish-elf-wlan-boundary = ["sunfish-startup-service-inventory"]\n','')
  s=re.sub(r'/\* SERVICE_INVENTORY_BEGIN \*/\n.*?/\* SERVICE_INVENTORY_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-startup-service-inventory = ["sunfish-ruleset-queued-rx"]\n','')
  return s

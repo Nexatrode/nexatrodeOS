@@ -9,7 +9,7 @@ The separate successful locator reference, `elf-locator-reference-prepared-v1/ru
 - By the likely ELF request at138.272783 and completion at138.273157, the same-clock GLINK/QRTR trace has observed29 remote service-add events. That remains29 at the first WLAN socket RRQ at138.273848852. This ELF association uses sizes/order/intent identity and locator logs; the reference did not capture an exact QMI payload or transaction ID.
 - The first WLAN socket receive follows the likely ELF completion by691.852microseconds, using the trace/socket monotonic clocks. Locator printk and TFTP path-log timestamps are not mixed into that interval.
 - WLFW service69decimal (`45`hex), packed instance1, is advertised at138.454084. Firmware requests therefore precede WLFW discovery in this reference. Passive WLFW discovery is not a host instruction that starts the modem's WLAN worker.
-- The later saved live inventory has39 remote entries. Known entries include subsystem control43/1202hex, service-registry notification66/B401hex, and IPA49/201hex; later entries include IPA49/301hex and WLFW69/1. The complete table contains additional modem services and is retained privately rather than guessed from the two unclassified announcements on IMG_9834.
+- The later saved live inventory has39 remote entries. Known entries include subsystem control43/1202hex, service-registry notification66/B401hex, and IPA49/201hex; later entries include CoreSight51/301hex and WLFW69/1. The complete table contains additional modem services and is retained privately rather than guessed from the two unclassified announcements on IMG_9834.
 
 Add-event chronology is not a reconstructed live inventory: deletion events are not recorded by that trace. The later provider file supplies the actual later snapshot. Ports and slot order vary across boots, so compare service/packed-instance/node membership, not equality of endpoint numbers. A service missing from the reference set is a discriminator, not proof that it is a WLAN prerequisite. The reference snapshot and its instrumentation belong to a different boot from the October25 cold journal.
 
@@ -43,3 +43,7 @@ Private profile: `.cache/sunfish-native-wifi/private/native-startup-service-inve
 ```
 
 Wait at least one minute for **MODEM SERVICE INVENTORY** and photograph the whole panel, using overlapping close-ups for the small table if needed. No device action is automatic.
+
+## Device result
+
+[IMG_9835 comparison](sunfish-startup-service-inventory-IMG_9835.md): all37 native memberships match Linux; only CoreSight51/301hex and WLFW69/1 are missing.
