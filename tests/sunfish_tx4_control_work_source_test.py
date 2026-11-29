@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='d5cfef812123bd6458e99556f6783f06fce67b2d'
+from sunfish_tx4_elf_writer_source_test import without_elf_writer
 def without_control_work(path,s):
+ s=without_elf_writer(path,s)
  if path in ["tests/sunfish_registry_prearm_fixture.rs","tests/sunfish_glink_fifo_test.rs"]:
   s=re.sub(r"\n/\* TX4_CONTROL_WORK_BEGIN \*/\n.*?/\* TX4_CONTROL_WORK_END \*/\n","",s,flags=re.S)
  s=re.sub(r'/\* TX4_CONTROL_WORK_BEGIN \*/\n.*?/\* TX4_CONTROL_WORK_END \*/\n','',s,flags=re.S)

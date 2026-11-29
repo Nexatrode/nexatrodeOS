@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* TX4_ELF_WRITER_BEGIN */
+#[cfg(feature="sunfish-tx4-elf-writer")]
+#[path="pixel_mpss_tx4_elf_writer.rs"]
+mod tx4_elf_writer;
+/* TX4_ELF_WRITER_END */
 /* TX4_CONTROL_WORK_BEGIN */
 #[cfg(feature="sunfish-tx4-control-work")]
 #[path="pixel_mpss_tx4_control_work.rs"]
@@ -82,6 +87,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* TX4_ELF_WRITER_BEGIN */
+  #[cfg(feature="sunfish-tx4-elf-writer")]
+  {self.show_tx4_elf_writer(d,owner);return;}
+/* TX4_ELF_WRITER_END */
 /* TX4_CONTROL_WORK_BEGIN */
   #[cfg(feature="sunfish-tx4-control-work")]
   {self.show_tx4_control_work(d,owner);return;}
