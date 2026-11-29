@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='dee6932a'
+from sunfish_efs_receipt_cost_source_test import without_receipt_cost
 def without_prearm_ops(path,s):
+ s=without_receipt_cost(path,s)
  s=re.sub(r'/\* TX4_PREARM_OPS_BEGIN \*/\n.*?/\* TX4_PREARM_OPS_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-tx4-prearm-ops = ["sunfish-tx4-publication-window"]\n','')
  return s
