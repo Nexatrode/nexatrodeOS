@@ -1,0 +1,7 @@
+{
+  "icu_version": "78.1",
+  "unicode_version": "17.0.0",
+  "common_tree_sha256": "1eef5073278bc05cd5712398d680278defea88dea9469962ac23c1ffbff4b89c",
+  "data_sha256": "6f7f2d12e726f02391d4c6a906e3f0b0af48062d54da22961d57292455fa1c30",
+  "normalization_tests_sha256": "437f84e715febc5bd8285020560768318045eb51d3e06cfa8c2a54fed2dddcc3"
+}

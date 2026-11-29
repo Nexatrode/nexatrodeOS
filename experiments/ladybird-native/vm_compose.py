@@ -45,13 +45,13 @@ def main():
     for item in json.loads((s/'link-command.json').read_text()):
         p=Path(item)
         if p.is_absolute() and p.suffix in ('.o','.a') and p.is_file():build_inputs[str(p)]=sha(p)
-    for name in ('platform-vm.cpp','random-native.cpp','unicode-identifiers.cpp','unsupported.S'):
+    for name in ('platform-vm.cpp','random-native.cpp','unicode-identifiers.cpp','unsupported.S','unicode-normalization-tests.cpp','unicode-reference.json','normalization-tests.json','icu-header-inputs.json'):
         build_inputs[str(s/name)]=sha(s/name)
-    for p in [s/'rust-target/aarch64-nexatrode/release/liblibjs_rust.a',s/'simdjson-native.o',s/'libtommath-native.a',s/'vm_runtime.c.o',s/'vm_entry.S.o',s/'unsupported.S.o',s/'native-vm.ld',s/'link-command.json',s/'dependency-commands.json',s/'rust-command.json',s/'cpp-header-inputs.json',s/'support-header-inputs.json',s/'aarch64-nexatrode.json']:
+    for p in [s/'rust-target/aarch64-nexatrode/release/liblibjs_rust.a',s/'simdjson-native.o',s/'libtommath-native.a',s/'vm_runtime.c.o',s/'vm_entry.S.o',s/'unsupported.S.o',s/'native-vm.ld',s/'link-command.json',s/'dependency-commands.json',s/'rust-command.json',s/'cpp-header-inputs.json',s/'support-header-inputs.json',s/'aarch64-nexatrode.json',s/'icu-commands.json',s/'unicode-bindings.json',s/'icu-data.S']:
         build_inputs[str(p)]=sha(p)
     for directory in (s/'dependencies',s/'llvm-abi',s/'generated',licenses):
         build_inputs.update({str(directory/n):h for n,h in files(directory).items()})
-    m=dict(upstream_commit=prep['upstream_commit'],upstream_archive_sha256=prep['upstream_archive_sha256'],scope='Restricted core JavaScript VM experiment; Unicode/Intl fail-stop; not a browser',denial_test=json.loads((s/'support-status.json').read_text())['denial_test'],saved_data_used=False,network=False,storage=False,
+    m=dict(upstream_commit=prep['upstream_commit'],upstream_archive_sha256=prep['upstream_archive_sha256'],scope='Native ICU Unicode and broader LibJS suite; Intl formatting remains fail-stop; not a browser',denial_test=json.loads((s/'support-status.json').read_text())['denial_test'],saved_data_used=False,network=False,storage=False,
            compiler_version=subprocess.check_output(['/opt/homebrew/opt/llvm/bin/clang++','--version'],text=True).splitlines()[0],rust_version=subprocess.check_output(['rustc','+nightly-2026-09-25','--version'],text=True).strip(),
            upstream_files=prep['original'],ported_files=files(s/'port'),port_sources={str(p.relative_to(ROOT)):sha(p) for p in HERE.rglob('*') if p.is_file() and '__pycache__' not in str(p)},
            runtime_inputs={p:sha(Path(p)) for p in base['runtime_inputs']},

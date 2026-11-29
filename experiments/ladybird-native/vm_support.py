@@ -9,14 +9,16 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--denial-test',action='store_true');parser.add_argument('--generate-only',action='store_true');args=parser.parse_args()
     stage=ROOT/'build/ladybird-native-vm';src=stage/'port';base=ROOT/'build/ladybird-native'
     flags=json.loads((base/'obj/0-ByteString.json').read_text())['flags'];flags=[f for f in flags if f!='-fno-rtti']+['-frtti','-ftls-model=local-exec']
-    extra=['-I',str(HERE/'vm-include'),'-I',str(base/'overlay'),'-I',str(stage/'generated'),'-I',str(src),'-I',str(src/'Libraries'),'-I',str(stage/'llvm-abi'),'-I',str(Path.home()/'github/ladybird/Build/release/vcpkg_installed/arm64-osx-dynamic/include')];flags=extra+flags
+    extra=['-DU_STATIC_IMPLEMENTATION','-I',str(stage/'dependencies/icu/port'),'-I',str(HERE/'vm-include'),'-I',str(base/'overlay'),'-I',str(stage/'generated'),'-I',str(src),'-I',str(src/'Libraries'),'-I',str(stage/'llvm-abi'),'-I',str(Path.home()/'github/ladybird/Build/release/vcpkg_installed/arm64-osx-dynamic/include')];flags=extra+flags
     output=stage/'support-objects';output.mkdir(exist_ok=True)
     textcodec=stage/'generated/LibTextCodec';textcodec.mkdir(exist_ok=True)
     subprocess.run(['python3',str(src/'Meta/Generators/generate_encoding_indexes.py'),'-j',str(src/'Libraries/LibTextCodec/indexes.json'),'-h',str(textcodec/'LookupTables.h'),'-c',str(textcodec/'LookupTables.cpp')],check=True)
     sources=[p for p in (src/'Libraries/LibGC').glob('*.cpp') if p.name!='BlockAllocator.cpp']
     platform=stage/'platform-vm.cpp';platform.write_text((HERE/'platform.cpp').read_text().replace('2*1024*1024','64*1024'))
     random=stage/'random-native.cpp';text=(src/'AK/Random.cpp').read_text();text=text.replace('#if defined(AK_OS_SERENITY) || defined(AK_OS_ANDROID)', '#if defined(AK_OS_NEXATRODE)\n    (void)buf; (void)size; return Error::from_errno(ENOTSUP);\n#elif defined(AK_OS_SERENITY) || defined(AK_OS_ANDROID)');random.write_text(text)
-    sources += [src/'Libraries/LibCore/ElapsedTimer.cpp',platform,random,stage/'unicode-identifiers.cpp',HERE/'vm_support.cpp',HERE/'vm_file_policy.cpp',HERE/'vm_probe.cpp',src/'AK/Base64.cpp',src/'AK/MemoryStream.cpp',src/'Libraries/LibCore/ImmutableBytes.cpp']
+    sources += [src/'Libraries/LibCore/ElapsedTimer.cpp',platform,random,HERE/'vm_support.cpp',HERE/'vm_file_policy.cpp',HERE/'vm_probe.cpp',src/'AK/Base64.cpp',src/'AK/MemoryStream.cpp',src/'Libraries/LibCore/ImmutableBytes.cpp']
+    sources += [src/'Libraries/LibUnicode'/name for name in ('String.cpp','Normalize.cpp','CharacterTypes.cpp')]
+    sources += [HERE/'icu_helpers.cpp',stage/'unicode-normalization-tests.cpp']
     sources += [stage/'llvm-abi'/n for n in ('private_typeinfo.cpp','stdlib_typeinfo.cpp')]
     sources += [src/'Libraries/LibCrypto'/n for n in ('BigInt/SignedBigInteger.cpp','BigInt/UnsignedBigInteger.cpp','BigFraction/BigFraction.cpp')]
     sources += [src/'Libraries/LibRegex'/n for n in ('ECMAScriptRegex.cpp','RustRegex.cpp')]

@@ -1,0 +1,182 @@
+[
+  {
+    "name": "ascii-case",
+    "script": "'Hello World'.toUpperCase()==='HELLO WORLD' && 'Hello World'.toLowerCase()==='hello world'"
+  },
+  {
+    "name": "sharp-s-expansion",
+    "script": "'Straße'.toUpperCase()==='STRASSE' && 'ẞ'.toLowerCase()==='ß'"
+  },
+  {
+    "name": "greek-final-sigma",
+    "script": "'ΟΣ'.toLowerCase()==='ος' && 'ΟΣΑ'.toLowerCase()==='οσα'"
+  },
+  {
+    "name": "greek-combining-context",
+    "script": "'Α\\u0301Σ'.toLowerCase()==='α\\u0301ς'"
+  },
+  {
+    "name": "dotted-i-default",
+    "script": "'İ'.toLowerCase()==='i\\u0307' && 'I'.toLowerCase()==='i'"
+  },
+  {
+    "name": "supplementary-case",
+    "script": "'\\u{10428}'.toUpperCase()==='\\u{10400}' && '\\u{10400}'.toLowerCase()==='\\u{10428}'"
+  },
+  {
+    "name": "ligature-expansion",
+    "script": "'ﬃ'.toUpperCase()==='FFI'"
+  },
+  {
+    "name": "lone-surrogate-case",
+    "script": "'\\uD800A\\uDC00'.toLowerCase()==='\\uD800a\\uDC00'"
+  },
+  {
+    "name": "normalization-nfc",
+    "script": "'e\\u0301'.normalize()==='é' && 'e\\u0301'.normalize('NFC')==='é'"
+  },
+  {
+    "name": "normalization-nfd",
+    "script": "'é'.normalize('NFD')==='e\\u0301'"
+  },
+  {
+    "name": "normalization-nfkc",
+    "script": "'①ﬃＡ'.normalize('NFKC')==='1ffiA'"
+  },
+  {
+    "name": "normalization-nfkd",
+    "script": "'①é'.normalize('NFKD')==='1e\\u0301'"
+  },
+  {
+    "name": "normalization-reordering",
+    "script": "'a\\u0315\\u0300'.normalize('NFC')==='à\\u0315'"
+  },
+  {
+    "name": "normalization-hangul",
+    "script": "'\\u1100\\u1161\\u11A8'.normalize()==='각' && '각'.normalize('NFD')==='\\u1100\\u1161\\u11A8'"
+  },
+  {
+    "name": "normalization-lone-surrogates",
+    "script": "'\\uD800e\\u0301\\uDC00'.normalize()==='\\uD800é\\uDC00'"
+  },
+  {
+    "name": "normalization-invalid-form",
+    "script": "(()=>{try{'x'.normalize('BAD');return false;}catch(e){return e instanceof RangeError;}})()"
+  },
+  {
+    "name": "unicode-identifiers",
+    "script": "(()=>{const café=19;const 变量=23;const \\u{10400}=1;return café+变量+\\u{10400}===43;})()"
+  },
+  {
+    "name": "unicode-whitespace",
+    "script": "eval('1\\u00a0+\\u30002')===3 && '\\u00a0\\uFEFF x \\u3000'.trim()==='x'"
+  },
+  {
+    "name": "regexp-ascii",
+    "script": "/^(ab)+\\d{2}$/.test('abab42') && !/^(ab)+\\d{2}$/.test('ab4')"
+  },
+  {
+    "name": "regexp-unicode-casefold",
+    "script": "/k/iu.test('K') && /s/iu.test('ſ') && !/k/i.test('K')"
+  },
+  {
+    "name": "regexp-greek-casefold",
+    "script": "/σ/iu.test('ς') && /σ/iu.test('Σ')"
+  },
+  {
+    "name": "regexp-unicode-property",
+    "script": "/^\\p{Letter}+$/u.test('café变量') && !/^\\p{Letter}+$/u.test('café7')"
+  },
+  {
+    "name": "regexp-script-property",
+    "script": "/^\\p{Script=Greek}+$/u.test('Σα') && !/^\\p{Script=Greek}+$/u.test('Sa')"
+  },
+  {
+    "name": "regexp-general-category",
+    "script": "/^\\p{General_Category=Decimal_Number}+$/u.test('١٢٣')"
+  },
+  {
+    "name": "regexp-supplementary",
+    "script": "/^.$/u.test('😀') && !/^.$/.test('😀')"
+  },
+  {
+    "name": "regexp-invalid-property",
+    "script": "(()=>{try{new RegExp('\\\\p{NotAProperty}','u');return false;}catch(e){return e instanceof SyntaxError;}})()"
+  },
+  {
+    "name": "utf16-codepoints",
+    "script": "'😀'.length===2 && '😀'.codePointAt(0)===0x1F600 && [...'A😀B'].length===3"
+  },
+  {
+    "name": "well-formed-strings",
+    "script": "!'\\uD800'.isWellFormed() && '\\uD800'.toWellFormed()==='\\uFFFD'"
+  },
+  {
+    "name": "array-map-reduce",
+    "script": "[1,2,3,4].map(x=>x*x).reduce((a,b)=>a+b,0)===30"
+  },
+  {
+    "name": "closure-capture",
+    "script": "(()=>{let n=1;const f=x=>n+=x;return f(2)===3 && f(4)===7;})()"
+  },
+  {
+    "name": "class-inheritance",
+    "script": "(()=>{class A{constructor(x){this.x=x}get(){return this.x}}class B extends A{get(){return super.get()+1}}return new B(41).get()===42})()"
+  },
+  {
+    "name": "destructuring-spread",
+    "script": "(()=>{const [a,...b]=[1,2,3];const {x,...rest}={x:4,y:5};return a===1&&b.length===2&&x===4&&rest.y===5})()"
+  },
+  {
+    "name": "map-set",
+    "script": "(()=>{const m=new Map([['a',2]]);const s=new Set([1,1,2]);m.set('b',3);return m.get('a')+m.get('b')===5&&s.size===2})()"
+  },
+  {
+    "name": "bigint-arithmetic",
+    "script": "12345678901234567890n*987654321n===12193263112482853211126352690n"
+  },
+  {
+    "name": "json-unicode",
+    "script": "JSON.parse(JSON.stringify({text:'é😀变量',n:42})).text==='é😀变量'"
+  },
+  {
+    "name": "typed-arrays",
+    "script": "(()=>{const a=new Uint16Array([65535,1]);const b=new Uint8Array(a.buffer);return a.length===2&&b.length===4&&a[0]===65535})()"
+  },
+  {
+    "name": "generator",
+    "script": "(()=>{function* g(){yield 3;yield 7;}return [...g()].join(',')==='3,7'})()"
+  },
+  {
+    "name": "exception-finally",
+    "script": "(()=>{let n=0;try{throw 3;}catch(e){n=e;}finally{n+=4;}return n===7})()"
+  },
+  {
+    "name": "property-descriptors",
+    "script": "(()=>{const o={};Object.defineProperty(o,'x',{value:42,writable:false});o.x=7;return o.x===42&&Object.keys(o).length===0})()"
+  },
+  {
+    "name": "unicode-repeat-gc-pressure",
+    "script": "(()=>{let n=0;for(let i=0;i<1000;i++){const o={s:'Straße e\\u0301'.toUpperCase().normalize()};if(o.s==='STRASSE É')n++;}return n===1000})()"
+  },
+  {
+    "name": "promise-chain",
+    "script": "globalThis.__jobs=[];Promise.resolve(3).then(v=>{__jobs.push(v);return v+4}).then(v=>__jobs.push(v));__jobs.length===0",
+    "after_jobs": "__jobs.join(',')==='3,7'"
+  },
+  {
+    "name": "promise-rejection-recovery",
+    "script": "globalThis.__rejection=0;Promise.reject(new Error('expected')).catch(e=>{__rejection=e.message==='expected'?42:-1});__rejection===0",
+    "after_jobs": "__rejection===42"
+  },
+  {
+    "name": "async-await",
+    "script": "globalThis.__async=0;(async()=>{const n=await Promise.resolve(40);__async=n+2;})();__async===0",
+    "after_jobs": "__async===42"
+  },
+  {
+    "name": "promise-job-order",
+    "script": "globalThis.__order=[];Promise.resolve().then(()=>__order.push('a')).then(()=>__order.push('c'));Promise.resolve().then(()=>__order.push('b'));__order.length===0",
+    "after_jobs": "__order.join('')==='abc'"
+  }
+]

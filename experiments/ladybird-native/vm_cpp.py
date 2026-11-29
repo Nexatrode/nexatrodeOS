@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cross-compile the pinned LibJS VM objects in a separate experimental stage."""
-import argparse,hashlib,json,os,re,subprocess
+import argparse,concurrent.futures,hashlib,json,os,re,subprocess
 from pathlib import Path
 from vm_fingerprint import header_inputs
 ROOT=Path(__file__).resolve().parents[2]
@@ -35,7 +35,7 @@ def main():
         cmake=(src/'Libraries/LibJS/CMakeLists.txt').read_text();listing=re.search(r'set\(SOURCES\s+(.*?)\n\)',cmake,re.S).group(1)
         files=[src/'Libraries/LibJS'/name for name in listing.split()]+[bytecode/'Op.cpp']
         files=[f for f in files if f.name!='AgentObject.cpp' and f.name!='AsmInterpreter.cpp']+[HERE/'vm_cpp_interpreter.cpp']
-    failures=[];selected=[]
+    failures=[];selected=[];jobs=[]
     for f in files:
         target=obj/(str(f.relative_to(src/'Libraries')).replace('/','_')+'.o') if f.is_relative_to(src/'Libraries') else obj/(f.name+'.o')
         compile_flags=(['-I',str(locale_config),'-D_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE'] if f.name=='JSONObject.cpp' else [])+flags
@@ -43,13 +43,17 @@ def main():
         target.with_suffix('.command.json').write_text(json.dumps(command)+'\n')
         fingerprint=hashlib.sha256(f.read_bytes()+json.dumps([compile_flags,headers]).encode()).hexdigest();stamp=target.with_suffix('.sha256')
         if target.exists() and stamp.exists() and stamp.read_text()==fingerprint:continue
+        jobs.append((f,target,command,stamp,fingerprint))
+    def compile_one(job):
+        f,target,command,stamp,fingerprint=job
         log=target.with_suffix('.log')
         with log.open('w') as out:r=subprocess.run(command,stdout=out,stderr=subprocess.STDOUT)
         if r.returncode:
-            failures.append(str(f));print('FAILED '+str(f.relative_to(src)) if f.is_relative_to(src) else str(f),flush=True)
-            print(log.read_text(errors='replace')[-2500:],flush=True)
-            if len(failures)>=8:break
-        else:stamp.write_text(fingerprint);print('Built '+f.name,flush=True)
+            return str(f),log.read_text(errors='replace')[-2500:]
+        stamp.write_text(fingerprint);print('Built '+f.name,flush=True);return None,None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        for failed,error in pool.map(compile_one,jobs):
+            if failed:failures.append(failed);print('FAILED '+failed+'\n'+error,flush=True)
     (stage/'cpp-status.json').write_text(json.dumps(dict(failed=failures,all=a.all,objects=selected),indent=2)+'\n')
     if failures:raise SystemExit(1)
 if __name__=='__main__':main()

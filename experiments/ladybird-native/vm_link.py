@@ -16,6 +16,15 @@ def main():
     objects += list((base/'obj').glob('*-simdutf.o'))
     objects += [s/'vm_runtime.c.o',s/'vm_entry.S.o',s/'unsupported.S.o',base/'obj/registers.S.o']
     unsupported=json.loads((ROOT/'experiments/ladybird-native/vm_unsupported.json').read_text())['functions']
+    unicode_objects=[p for p in objects if p.name.startswith('Libraries_LibUnicode_')]
+    defined=set()
+    for p in unicode_objects:
+        for line in subprocess.check_output([str(LLVM/'llvm-nm'),'--defined-only','--extern-only',str(p)],text=True).splitlines():
+            parts=line.split()
+            if len(parts)>=3 and parts[-2] in ('T','W'):defined.add(parts[-1])
+    implemented=[row for row in unsupported if row['symbol'] in defined]
+    unsupported=[row for row in unsupported if row['symbol'] not in defined]
+    (s/'unicode-bindings.json').write_text(json.dumps(dict(implemented=implemented,remaining_denials=unsupported),indent=2)+'\n')
     asm=['.text']
     for i,row in enumerate(unsupported):
         symbol=row['symbol'];description=row['description'];assert all(c.isalnum() or c=='_' for c in symbol)
@@ -36,7 +45,7 @@ def main():
         subprocess.run([str(LLVM/'clang'),'--target=aarch64-none-elf','-mcpu=cortex-a53','-O2','-D_GNU_SOURCE','-ffreestanding','-fno-stack-protector','-I',str(ROOT/'experiments/ladybird-native/vm-include'),'-I',str(base/'overlay'),'-I',str(ROOT/'build/netsurf-native/sysroot/include'),'-I',str(board.parent/'include'),'-c',str(ROOT/'experiments/ladybird-native'/name),'-o',str(s/(name+'.o'))],check=True)
     subprocess.run([str(LLVM/'clang'),'--target=aarch64-none-elf','-c',str(s/'unsupported.S'),'-o',str(s/'unsupported.S.o')],check=True)
     linker=shutil.which('ld.lld');assert linker,'LLVM ELF linker required'
-    command=[linker,'--gc-sections','--no-demangle','--error-limit=0','-L',str(board),'-T',str(s/'native-vm.ld'),'-o',str(s/'libjs_vm.elf'),*map(str,objects),'--start-group',str(s/'rust-target/aarch64-nexatrode/release/liblibjs_rust.a'),str(s/'libtommath-native.a'),str(s/'simdjson-native.o'),'-lmicrokit',str(libc/'libc.a'),str(libc/'libm.a'),'--end-group']
+    command=[linker,'--gc-sections','--no-demangle','--error-limit=0','-L',str(board),'-T',str(s/'native-vm.ld'),'-o',str(s/'libjs_vm.elf'),*map(str,objects),str(s/'icu-data.o'),'--start-group',str(s/'rust-target/aarch64-nexatrode/release/liblibjs_rust.a'),str(s/'libtommath-native.a'),str(s/'simdjson-native.o'),str(s/'libicuuc-native.a'),'-lmicrokit',str(libc/'libc.a'),str(libc/'libm.a'),'--end-group']
     (s/'link-command.json').write_text(json.dumps(command,indent=2)+'\n')
     with (s/'vm-link.log').open('w') as f:
         r=subprocess.run(command,stdout=f,stderr=subprocess.STDOUT)

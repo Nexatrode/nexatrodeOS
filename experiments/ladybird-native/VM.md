@@ -29,17 +29,30 @@ There is no C++ exception unwinding.
 
 One native TLS instance is initialized before Microkit static constructors.
 The build checks the ELF TLS size and alignment against that implementation.
-Unicode 17 ID_Start, ID_Continue and Zs data implement the identifier and space
-classification needed by the parser. A host test compares the generated native
-functions against ICU 78 for every Unicode code point and invalid inputs.
+The native ICU 78.1 Unicode core now supplies Unicode 17 casing, normalization,
+identifier/category/script properties, and the property/case-folding operations
+used by the exercised regular expressions. Pinned upstream `LibUnicode/String`,
+`Normalize` and `CharacterTypes` implementations use that core. Small conversion
+helpers are retained separately from upstream `ICU.cpp` so the unfinished
+calendar/formatting layer is not pulled in.
+
+ICU common source, its data archive and Unicode's normalization test data are
+SHA-256 pinned in `icu_inputs.json`. The data is linked read-only into the ELF;
+file lookup and dynamic loading are disabled. This milestone embeds the full
+31.6 MiB ICU data archive; trimming that read-only image is future work. ICU's mutex platform backend is
+adapted only for this single-mutator process: lock/unlock state is checked and
+recursive locking or reentrant initialization aborts. It offers no thread wait
+or claim of multi-thread safety. The Unicode algorithms remain unchanged.
 
 Unported Unicode/Intl functions have an explicit function-only denial catalog
-in `vm_unsupported.json`. Their assembly bindings log the exact operation and
-abort, returning no invented result. The linker still rejects every other
-unresolved import. This includes no substitute LibJS engine methods, data,
-vtables, allocator or numeric implementation. The catalog and a negative UTM
-test cover this boundary. Locale-sensitive case conversion, general Intl,
-Temporal and broad regular-expression compatibility remain unfinished.
+in `vm_unsupported.json`. The linker checks which catalog functions are defined
+by the selected native Unicode objects, and emits denial bindings only for the
+remainder, recording both lists in `unicode-bindings.json`. Those bindings log
+the exact operation and abort, returning no invented result. Every other
+unresolved import remains fatal. This includes no substitute LibJS engine
+methods, data, vtables, allocator or numeric implementation. Locale-sensitive
+APIs, general Intl formatting, Temporal, segmentation and broad regular-expression
+conformance remain unfinished.
 
 Wall-clock requests stop explicitly because the upstream caller otherwise
 ignores `clock_gettime` failure. Secure randomness is unavailable and returns
@@ -72,7 +85,7 @@ harness, or prove that memory is safe against arbitrary malicious scripts.
 First build the cell/GC prerequisite as described in `README.md`. The VM builder
 also uses the existing public picolibc sysroot, Homebrew LLVM 23.1.6, Rust
 `nightly-2026-09-25`, and the Ladybird checkout's public vcpkg headers/dependency
-sources. The initial LLVM RTTI source download is SHA-256 pinned. Cargo builds
+sources, including the pinned ICU common source and data. The initial LLVM RTTI source download is SHA-256 pinned. Cargo builds
 offline and locked, so its pinned registry packages must already be cached.
 All generated source, objects, binaries, licenses and logs are under ignored
 `build/ladybird-native-vm`.
@@ -105,14 +118,34 @@ Third-party notices accompany the generated artifacts under `licenses/`.
 The positive guest checks VM/realm creation, TLS, a 1,000-object loop returning
 499,500, a Unicode identifier returning 42, BigInt and JSON, syntax/runtime
 error recovery, rooted JavaScript-cycle survival and reclamation after release,
-and eight rounds of 5,000 loop allocations with completed collection.
+and eight rounds of 5,000 loop allocations with completed collection. Unicode
+operations are checked again after each of those collections.
 
-The negative guest runs those checks, then requests `'hello'.toUpperCase()`.
-It must reach the exact unported case-conversion denial and terminate only the
+The broader suite has 44 fixed JavaScript cases. It covers multilingual casing
+(including context-sensitive Greek sigma and expansions), four normalization
+forms, supplementary characters, lone surrogates, Unicode regex properties and
+case folding, strings, classes, closures, collections, BigInt, JSON, typed
+arrays, generators, exceptions and property descriptors. Promise chains,
+rejections, async/await and job ordering are tested with GC between enqueueing
+and explicitly draining the real LibJS promise-job queue. This does not provide
+a browser event loop, timers or worker threads.
+
+The ICU backend also checks all 20,034 rows of Unicode 17's NormalizationTest
+matrix: 400,680 normalization relations per boot. An exhaustive scan of
+1,114,112 code points hashes lower/upper/simple-fold mappings, general category,
+ID_Start and ID_Continue. The guest signature must match a separately compiled
+reference using the existing host ICU library. These checks exercise the native
+backend; the fixed JavaScript cases separately cover its engine integration.
+
+The negative guest runs those checks, then requests
+`new Intl.NumberFormat('en').format(42)`. It must reach a recorded unported
+Unicode locale/formatting denial and terminate only the
 test protection domain. It must never emit the normal success marker afterward.
 
-The verification record is maintained in
-`docs/ladybird-native-vm-verification.json`. The next porting work is Unicode/Intl
+The original core-only verification remains in
+`docs/ladybird-native-vm-verification.json`; the Unicode milestone is recorded
+separately in `docs/ladybird-native-unicode-verification.json`.
+The next porting work includes the remaining Intl APIs
 and trusted service adapters, followed by broader engine conformance and a
 LibWeb/graphics experiment. This result does not establish DOM, HTML/CSS,
 browser IPC, networking, GUI or a production browser sandbox.

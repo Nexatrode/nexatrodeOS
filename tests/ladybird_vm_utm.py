@@ -59,11 +59,19 @@ def main():
                 time.sleep(.2)
             else:raise TimeoutError('guest did not finish: '+text[-5000:])
             time.sleep(.5);text=trace.read_text(errors='replace')
-            expected=['native-TLS','VM-created','realm-created','JavaScript-result|499500','Unicode-identifier|42','BigInt-and-JSON','syntax-runtime-errors-and-recovery','rooted-JS-cycle-survives','unrooted-JS-cycle-reclaimed','eight-allocation-GC-rounds']
+            cases=json.loads((ROOT/'experiments/ladybird-native/vm_cases.json').read_text())
+            reference=json.loads((stage/'unicode-reference.json').read_text())
+            expected=['native-TLS','native-ICU|Unicode-17|in-image-data','VM-created','realm-created','JavaScript-result|499500','Unicode-identifier|42','BigInt-and-JSON','syntax-runtime-errors-and-recovery',f'broader-suite|cases={len(cases)}','rooted-JS-cycle-survives','unrooted-JS-cycle-reclaimed','eight-allocation-GC-rounds']
             assert all('LADYBIRD_VM|CHECK|'+x in text for x in expected),text[-5000:]
+            assert f'LADYBIRD_VM|CHECK|normalization-matrix|rows={reference["normalization_rows"]}' in text,text[-5000:]
+            assert f'LADYBIRD_VM|CHECK|unicode-properties|signature={reference["property_signature"]}' in text,text[-5000:]
+            actual_cases=[line.split('|',2)[2] for line in text.splitlines() if line.startswith('LADYBIRD_VM|CASE-PASS|')]
+            assert actual_cases==[c['name'] for c in cases],actual_cases
             if denial:
-                assert 'LADYBIRD_VM|CHECK|testing-unsupported-case-conversion' in text
-                assert 'LADYBIRD_VM|DENY|unsupported|AK::String::to_uppercase(AK::Optional<AK::StringView> const&) const' in text,text[-5000:]
+                assert 'LADYBIRD_VM|CHECK|testing-unsupported-locale-formatting' in text
+                descriptions=[r['description'] for r in json.loads((stage/'unicode-bindings.json').read_text())['remaining_denials']]
+                denials=[line.split('|',3)[3] for line in text.splitlines() if line.startswith('LADYBIRD_VM|DENY|unsupported|')]
+                assert len(denials)==1 and denials[0] in descriptions and denials[0].startswith('Unicode::'),text[-5000:]
                 assert 'LADYBIRD_VM|PASS|' not in text,text[-5000:]
                 # The intentional abort faults only this disposable protection domain.
                 assert 'LADYBIRD|FAIL|abort' in text and 'faulting PD: ladybird_vm' in text

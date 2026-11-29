@@ -48,7 +48,10 @@ class Contract(unittest.TestCase):
             description=row['description'];symbol=row['symbol']
             self.assertTrue(description.startswith('Unicode::') or symbol.startswith('unicode_') or description.startswith(('AK::String::equals_ignoring_case(', 'AK::String::to_lowercase(', 'AK::String::to_uppercase(')))
             if symbol.startswith('_Z'):self.assertIn('(',description)
+        bindings=json.loads((STAGE/'unicode-bindings.json').read_text())
+        self.assertGreater(len(bindings['implemented']),0)
+        self.assertEqual({r['symbol'] for r in rows},{r['symbol'] for r in bindings['implemented']+bindings['remaining_denials']})
         asm=(STAGE/'unsupported.S').read_text()
-        self.assertEqual(asm.count('b native_vm_unsupported'),len(rows))
+        self.assertEqual(asm.count('b native_vm_unsupported'),len(bindings['remaining_denials']))
         self.assertNotIn('\nret',asm)
 if __name__=='__main__':unittest.main()
