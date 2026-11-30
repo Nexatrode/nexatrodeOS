@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* EFS_CLOSE_FIFO_BEGIN */
+#[cfg(feature="sunfish-efs-close-fifo")]
+#[path="pixel_mpss_efs_close_fifo.rs"]
+mod efs_close_fifo;
+/* EFS_CLOSE_FIFO_END */
 /* ELF_ADMISSION_RECEIPTS_BEGIN */
 #[cfg(feature="sunfish-elf-admission-receipts")]
 #[path="pixel_mpss_elf_admission_receipts.rs"]
@@ -92,6 +97,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* EFS_CLOSE_FIFO_BEGIN */
+  #[cfg(feature="sunfish-efs-close-fifo")]
+  {self.show_efs_close_fifo(d,owner);return;}
+/* EFS_CLOSE_FIFO_END */
 /* ELF_ADMISSION_RECEIPTS_BEGIN */
   #[cfg(feature="sunfish-elf-admission-receipts")]
   {self.show_elf_admission_receipts(d,owner);return;}

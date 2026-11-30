@@ -1,0 +1,26 @@
+# EFS close visibility from existing validated FIFO history
+
+[IMG_9857](sunfish-elf-admission-receipts-IMG_9857.md) proves EFS2's exact real completion freed ELF's first slot. It does not show whether the client close was already in the FIFO when the EFS error went out. Saved notes already demonstrate EFS-before-close completions and a completed IPA handshake without WLAN; repeating those inventories alone is insufficient.
+
+Feature `sunfish-efs-close-fifo` inherits the current admission/receipts image. At each EFS observer's existing validated close transition, `record_efs_close` copies the complete close record's `ServerCheckRxWindow::bounds` using the cached unread count and actual record size. It requires present full reservation equality, an active window, no previous observation and a nonempty complete record. This occurs before the existing close-head assignment. The copy does not update cursor history, receipt evidence or finish state. There are no new clock reads, FIFO/status accesses, callbacks, barriers, services, grants, credits, capabilities or retirement decisions. The optional metadata field increases trace size; display/code/layout cost can perturb timing.
+
+The **EFS CLOSE FIFO** panel keeps both EFS acceptance/dispatch/queue/publication/completion/close timelines and their separate receipt and close bounds. CLOSE ABS/VIS/AHEAD are the complete close record's lower/upper visibility bounds and prefix bytes. ARM is the watch's existing arm clock. If first visibility equals ARM, the record was already present by that observation; this does not prove it arrived before publication, since the watched second reply's arm can follow publication. A partial header at arm is insufficient: bounds refer to the full accepted GLINK record. The generic bounds object's `visible_at_close` field is not used to classify the close itself.
+
+The reply's VIS_CLOSE still describes whether its eventual RX_DONE was fully visible at the processed client close. A watcher already completed before close remains frozen and supplies no close bounds. Evicted or clockless spans retain unknown timestamps; no unavailable field is treated as zero latency. CLOSE_KNOWN means the close observation exists, even if its clocks are unknown. FFFFFFFF is unavailable. Readout uses an additional present exact-reservation join, so foreign or missing tokens cannot expose stale FIFO data.
+
+Rows4–7 retain opening/latest full-pool clocks, first freed **opening owner**, full reservation match, exact read index, distinct eventual admitted slot and retry result. Rows22–25 retain all eight opening and latest owners, including full node/port IDs. These are snapshots, not an exhaustive intermediate log. The original admission ledger and transaction4 transport headers remain collected but are not rendered by this view; their omission counts are not repurposed as this screen's packet history.
+
+Row8 separates the exact ELF host credit from the ELF response. BEFORE packs published1/completed2 at ELF publication. Row9 shows **live** IPA flags, registration/driver counts, committed publications, accepted responses and pending message. Flags0..9 are modem-ready/uC-ready/indication-requested/indication-sent/protocol-complete/failed/pending-record/queued-record/held-response/initial-boot. This can show a completed handshake alongside a later pending duplicate. Row27's IPA value is the separate historical runtime latch. Neither is hardware/DMA authority. Row28 retains the bounded writer summary if the queued interval changes.
+
+The real Window and Owner tests first fail against the capture-less baseline. They cover close at arm, later prefix, partial-header visibility, foreign/missing reservations, duplicate close, finished windows, clockless/evicted history and both EFS hooks through actual FIFO receive/close/completion paths. Published packets remain owned until real matching returns. Seven freshly compiled capture mutations must fail after a green baseline. Source recovery removes only marked observer/display additions and recovers all parent runtime, protocol, capture and old Rust test sources exactly. Fresh selected Owner/IRQ/Core suites, real framebuffer tests and functional display controls supplement the unchanged policy regressions. Reused baseline/negative binaries are reported separately from fresh compilations.
+
+Delivery additionally requires the selected nested-stack budget,304 capability mutations, actual Normal-NC authority/archive count checks, complete pinned SDK/loader/CapDL/report reproduction, boot envelope, committed-source byte-identical rebuild and an independently rehashed manifest. SDK reuse is not a new SDK build. Selected stack coverage excludes TLS, indirect calls and other descendants and is not whole-program worst-case stack. No physical success or WLAN advancement is claimed before a manual boot.
+
+After the private manifest reports complete verification, cold boot temporarily:
+
+```sh
+"$HOME/Library/Android/sdk/platform-tools/fastboot" -s 02281FQC200058 boot \
+ /Volumes/untitled/sel4-personal-os/.cache/sunfish-native-wifi/private/native-efs-close-fifo-v1/fastboot.img
+```
+
+Wait at least one minute and send the settled EFS CLOSE FIFO panel. All Pixel commands remain manual.
