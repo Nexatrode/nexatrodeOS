@@ -1,0 +1,3 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#box { display:block; width:180px !important; background-color:#112233; color:#112233; }
+button { display:block; width:240px; height:32px; }

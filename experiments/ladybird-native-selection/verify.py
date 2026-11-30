@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: BSD-2-Clause
+"""Full host checks for the owned native selection experiment and its prerequisites."""
+import json,os,re,subprocess,sys
+from pathlib import Path
+from prepare import ROOT,HERE,CONTROLS_SOURCE,INLINE_SOURCE,HISTORY_SOURCE,STAGE,sha,validate_base
+from fingerprint import validate as compiled
+from selection_profile import validate as generated
+
+HOST_SUITES=[(CONTROLS_SOURCE/'verify.py',17),(CONTROLS_SOURCE/'profile_test.py',7),(CONTROLS_SOURCE/'harness_test.py',11),(CONTROLS_SOURCE/'acceptance_test.py',8),(CONTROLS_SOURCE/'metrics_test.py',1),(CONTROLS_SOURCE/'raster_test.py',1),(HERE/'runtime_test.py',7),(INLINE_SOURCE/'frame_sync_test.py',5),(HISTORY_SOURCE/'fingerprint_test.py',7),(HERE/'profile_test.py',9),(HERE/'prefix_test.py',1),(HERE/'metrics_test.py',1),(HERE/'unicode_contract_test.py',1),(HERE/'rust_inputs_test.py',3),(HERE/'acceptance_test.py',9),(HERE/'record_test.py',7),(HERE/'history_adapter_test.py',2)]
+
+def main():
+ result=dict(passed=False,suites=[],total=0)
+ destination=STAGE/'host-verification.json'
+ def save():destination.write_text(json.dumps(result,indent=2)+'\n')
+ save()
+ try:
+  validate_base();compiled(HERE,STAGE);generated(STAGE)
+  for index,(path,count) in enumerate(HOST_SUITES):
+   process=subprocess.run([sys.executable,str(path)],capture_output=True,text=True);output=process.stdout+process.stderr
+   (STAGE/f'host-{index+1}-{path.stem}.log').write_text(output)
+   assert process.returncode==0 and re.search(r'Ran '+str(count)+r' tests?\b',output),str(path)+': '+output[-4000:]
+   result['suites'].append(dict(path=str(path),count=count,source_sha256=sha(path)));result['total']+=count;save()
+  manifest=HERE/'unicode/Cargo.toml';command=['cargo','+nightly-2026-09-25','test','--offline','--locked','--manifest-path',str(manifest),'--target-dir',str(ROOT/'build/ladybird-native-selection-unicode-host'),'--jobs','1']
+  process=subprocess.run(command,env=dict(os.environ,NATIVE_TEST_FONT=str(ROOT/'build/ladybird-native-layout/assets/Roboto-Regular.ttf')),capture_output=True,text=True);output=process.stdout+process.stderr
+  (STAGE/'host-unicode-rust.log').write_text(output);assert process.returncode==0 and 'test result: ok. 8 passed; 0 failed' in output,output[-4000:]
+  result['suites'].append(dict(path=str(manifest),count=8,source_sha256=sha(HERE/'unicode/lib.rs')));result['total']+=8
+  result['passed']=True;print('PASS '+str(result['total'])+' host checks, including actual Rust Unicode/shaping and owned runtime boundaries')
+ except BaseException as error:result['error']=str(error);raise
+ finally:save()
+if __name__=='__main__':main()

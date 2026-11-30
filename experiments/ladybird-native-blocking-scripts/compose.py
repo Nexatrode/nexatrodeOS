@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: BSD-2-Clause
+import json,os,subprocess
+from pathlib import Path
+from prepare import ROOT,HERE,BASE,STAGE,sha,validate_base
+from fingerprint import validate as validate_compile
+from contract import validate
+def main():
+ m=validate_base();validate_compile(HERE,STAGE)
+ sdk=next(Path(p).parent.parent for p in m['inputs'] if p.endswith('/bin/microkit'))
+ system=(BASE/'input.system').read_text();validate(system);(STAGE/'input.system').write_text(system)
+ with (STAGE/'normal-compose.log').open('w') as out:subprocess.run([str(sdk/'bin/microkit'),str(STAGE/'input.system'),'--board','qemu_virt_aarch64_el1','--config','smp-debug','--search-path',str(STAGE),'-o',str(STAGE/'loader.img'),'-r',str(STAGE/'normal-report.txt')],env=dict(os.environ,MICROKIT_SDK=str(sdk)),stdout=out,stderr=subprocess.STDOUT,check=True)
+ inputs=dict(m['inputs']);inputs[str(BASE/'build.json')]=sha(BASE/'build.json');inputs[str(STAGE/'compile-fingerprints.json')]=sha(STAGE/'compile-fingerprints.json')
+ for name in ('fixture.json','fixture_config.h','test-fixture-tls/ca.der'):inputs[str(STAGE/name)]=sha(STAGE/name)
+ for arg in json.loads((STAGE/'link-command.json').read_text()):
+  p=Path(arg)
+  if p.is_absolute() and p.is_file() and p.suffix in ('.o','.a','.ld'):inputs[str(p)]=sha(p)
+ sources=dict(m['port_sources']);sources.update({str(p):sha(p) for p in HERE.rglob('*') if p.is_file() and '__pycache__' not in str(p)})
+ artifacts={name:sha(STAGE/name) for name in m['artifacts'] if name not in ('loader-poll.img','poll.system')}
+ result=dict(m,scope='Native parser-blocking classic scripts',inputs=inputs,port_sources=sources,artifacts=artifacts)
+ (STAGE/'build.json').write_text(json.dumps(result,indent=2)+'\n');print('PASS composed normal native blocking-script image with exact fingerprints')
+if __name__=='__main__':main()

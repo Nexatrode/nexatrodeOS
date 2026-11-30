@@ -1,0 +1,12 @@
+[package]
+name = "nexatrode-layout-shaping"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+rustybuzz = { version = "=0.20.1", default-features = false }
+unicode-segmentation = { version = "=1.13.3", default-features = false }
+unicode-linebreak = "=0.1.5"
