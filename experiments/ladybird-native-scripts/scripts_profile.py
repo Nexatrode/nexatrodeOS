@@ -1,0 +1,128 @@
+"""Explicit source profile: genuine classic-script cells, bounded native platform."""
+import json,importlib.util
+
+def prepare_scripts(stage,root,here,base,layout):
+ import sys
+ sys.path.insert(0,str(root/'experiments/ladybird-native-layout'))
+ from adapt import function
+ from extend import patch
+ web=stage/'source/Libraries/LibWeb';profile=stage/'profile'
+ def extract(path,namespace,signatures):
+  s=(web/path).read_text();return s[:s.index('namespace '+namespace)]+ 'namespace '+namespace+' {\n'+'\n'.join((k if k.endswith(';') and k in s else function(s,k)) for k in signatures)+'\n}\n'
+ # Always restore before adding native APIs: repeatable prepare, no class fields added.
+ h=(base/'source/Libraries/LibWeb/HTML/HTMLScriptElement.h').read_text()
+ h=h.replace('    void execute_script();','''    // Native Rust parser host entry points. No fabricated HTMLParser/Badge.
+    void native_parser_created() { m_parser_document=&document();m_force_async=false; }
+    void native_prepare() { prepare_script(); }
+    void native_retire() { m_steps_to_run_when_the_result_is_ready=nullptr;m_document_load_event_delayer.clear();unblock_rendering(); }
+    void execute_script();''')
+ (web/'HTML/HTMLScriptElement.h').write_text(h)
+ spec=importlib.util.spec_from_file_location('scripts_generate',root/'experiments/ladybird-native-layout/generate.py');g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
+ g.PROFILES=json.loads((stage/'binding-profile.json').read_text())['interfaces']
+ g.PROFILES['HTML/HTMLScriptElement']='attribute boolean async; [Reflect] attribute boolean defer;'
+ g.PROFILES['DOM/Document']+=' [ImplementedAs=current_script] readonly attribute HTMLScriptElement? currentScript;'
+ g.STAGE=stage;g.HERE=here;g.main()
+ factory=(profile/'ElementFactory.cpp').read_text().replace('#include <LibWeb/HTML/HTMLLinkElement.h>','#include <LibWeb/HTML/HTMLScriptElement.h>\n#include <LibWeb/HTML/HTMLLinkElement.h>')
+ factory=factory.replace('    if(NativeLayout::real_elements_enabled()) {','    if(NativeLayout::real_elements_enabled()) {\n        if(local=="script"sv)return document.realm().create<HTML::HTMLScriptElement>(document,move(name));')
+ (profile/'ElementFactory.cpp').write_text(factory)
+ script=(web/'HTML/HTMLScriptElement.cpp').read_text()
+ # Preserve actual cell, visitors, async/reflection and ordering algorithms.
+ script=patch(script,'WebIDL::ExceptionOr<void> HTMLScriptElement::prepare_script_text()', 'm_script_text=child_text_content();return {}; // Trusted synthetic packages only; no Trusted Types claim.')
+ script=patch(script,'void HTMLScriptElement::attribute_changed(','''Base::attribute_changed(name,old_value,value,namespace_);
+if(name==AttributeNames::src && !namespace_.has_value() && value.has_value() && is_connected())post_connection();
+else if(name==AttributeNames::async)m_force_async=false; // Other network/policy attributes are not exposed by this profile.''')
+ # No policy/string setter services are exposed. Vtable implementations still
+ # operate on real cell data, for trusted package DOM mutations only.
+ script=patch(script,'WebIDL::ExceptionOr<void> HTMLScriptElement::set_text_content(','''if(!text.has<Utf16String>() && !text.has<Empty>())VERIFY_NOT_REACHED();auto value=text.has<Empty>()?Utf16String{}:text.get<Utf16String>();m_script_text=value;string_replace_all(value);return {};''')
+ script=patch(script,'WebIDL::ExceptionOr<void> HTMLScriptElement::set_inner_text(', 'VERIFY_NOT_REACHED(); // Not admitted by the native WebIDL surface.')
+ # Drop unreachable property methods which import Trusted Types services.
+ for sig in ('WebIDL::ExceptionOr<void> HTMLScriptElement::set_src(', 'WebIDL::ExceptionOr<void> HTMLScriptElement::set_text('):script=patch(script,sig,'VERIFY_NOT_REACHED();')
+ # Retain upstream preparation up to policy boundary; unavailable execution types
+ # fail explicitly. Empty sources remain inert, as upstream requires.
+ a=script.index('    // FIXME: 21. Let cspType');b=script.index('    // 34. If el has a src content attribute',a)
+ script=script[:a]+'''    if(m_script_type!=ScriptType::Classic){printf("SCRIPT|UNSUPPORTED|module-or-importmap\\n");NativeScripts::error(*this);return;}
+    if(!has_attribute(AttributeNames::src)){printf("SCRIPT|UNSUPPORTED|dynamic-inline\\n");return;}
+    if(parser_document && !has_attribute(AttributeNames::async) && !has_attribute(AttributeNames::defer)){printf("SCRIPT|UNSUPPORTED|parser-blocking\\n");NativeScripts::error(*this);return;}
+    if(!NativeScripts::admit(*this)){NativeScripts::error(*this);return;}
+    auto& settings_object=document().relevant_settings_object();
+'''+script[b:]
+ a=script.index('        // 10. Let onComplete');b=script.index('    // 36. If el\'s type',a)
+ script=script[:a]+'''        NativeScripts::fetch(*this,*url,GC::create_function(heap(),[self=GC::Ref{*this}](GC::Ptr<Script> result){
+            if(!NativeScripts::active(self->document())){self->native_retire();printf("SCRIPT|STALE-COMPLETION-SUPPRESSED\\n");return;}
+            if(result)self->mark_as_ready(Result{GC::Ref<Script>{*result}});else self->mark_as_ready(ResultState::Null{});
+        }));
+    }
+
+'''+script[b:]
+ # Source profile rejects modules above, so eliminate graph references here.
+ a=script.index('    // -> "module"',script.index('void HTMLScriptElement::execute_script()'));b=script.index('    // 7. Decrement',a)
+ script=script[:a]+script[b:]
+ # Early errors use real document-bound tasks and suppress retired documents.
+ script=script.replace('''queue_an_element_task(HTML::Task::Source::DOMManipulation, [this] {
+                dispatch_event(DOM::Event::create(realm(), HTML::EventNames::error));
+            });''','NativeScripts::error(*this);')
+ # Ordered completion can synchronously navigate and clear the old queue.
+ script=script.replace('''                    scripts[0]->execute_script();
+
+                    // 2.''','''                    scripts[0]->execute_script();
+                    if(!NativeScripts::active(*m_preparation_time_document))return;
+
+                    // 2.''')
+ # Move the callback off the element before invoking: retirement may clear it.
+ script=script.replace('''    if (m_steps_to_run_when_the_result_is_ready)
+        m_steps_to_run_when_the_result_is_ready();''','''    auto native_ready_steps=move(m_steps_to_run_when_the_result_is_ready);
+    if(native_ready_steps)native_ready_steps();''')
+ script=script.replace('''    VERIFY(document->ready_to_run_scripts());''','''    if(!NativeScripts::active(*document))return;
+    VERIFY(document->ready_to_run_scripts());''')
+ (profile/'HTMLScriptElement.cpp').write_text('#include "scripts.h"\n#include <stdio.h>\n'+script)
+ # Real classic records: omit unexposed precompiled cache entry points only.
+ classic=extract('HTML/Scripting/ClassicScript.cpp','Web::HTML',['GC::Ref<ClassicScript> ClassicScript::create(', 'JS::Completion ClassicScript::run(', 'ClassicScript::ClassicScript(', 'ClassicScript::~ClassicScript() = default;', 'void ClassicScript::visit_edges('])
+ classic=classic.replace('namespace Web::HTML {','namespace Web::HTML {\nGC_DEFINE_ALLOCATOR(ClassicScript);',1)
+ (profile/'ClassicScript.cpp').write_text(classic)
+ (profile/'Script.cpp').write_text((web/'HTML/Scripting/Script.cpp').read_text())
+ doc=(profile/'Document.cpp').read_text()
+ doc=patch(doc,'void Document::update_readiness(','''if(m_readiness==readiness_value)return;m_readiness=readiness_value;
+dispatch_event(Event::create(realm(),HTML::EventNames::readystatechange)); // Native parser host: no full HTMLParserEndState/page loading client.''')
+ (profile/'Document.cpp').write_text(doc)
+ # The Rust bridge marks specialized parser cells before insertion and prepares
+ # external scripts only when parser execution is yielded/end-of-parse reached.
+ parser=(root/'build/ladybird-native-resources/profile/ParserBridge.cpp').read_text()
+ parser='#include "scripts.h"\n#include <LibWeb/HTML/HTMLScriptElement.h>\n'+parser
+ parser=parser.replace('auto id=keep(e);','auto id=keep(e);if(auto* s=as_if<HTML::HTMLScriptElement>(e.ptr()))NativeScripts::parser_created(*s);')
+ a=parser.index('if(script.has_attribute("src"_fly_string))');b=parser.index('\n        if(!state.started',a)
+ parser=parser[:a]+'''if(script.has_attribute("src"_fly_string)){state.started[id-1]=true;if(auto* s=as_if<HTML::HTMLScriptElement>(script))s->native_prepare();continue;}'''+parser[b:]
+ (profile/'ParserBridge.cpp').write_text(parser)
+ # Genuine exception event, retaining the upstream recursion guard. Native
+ # diagnostics replace developer-console/worker forwarding (not available).
+ reporter=extract('HTML/WindowOrWorkerGlobalScope.cpp','Web::HTML',['void WindowOrWorkerGlobalScopeMixin::report_an_exception('])
+ a=reporter.index('    // 3. Let script');b=reporter.index('    // 5. If omitError',a)
+ reporter=reporter[:a]+reporter[b:]
+ a=reporter.index('        // 2. If global implements DedicatedWorkerGlobalScope');b=reporter.index('\n    }\n}',a)
+ reporter=reporter[:a]+'''        printf("SCRIPT|UNHANDLED-EXCEPTION\\n");'''+reporter[b:]
+ # extract_error_information is genuine upstream diagnostic extraction.
+ (profile/'ExceptionReport.cpp').write_text('#include <stdio.h>\n'+reporter)
+ original=(web/'DOM/EventDispatcher.cpp').read_text();dispatcher=(profile/'EventDispatcher.cpp').read_text()
+ inner=function(original,'bool EventDispatcher::inner_invoke(')
+ inner=inner.replace('        auto& global = realm.global_object();','        auto& global = realm.global_object();\n        if(HTML::principal_realm_settings_object(realm).discarded()){printf("SCRIPT|RETIRED-LISTENER-SUPPRESSED\\n");continue;}')
+ dispatcher=dispatcher.replace(function(dispatcher,'bool EventDispatcher::inner_invoke('),inner);(profile/'EventDispatcher.cpp').write_text(dispatcher)
+ (profile/'ErrorEvent.cpp').write_text((web/'HTML/ErrorEvent.cpp').read_text())
+ (profile/'ExceptionReporter.cpp').write_text((web/'HTML/ErrorInformation.cpp').read_text())
+ # can_run_script and scripting predicate are native policy, no browsing-frame
+ # traversal or Workers. Realm retirement is enforced before execution.
+ env=(root/'build/ladybird-native-window/profile/Environments.cpp').read_text()
+ env+='\nnamespace Web::HTML {\nRunScriptDecision can_run_script(EnvironmentSettingsObject const& settings){return settings.discarded()?RunScriptDecision::DoNotRun:RunScriptDecision::Run;}\nbool is_scripting_disabled(EnvironmentSettingsObject const& settings){return settings.discarded();}\n}\n'
+ (profile/'Environments.cpp').write_text(env)
+
+ # Native script-enabled documents retain the headless baseline's disabled policy.
+ node=(profile/'Node.cpp').read_text()
+ node=patch(node,'bool Node::is_scripting_disabled() const','return !NativeScripts::active(document());')
+ (profile/'Node.cpp').write_text('#include "scripts.h"\n'+node)
+
+ (profile/'MimeType.cpp').write_text((web/'MimeSniff/MimeType.cpp').read_text())
+
+ loader=(root/'build/ladybird-native-resources/profile/ResourceLoader.cpp').read_text()
+ loader=loader.replace('VERIFY(m_pending_loads<32);++m_pending_loads;','''if(m_pending_loads>=32){
+ printf("SCRIPT|LIMIT|aggregate-requests\\n");
+ Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(m_heap,[on_complete=move(on_complete)]{on_complete->function()(false,{},"Native package request budget exhausted"sv);}));return nullptr;
+ }++m_pending_loads;''')
+ (profile/'ResourceLoader.cpp').write_text(loader)

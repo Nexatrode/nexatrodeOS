@@ -1,0 +1,10 @@
+body{font-family:sans-serif;font-size:17px;color:#23374f;background-color:#f7f9fd;margin-left:22px;margin-right:22px;margin-top:18px;}
+ p{margin-top:0px;margin-bottom:16px;}h1{font-size:32px;margin-top:0px;margin-bottom:15px;}h2{font-size:21px;margin-top:0px;margin-bottom:12px;}
+ .ready{color:#187d59;} #kicker{font-size:11px;color:#177d87;margin-bottom:13px;}a{color:#0876a4;}
+ #card{background-color:#e6f0f8;padding-left:18px;padding-right:18px;padding-top:16px;padding-bottom:5px;border-left-width:3px;border-left-style:solid;border-left-color:#2fb6ad;margin-bottom:20px;}
+ input,button{display:block;appearance:none;box-sizing:border-box;width:360px;height:36px;margin-bottom:12px;padding-left:8px;padding-top:6px;border-width:1px;border-style:solid;border-color:#a0b7c8;background-color:#e6f0f8;}button{background-color:#d5efeb;}
+
+#resource-card{background-color:#e6f0f8;padding-left:12px;padding-top:10px;padding-bottom:12px;margin-bottom:16px;}
+#photo,#alpha{display:block;width:240px;height:120px;margin-bottom:12px;}#corrupt,#oversize{display:none;}
+#resource-status{color:#08776e;}
+#sheet-probe{color:#112233;}

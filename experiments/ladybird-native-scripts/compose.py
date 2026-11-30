@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+import json,shutil,os,subprocess
+from pathlib import Path
+from prepare import ROOT,HERE,BASE,LAYOUT,STAGE,sha,validate_base
+from contract import SYSTEM,POLL_SYSTEM,validate
+def files(root):return {str(p):sha(p) for p in root.rglob('*') if p.is_file() and '__pycache__' not in str(p)}
+def main():
+    m=validate_base();validate(SYSTEM);(STAGE/'input.system').write_text(SYSTEM)
+    sdk=next(Path(p).parent.parent for p in m['inputs'] if p.endswith('/bin/microkit'))
+    for name in ('display.elf','input_driver.elf','router.elf','ticker.elf'):shutil.copyfile(BASE/name,STAGE/name)
+    for label,system,image in (('normal',SYSTEM,'loader.img'),('poll',POLL_SYSTEM,'loader-poll.img')):
+        validate(system,poll_only=label=='poll');path=STAGE/('input.system' if label=='normal' else 'poll.system');path.write_text(system)
+        with (STAGE/(label+'-compose.log')).open('w') as log:subprocess.run([str(sdk/'bin/microkit'),str(path),'--board','qemu_virt_aarch64_el1','--config','smp-debug','--search-path',str(STAGE),'-o',str(STAGE/image),'-r',str(STAGE/(label+'-report.txt'))],env=dict(os.environ,MICROKIT_SDK=str(sdk)),stdout=log,stderr=subprocess.STDOUT,check=True)
+    psl=ROOT/'build/ladybird-native-dom/caches/PublicSuffix/public_suffix_list.dat'
+    inputs=dict(m['inputs']);inputs[str(psl)]=sha(psl);inputs[str(STAGE/'build-mode.json')]=sha(STAGE/'build-mode.json');inputs[str(BASE/'build.json')]=sha(BASE/'build.json');inputs.update(files(STAGE/'profile'));inputs.update(files(STAGE/'generated'));inputs.update(files(STAGE/'source'));inputs.update(files(STAGE/'assets'));inputs[str(STAGE/'Assets.cpp')]=sha(STAGE/'Assets.cpp');inputs[str(STAGE/'stb_image.h')]=sha(STAGE/'stb_image.h');inputs[str(STAGE/'binding-profile.json')]=sha(STAGE/'binding-profile.json');inputs.update(files(STAGE/'idl'))
+    inputs[str(STAGE/'input_handoff.h')]=sha(STAGE/'input_handoff.h');inputs[str(ROOT/'tests/input/driver.c')]=sha(ROOT/'tests/input/driver.c')
+    sddf=Path('/Volumes/untitled/sel4-personal-os/.cache/sddf-personal-os/include');inputs.update(files(sddf))
+    lib=ROOT/'build/desktop-surfaces/interactive-final/gpu/libsddf_util_debug.a';inputs[str(lib)]=sha(lib)
+    for arg in json.loads((STAGE/'link-command.json').read_text()):
+        p=Path(arg)
+        if p.is_absolute() and p.is_file() and p.suffix in ('.a','.o','.ld'):inputs[str(p)]=sha(p)
+    inputs[str(ROOT/'build/netsurf-native/deps/stb/stb_image.h')]=sha(ROOT/'build/netsurf-native/deps/stb/stb_image.h')
+    sources=dict(m['port_sources']);sources.update(files(HERE))
+    licenses=STAGE/'licenses';shutil.copytree(BASE/'licenses',licenses,dirs_exist_ok=True)
+    shutil.copyfile(ROOT/'build/netsurf-native/deps/stb/LICENSE',licenses/'stb-image-LICENSE.txt')
+    (licenses/'native-input-driver-attribution.txt').write_text('Personal OS contributors, 2026. BSD-2-Clause.\nDriver and ring source: tests/input/driver.c and input_handoff.h.\n')
+    sddf_root=Path('/Volumes/untitled/sel4-personal-os/.cache/sddf-personal-os')
+    shutil.copyfile(sddf_root/'LICENSE.md',licenses/'sDDF-LICENSE.md')
+    shutil.copytree(sddf_root/'LICENSES',licenses/'sDDF-LICENSES',dirs_exist_ok=True)
+    result=dict(scope='Native upstream HTMLScriptElement and ClassicScript lifecycle, bounded package resources, readiness and navigation recovery',upstream_commit=m['upstream_commit'],storage=False,network=False,saved_data_used=False,regular_vm_touched=False,pixel_wifi_touched=False,resolution=[1600,1000],scale=2,upstream_event_dispatch=True,native_input_router=True,artifacts={p:sha(STAGE/p) for p in ('libweb_probe.elf','display.elf','input_driver.elf','router.elf','ticker.elf','loader.img','input.system','loader-poll.img','poll.system')},inputs=inputs,port_sources=sources,licenses=files(licenses))
+    (STAGE/'build.json').write_text(json.dumps(result,indent=2)+'\n');print('PASS disposable native interactive-browser image')
+if __name__=='__main__':main()

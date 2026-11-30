@@ -1,7 +1,7 @@
 # Native Ladybird classic-script lifecycle
 
-Status: proposed design. The user approved continuing with the classic-script
-milestone; this document is the concrete design for review before implementation.
+Status: approved for inline implementation by the user on 2026-11-29.
+This document is the binding design for the native classic-script milestone.
 
 ## Intent
 
