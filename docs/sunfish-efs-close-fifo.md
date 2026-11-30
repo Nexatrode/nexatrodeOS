@@ -16,7 +16,7 @@ The real Window and Owner tests first fail against the capture-less baseline. Th
 
 Delivery additionally requires the selected nested-stack budget,304 capability mutations, actual Normal-NC authority/archive count checks, complete pinned SDK/loader/CapDL/report reproduction, boot envelope, committed-source byte-identical rebuild and an independently rehashed manifest. SDK reuse is not a new SDK build. Selected stack coverage excludes TLS, indirect calls and other descendants and is not whole-program worst-case stack. No physical success or WLAN advancement is claimed before a manual boot.
 
-After the private manifest reports complete verification, cold boot temporarily:
+Verified delivery: fresh Owner810/IRQ863/Core345 passed; seven capture and seven renderer mutations were rejected; the active matching-close I/O parity check passed. The304 capability mutations, selected-stack, SDK/Normal-NC/archive and boot/payload checks passed. Committed source rebuilt byte-identically and all202 manifest artifacts were independently rehashed. No physical boot result is claimed. Cold boot temporarily:
 
 ```sh
 "$HOME/Library/Android/sdk/platform-tools/fastboot" -s 02281FQC200058 boot \
