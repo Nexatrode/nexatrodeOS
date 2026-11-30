@@ -13,6 +13,10 @@ pub struct ElfWriterTrace {
     current:ElfWriterRecord,
 }
 impl Session {
+/* ELF_DENIED_RETURN_BEGIN */
+    #[cfg(feature="sunfish-elf-denied-return-path")]
+    pub(super) fn elf_writer_start_for_denial(&self)->Option<u64>{self.elf_window.as_ref().filter(|w|w.writer.active).and_then(|w|w.writer.current.start)}
+/* ELF_DENIED_RETURN_END */
     fn elf_writer_slot(&self)->Option<usize>{
         let c=self.elf_window.as_ref().filter(|c|c.admitted.is_some()&&!c.writer.finished)?;
         self.transmit.iter().position(|t|t.len!=0&&t.sent<t.len&&matches!(t.kind,TxKind::Reply{receive,..}

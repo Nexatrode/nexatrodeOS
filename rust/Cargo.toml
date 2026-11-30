@@ -416,6 +416,9 @@ sunfish-elf-admission-rx-work = ["sunfish-elf-writer-receipt"]
 sunfish-elf-tx4-io-work = ["sunfish-elf-admission-rx-work"]
 # ELF_QUEUE_IO_COSTS_BEGIN
 sunfish-elf-queue-io-costs = ["sunfish-elf-tx4-io-work"]
+# ELF_DENIED_RETURN_BEGIN
+sunfish-elf-denied-return-path = ["sunfish-elf-queue-io-costs"]
+# ELF_DENIED_RETURN_END
 # ELF_QUEUE_IO_COSTS_END
 # ELF_TX4_IO_WORK_END
 sunfish-tx4-control-work = ["sunfish-efs-receipt-cost-window"]

@@ -55,6 +55,10 @@ pub use elf_tx_slots::{ElfTxSlot,ElfTxFull,ElfTxFree,ElfTxSlots};
 mod elf_third_reply;
 #[cfg(feature="sunfish-elf-window-trace")]
 pub use elf_window::{ElfWindowTrace,ElfWindowSnapshot,ElfWindowEntry,ElfWindowReceipt};
+/* ELF_DENIED_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-denied-return-path")]
+pub use elf_window::{ElfDeniedTrace,ElfDeniedReturn,ElfDeniedRevoke};
+/* ELF_DENIED_RETURN_END */
 
 #[cfg(feature="sunfish-post-elf-mcfg-trace")]
 #[path="qcom_post_elf_mcfg.rs"]
@@ -4902,6 +4906,10 @@ impl Session {
                         self.intent_ack_reused = None;
                         self.intent_request_ack = Some(false);
                         self.retry_full_intent = true;
+/* ELF_DENIED_RETURN_BEGIN */
+                        #[cfg(feature="sunfish-elf-denied-return-path")]
+                        if let Some(w)=self.elf_window.as_mut().filter(|w|w.admitted.is_some()&&!w.writer.finished){w.denied.revoke(ElfDeniedRevoke{intent:rx.id,command,chunk:chunk as u32,remaining:remaining as u32,after_pass:w.writer.passes});}
+/* ELF_DENIED_RETURN_END */
                     }
                     rx.announcement_reuse = false;
                 }
@@ -9245,6 +9253,10 @@ impl Session {
         {
             self.observe_ipa_init_priority(result);
         }
+/* ELF_DENIED_RETURN_BEGIN */
+        #[cfg(feature="sunfish-elf-denied-return-path")]
+        let mut elf_denied_pending=if result.is_ok(){match &commit{Commit::Done(index)=>self.begin_elf_denied_return(*index,reuse.is_some(),priority_wrq_done==Some(*index)),_=>None}}else{None};
+/* ELF_DENIED_RETURN_END */
         #[cfg(any(feature = "sunfish-wlan-elf-oack-queue-trace", feature = "sunfish-ipa-init-tx-trace"))]
         let choice = match &commit {
             Commit::Advertise(_) => PublishSelection::Advertisement,
@@ -9513,6 +9525,10 @@ impl Session {
                         receive
                     };
                     self.receive[index] = receive;
+/* ELF_DENIED_RETURN_BEGIN */
+                    #[cfg(feature="sunfish-elf-denied-return-path")]
+                    self.returned_elf_denied(&mut elf_denied_pending);
+/* ELF_DENIED_RETURN_END */
                     #[cfg(feature = "sunfish-tftp-oack-slot-follow")]
                     if self.receive[index].state == RxState::Available {
                         self.follow_oack_slot_available(index, 3);
@@ -9532,6 +9548,10 @@ impl Session {
                         self.intent_request_ack = Some(true);
                         self.intent_ack_reused = Some(self.receive[index].id);
                         self.retry_full_intent = false;
+/* ELF_DENIED_RETURN_BEGIN */
+                        #[cfg(feature="sunfish-elf-denied-return-path")]
+                        if let Some(p)=elf_denied_pending.as_mut(){p.row.promotion=1;}
+/* ELF_DENIED_RETURN_END */
                     }
                     // Reserve the slot after RX_DONE commits, before another
                     // publisher pass can use it for a routine advertisement.
@@ -9549,6 +9569,10 @@ impl Session {
                         }
                         self.intent_request_ack = Some(true);
                         self.retry_full_intent = false;
+/* ELF_DENIED_RETURN_BEGIN */
+                        #[cfg(feature="sunfish-elf-denied-return-path")]
+                        if let Some(p)=elf_denied_pending.as_mut(){p.row.promotion=2;}
+/* ELF_DENIED_RETURN_END */
                         #[cfg(feature = "sunfish-registry-converted-grant-turn")]
                         {
                             let candidate = self.next_transmit_in_order([3]);
@@ -9607,6 +9631,10 @@ impl Session {
                         }
                     }
                 }
+/* ELF_DENIED_RETURN_BEGIN */
+                #[cfg(feature="sunfish-elf-denied-return-path")]
+                self.finish_elf_denied_return(elf_denied_pending);
+/* ELF_DENIED_RETURN_END */
             }
             Commit::Data(index, remote, chunk) => {
                 #[cfg(feature = "sunfish-tftp-missing-temp-replies")]

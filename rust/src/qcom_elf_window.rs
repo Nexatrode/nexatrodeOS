@@ -1,5 +1,13 @@
 //! Observation only: exact first ELF admission and both earlier same-peer owners.
 use super::*;
+/* ELF_DENIED_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-denied-return-path")]
+#[path="qcom_elf_denied_trace.rs"]mod denied_trace;
+#[cfg(feature="sunfish-elf-denied-return-path")]
+pub use denied_trace::{ElfDeniedTrace,ElfDeniedReturn,ElfDeniedRevoke};
+#[cfg(feature="sunfish-elf-denied-return-path")]
+#[path="qcom_elf_denied_return.rs"]mod denied_return;
+/* ELF_DENIED_RETURN_END */
 #[cfg(feature="sunfish-elf-writer-trace")]
 #[path="qcom_elf_publication.rs"]
 mod publication;
@@ -26,6 +34,10 @@ pub struct ElfWindowReceipt {
 }
 #[derive(Clone,Copy,Debug)]
 pub struct ElfWindowTrace {
+/* ELF_DENIED_RETURN_BEGIN */
+    #[cfg(feature="sunfish-elf-denied-return-path")]
+    pub denied:ElfDeniedTrace,
+/* ELF_DENIED_RETURN_END */
 /* ELF_ADMISSION_LEDGER_BEGIN */
     #[cfg(feature="sunfish-elf-admission-ledger")]
     pub ledger:[Option<ElfWindowSnapshot>;8],
@@ -56,7 +68,11 @@ impl Session {
     pub(super) fn start_elf_window(&mut self,h:RequestHandle,index:usize){
         if self.elf_window.is_some(){return;}
         let b=&self.receive[index].bytes;
-        self.elf_window=Some(ElfWindowTrace{/* ELF_ADMISSION_LEDGER_BEGIN */
+        self.elf_window=Some(ElfWindowTrace{/* ELF_DENIED_RETURN_BEGIN */
+            #[cfg(feature="sunfish-elf-denied-return-path")]
+            denied:ElfDeniedTrace::default(),
+/* ELF_DENIED_RETURN_END */
+/* ELF_ADMISSION_LEDGER_BEGIN */
             #[cfg(feature="sunfish-elf-admission-ledger")]
             ledger:[None;8],
             #[cfg(feature="sunfish-elf-admission-ledger")]

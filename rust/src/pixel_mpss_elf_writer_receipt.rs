@@ -1,5 +1,9 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
 use super::*;
+/* ELF_DENIED_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-denied-return-path")]
+#[path="pixel_mpss_elf_denied_return.rs"]mod denied_return;
+/* ELF_DENIED_RETURN_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
 #[cfg(feature="sunfish-elf-queue-io-costs")]
 #[path="pixel_mpss_elf_queue_io_costs.rs"]mod queue_io_costs;
@@ -15,6 +19,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_DENIED_RETURN_BEGIN */
+        #[cfg(feature="sunfish-elf-denied-return-path")]
+        {self.show_elf_denied_return(d,owner);return;}
+/* ELF_DENIED_RETURN_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
         #[cfg(feature="sunfish-elf-queue-io-costs")]
         {self.show_elf_queue_io_costs(d,owner);return;}

@@ -72,3 +72,8 @@ fn elf_ledger_retains_unpublished_capacity_and_admitted_gates_in_order(){
 #[cfg(feature="sunfish-elf-bounded-reserve")]
 include!("sunfish_elf_bounded_reserve_cases.rs");
 /* ELF_BOUNDED_RESERVE_END */
+/* ELF_DENIED_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-denied-return-path")]
+include!("sunfish_elf_denied_return_cases.rs");
+include!("sunfish_elf_denied_wire_case.rs");
+/* ELF_DENIED_RETURN_END */

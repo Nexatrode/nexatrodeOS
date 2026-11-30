@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='387a3b00'
 def without_queue_io(path,s):
+ from sunfish_elf_denied_source_test import without_denied
+ s=without_denied(path,s)
  s=re.sub(r'/\* ELF_QUEUE_IO_COSTS_BEGIN \*/\n.*?/\* ELF_QUEUE_IO_COSTS_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_QUEUE_IO_COSTS_BEGIN\n.*?# ELF_QUEUE_IO_COSTS_END\n','',s,flags=re.S)
  return s
