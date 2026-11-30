@@ -4,7 +4,7 @@
 
 **Goal:** Safely attempt a pending reusable ACK sooner while TX4 waits.
 
-**Architecture:** Exact Core predicate plus one nonrecursive ordinary Adapter follow-up after a committed return. Existing FIFO/credit/ordering machinery and journal remain.
+**Architecture:** Exact Core predicate plus one nonrecursive ordinary Adapter follow-up at the ordinary Owner entry point after a committed return. Existing FIFO/credit/ordering machinery and journal remain.
 
 **Tech Stack:** Rust no_std, actual Session/Adapter/FIFO tests, Python source/render checks, native Microkit image.
 

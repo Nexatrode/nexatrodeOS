@@ -4041,17 +4041,6 @@ impl<I: Io> Adapter<I> {
         #[cfg(feature = "sunfish-ipa-ingress-work")]
         let before = self.ring.ingress_clock().map(|at| (at, self.ring.ipa_ingress_work.next));
         let result = self.publish_inner(generation, #[cfg(feature = "sunfish-tftp-oack-followup")] None);
-/* TX4_REUSE_ACK_BEGIN */
-        #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
-        if let Ok(Transmit::Session(Published::ReceiveDone(id))) = result
-            && self.session.reusable_ack_after_tx4_return(id)
-        {
-            // One nonrecursive ordinary attempt after the exact committed
-            // return. Normal credit/selection rules still apply, including
-            // the reusable ACK's checked empty-RX staging and head samples.
-            let _ = self.publish_inner(generation, None)?;
-        }
-/* TX4_REUSE_ACK_END */
         #[cfg(feature = "sunfish-ipa-ingress-work")]
         if let Some((start, previous)) = before && self.ring.ipa_ingress_work.next == previous
             && let Some(end) = self.ring.ingress_clock()
@@ -4121,6 +4110,20 @@ impl<I: Io> Adapter<I> {
         #[cfg(feature = "sunfish-first-wrq-return-oack")]
         let wrq_done_before = self.session.server_check_oacks()[0].and_then(|first| first.wrq_done_at);
         let ordinary = self.publish_next(generation)?;
+/* TX4_REUSE_ACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
+        if let Transmit::Session(Published::ReceiveDone(id)) = ordinary
+            && self.session.reusable_ack_after_tx4_return(id)
+        {
+            // Only the ordinary Owner entry point lends this single attempt.
+            // Shared publish_next stays single-shot for guarded writer groups.
+            // Its normal selector and checked empty-RX gate are unchanged.
+            let followup = self.publish_next(generation)?;
+            let extra = u32::from(matches!(followup, Transmit::Session(_)
+                | Transmit::Blocked { read_notification_sent: true }));
+            return Ok((ordinary, extra));
+        }
+/* TX4_REUSE_ACK_END */
         #[cfg(feature = "sunfish-first-oack-spare-buffer")]
         if let Transmit::Session(Published::ReceiveIntent(id)) = ordinary {
             if self.session.oack_resources(0x5001).is_some_and(|resources| resources.primed_intent == Some(id)) {

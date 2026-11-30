@@ -22,29 +22,38 @@ fn attach(s:core::Session,wrap:u32)->(Adapter<Fake>,Fake){let peer=Fake::new(wra
 #[test]
 fn reuse_ack_turn_empty_fifo_commits_exact_ack_once_and_preserves_normal_selection(){
  for wrap in [0,0x3ff8]{for confirm in [false,true]{let(mut expected,id)=prefix(true,false,confirm);let first=publish(&mut expected).unwrap();assert_eq!(first.0,Published::ReceiveDone(id));assert_eq!(first.1[0],14);let second=publish(&mut expected).unwrap();
- let(s,_)=prefix(true,false,confirm);let(mut a,peer)=attach(s,wrap);assert_eq!(a.publish_next(1),Ok(Transmit::Session(first.0)));let bytes=peer.take_tx();let mut exact=first.1;exact.extend(second.1);assert_eq!(bytes,exact,"exactly one extra ordinary selection, preserving credit/ownership arbitration");assert_eq!(peer.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),2);if !confirm{assert_eq!(&bytes[8..],&[8,0,1,0,1,0,0,0]);assert!(!a.session.reusable_intent_ack_pending());}
+ let(s,_)=prefix(true,false,confirm);let(mut a,peer)=attach(s,wrap);assert_eq!(a.publish_first_grant_turn(1),Ok((Transmit::Session(first.0),1)));let bytes=peer.take_tx();let mut exact=first.1;exact.extend(second.1);assert_eq!(bytes,exact,"exactly one extra ordinary selection, preserving credit/ownership arbitration");assert_eq!(peer.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),2);if !confirm{assert_eq!(&bytes[8..],&[8,0,1,0,1,0,0,0]);assert!(!a.session.reusable_intent_ack_pending());}
  }}
 }
 #[test]
 fn reuse_ack_turn_visible_or_late_rx_cannot_commit_ack_and_consumption_revokes(){
  for wrap in [0,0x3ff8]{for mode in 0..4{let(s,id)=prefix(true,false,false);let(mut a,peer)=attach(s,wrap);let incoming=if mode%2==0{crate::control(13,0,0)}else{let p=announce();let mut b=crate::data(id,&p[..8]);b[12..16].copy_from_slice(&((p.len()-8)as u32).to_le_bytes());b};
  if mode<2{peer.push(&incoming);}else{peer.0.borrow_mut().reuse_ack_late_rx=Some(incoming);}
- assert_eq!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(id))));assert_eq!(peer.take_tx(),[14,0,1,0,id as u8,0,0,0]);assert_eq!(peer.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),1,"only reusable return can commit");
+ assert_eq!(a.publish_first_grant_turn(1),Ok((Transmit::Session(Published::ReceiveDone(id)),0)));assert_eq!(peer.take_tx(),[14,0,1,0,id as u8,0,0,0]);assert_eq!(peer.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),1,"only reusable return can commit");
  if mode%2==0{assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));}else{assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::Fragment)));assert!(!a.session.reusable_intent_ack_pending());}
  let mut ack=None;for _ in 0..32{let _=a.publish_next(1).unwrap();let b=peer.take_tx();if b.first()==Some(&8){ack=Some(word(&b,4));break;}}assert_eq!(ack,Some(u32::from(mode%2==0)));
  }}
 }
 #[test]
 fn reuse_ack_turn_absent_or_frozen_target_cannot_borrow(){
- for frozen in [false,true]{let(s,id)=prefix(frozen,frozen,false);let(mut a,peer)=attach(s,0);assert_eq!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(id))));assert_eq!(peer.take_tx(),[14,0,1,0,id as u8,0,0,0]);assert_eq!(peer.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),1);}
+ for frozen in [false,true]{let(s,id)=prefix(frozen,frozen,false);let(mut a,peer)=attach(s,0);assert_eq!(a.publish_first_grant_turn(1),Ok((Transmit::Session(Published::ReceiveDone(id)),0)));assert_eq!(peer.take_tx(),[14,0,1,0,id as u8,0,0,0]);assert_eq!(peer.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),1);}
 }
 #[test]
 fn reuse_ack_turn_pressure_and_uncertainty_keep_fallback_and_quarantine(){
- for wrap in [0,0x3ff8]{let(s,id)=prefix(true,false,false);let(mut a,peer)=attach(s,wrap);let mut remaining=FIFO_BYTES-(TX_RESERVE+8);while remaining!=0{let n=remaining.min(core::MAX_TX_RECORD_BYTES)/8*8;assert_eq!(a.ring.write_checked(&vec![0;n],0,false),Ok(true));remaining-=n;}peer.clear();let _=a.publish_next(1).unwrap();assert!(!peer.log().iter().any(|o|matches!(o,Op::Write(_,b)if b.first()==Some(&8))),"no ACK fits after the return");assert!(a.session.reusable_intent_ack_pending());{let mut m=peer.0.borrow_mut();m.words[0]=m.words[1];}peer.clear();let _=a.publish_next(1).unwrap();assert!(peer.log().iter().any(|o|matches!(o,Op::Write(_,b)if b==&[8,0,1,0,1,0,0,0])));let _=id;}
- for fault in ["write_tx","ack_head_before","ack_head_after"]{let(s,_)=prefix(true,false,false);let(mut a,peer)=attach(s,0);peer.0.borrow_mut().fail=Some(fault);assert!(a.publish_next(1).is_err(),"{fault}");peer.clear();assert!(a.publish_next(1).is_err());assert!(!peer.log().iter().any(|o|matches!(o,Op::Write(..))),"uncertain result cannot replay");}
+ for wrap in [0,0x3ff8]{let(s,id)=prefix(true,false,false);let(mut a,peer)=attach(s,wrap);let mut remaining=FIFO_BYTES-(TX_RESERVE+8);while remaining!=0{let n=remaining.min(core::MAX_TX_RECORD_BYTES)/8*8;assert_eq!(a.ring.write_checked(&vec![0;n],0,false),Ok(true));remaining-=n;}peer.clear();let(first,extra)=a.publish_first_grant_turn(1).unwrap();assert_eq!(first,Transmit::Session(Published::ReceiveDone(id)));assert_eq!(1+extra as usize,peer.log().iter().filter(|o|matches!(o,Op::Head(_))).count());assert!(!peer.log().iter().any(|o|matches!(o,Op::Write(_,b)if b.first()==Some(&8))),"no ACK fits after the return");assert!(a.session.reusable_intent_ack_pending());{let mut m=peer.0.borrow_mut();m.words[0]=m.words[1];}peer.clear();let _=a.publish_next(1).unwrap();assert!(peer.log().iter().any(|o|matches!(o,Op::Write(_,b)if b==&[8,0,1,0,1,0,0,0])));let _=id;}
+ for fault in ["write_tx","ack_head_before","ack_head_after"]{let(s,_)=prefix(true,false,false);let(mut a,peer)=attach(s,0);peer.0.borrow_mut().fail=Some(fault);assert!(a.publish_first_grant_turn(1).is_err(),"{fault}");peer.clear();assert!(a.publish_next(1).is_err());assert!(!peer.log().iter().any(|o|matches!(o,Op::Write(..))),"uncertain result cannot replay");}
 }
 
 #[test]
 fn reuse_ack_turn_predicate_requires_exact_return_and_live_generation(){
  let(mut s,id)=prefix(true,false,false);let first=publish(&mut s).unwrap();assert_eq!(first.0,Published::ReceiveDone(id));assert!(s.reusable_ack_after_tx4_return(id));assert!(!s.reusable_ack_after_tx4_return(id+1));s.reset_after_transport_reset(2).unwrap();assert!(!s.reusable_ack_after_tx4_return(id));
+}
+#[test]
+fn reuse_ack_turn_owner_and_guarded_groups_account_exactly_for_head_commits(){
+ for wrap in [0,0x3ff8]{
+  let(s,_)=prefix(true,false,false);let(mut a,p)=attach(s,wrap);let(ordinary,extra)=a.publish_first_grant_turn(1).unwrap();assert!(matches!(ordinary,Transmit::Session(_)));assert_eq!(1+extra as usize,p.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),"ordinary Owner entry point must report every extra publication");
+  let(s,id)=prefix(true,false,false);let(mut a,p)=attach(s,wrap);assert_eq!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(id))));assert_eq!(p.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),1,"shared single-attempt path cannot borrow invisibly");
+  let(mut s,_)=prefix(true,false,false);let mut expected=Vec::new();let mut expected_n=0;for _ in 0..4{let(e,b)=publish(&mut s).unwrap();expected.extend(b);expected_n+=1;if !matches!(e,Published::ReceiveDone(_)|Published::ReceiveIntent(_)|Published::IntentRequestAck{..}){break;}}
+  for group in 0..3{let(s,_)=prefix(true,false,false);let(mut a,p)=attach(s,wrap);let n=match group{0=>a.publish_mcfg_idle_turn(1).unwrap(),1=>a.publish_efs_error_turn(1).unwrap(),_=>{let mut t=RulesetWriterTrace::default();a.publish_ruleset_error_turn(1,&mut t).unwrap()}};let heads=p.log().iter().filter(|o|matches!(o,Op::Head(_))).count();assert_eq!(n as usize,heads,"group{group} must count every commit");assert!(heads<=4);assert_eq!(n,expected_n);assert_eq!(p.take_tx(),expected,"group{group} remains four ordinary selections and its normal stop decision");}
+ }
 }
