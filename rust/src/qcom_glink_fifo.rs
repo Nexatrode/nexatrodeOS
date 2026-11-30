@@ -11,6 +11,10 @@
 mod elf_receipt;
 #[cfg(feature="sunfish-registry-receipt-fifo")]
 pub use elf_receipt::ElfReplyFifo;
+/* ELF_TX4_IO_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+pub use elf_receipt::{ElfTransmitWork,ElfTransmitRecord};
+/* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-admission-rx-work")]
 pub use elf_receipt::{ElfReceiveWork,ElfReceiveRecord};
@@ -157,6 +161,11 @@ pub enum Barrier {
 /// serialized with all AP writers, IRQ handlers, mapping changes, and resets.
 /// A failing operation may have taken effect; errors are never retried here.
 pub trait Io {
+/* ELF_TX4_IO_WORK_BEGIN */
+    /// Copy existing CPU-side outer operation counts; no clock/device read.
+    #[cfg(feature="sunfish-elf-tx4-io-work")]
+    fn elf_io_calls(&self)->Option<[u32;4]>{None}
+/* ELF_TX4_IO_WORK_END */
     /// Diagnostic timestamps only; never reuses authority or performs I/O.
     #[cfg(feature = "sunfish-wrq-validation-path")]
     fn validation_cost_begin(&mut self, _clock: Option<fn()->u64>) {}
@@ -2321,6 +2330,10 @@ self.registry_wire.as_mut().unwrap().record(h,false);
 /* RULESET_INGRESS_END */
 
 /* RULESET_CONTROL_END */
+/* ELF_TX4_IO_WORK_BEGIN */
+        #[cfg(feature="sunfish-elf-tx4-io-work")]
+        self.observe_elf_committed_tx(record);
+/* ELF_TX4_IO_WORK_END */
         Ok(true)
     }
 

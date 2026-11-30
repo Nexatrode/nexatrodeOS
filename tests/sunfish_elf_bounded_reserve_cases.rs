@@ -97,3 +97,21 @@ fn elf_reserve_fairness_returns_its_own_request_before_reserved_data(){
  assert!(own);assert!(!s.reply_fully_published(&h));
  let(ie,wire)=publish_until_data(&mut s);let Published::Data{remote_intent,last_fragment:true}=ie else{panic!("ELF DATA");};assert_eq!(&wire[49..51],&5u16.to_le_bytes());assert!(s.reply_fully_published(&h));done(&mut s,h,remote_intent);assert!(s.reply_fully_published(&a)&&s.reply_fully_published(&b));
 }
+/* ELF_TX4_IO_WORK_BEGIN */
+#[test]
+fn elf_tx4_replay_publication_gate_then_real_eight_older_returns(){
+ for deleted in [10u32,0x49]{
+ let(mut s,a,b,h,ia,_)=third_control_setup_published(false);s.enable_elf_bounded_reserve();
+ assert_eq!(third(&mut s,&h),Err(Error::FlowBusy));assert_eq!(third(&mut s,&h),Err(Error::FlowBusy));
+ assert_eq!(s.elf_bounded_reserve_status(),[1,0,0,9]);let ib=tx(&mut s);assert!(s.reply_fully_published(&b));
+ s.ingest(1,&intents(&(200..212).map(|id|(id,4096)).collect::<Vec<_>>())).unwrap();let mut other=Vec::new();
+ for port in 10..16{s.queue_tftp_response(1,qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:1,port:0x5001},destination:qcom_qmi_router::Address{node:0,port}},b"\0\x04\0\x01").unwrap();other.push(tx(&mut s));}
+ third(&mut s,&h).unwrap();assert_eq!(s.elf_bounded_reserve_status(),[1,1,1,9]);let w=s.elf_window_trace().unwrap();assert_eq!(w.ledger[..3].iter().map(|a|a.unwrap().reason).collect::<Vec<_>>(),[1,1,0]);
+ let ie=tx(&mut s);let local=offer(&mut s);let close=data(9,local,&qrtr_control(6,[0,deleted,0,0]),0);assert_eq!(close.len(),72);
+ s.ingest(1,&close).unwrap();assert!(s.reply_fully_published(&a)&&s.reply_fully_published(&b)&&s.reply_fully_published(&h),"DEL_CLIENT must not fabricate registry receipts");
+ // All IDs came from actual successful publications, not invented accepted returns.
+ let mut bytes=72;for id in other{assert!(s.ingest(1,&control(14,id)).is_ok());bytes+=8;assert!(!s.elf_window_trace().unwrap().finished);}
+ done(&mut s,a,ia);bytes+=8;done(&mut s,b,ib);bytes+=8;assert_eq!(bytes,136);assert!(!s.elf_window_trace().unwrap().finished);done(&mut s,h,ie);assert!(s.elf_window_trace().unwrap().finished);
+ }
+}
+/* ELF_TX4_IO_WORK_END */

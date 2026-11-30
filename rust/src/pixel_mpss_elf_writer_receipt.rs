@@ -1,5 +1,9 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
 use super::*;
+/* ELF_TX4_IO_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+#[path="pixel_mpss_elf_tx4_io.rs"]mod tx4_io;
+/* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-admission-rx-work")]
 #[path="pixel_mpss_elf_admission_rx.rs"]
@@ -7,6 +11,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_TX4_IO_WORK_BEGIN */
+        #[cfg(feature="sunfish-elf-tx4-io-work")]
+        {self.show_elf_tx4_io(d,owner);return;}
+/* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-admission-rx-work")]
         {self.show_elf_admission_rx(d,owner);return;}

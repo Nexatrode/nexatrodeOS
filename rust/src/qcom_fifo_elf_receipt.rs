@@ -1,6 +1,12 @@
 //! Exact first published ELF reply: transport consumption and RX_DONE visibility.
 //! Observations only; no selector, buffer-retirement or credit decisions.
 use super::*;
+/* ELF_TX4_IO_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+#[path="qcom_elf_transmit_work.rs"]mod transmit_work;
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+pub use transmit_work::{ElfTransmitWork,ElfTransmitRecord};
+/* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-admission-rx-work")]
 #[path="qcom_elf_receive_work.rs"]
@@ -17,6 +23,10 @@ pub struct ElfReplyFifo {
     pub fifo:RegistryReplyFifo,
 }
 pub(super) struct ElfReplyWatch {
+/* ELF_TX4_IO_WORK_BEGIN */
+    #[cfg(feature="sunfish-elf-tx4-io-work")]
+    tx_work:ElfTransmitWork,
+/* ELF_TX4_IO_WORK_END */
     pub(super) window:RegistryReplyWindow,
 /* ELF_ADMISSION_RX_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-admission-rx-work")]
@@ -29,6 +39,10 @@ pub(super) struct ElfReplyWatch {
     core_done_at:Option<u64>,
 }
 impl<I:Io> Adapter<I> {
+/* ELF_TX4_IO_WORK_BEGIN */
+    #[cfg(feature="sunfish-elf-tx4-io-work")]
+    pub fn elf_transmit_work(&self)->Option<&ElfTransmitWork>{self.ring.elf_reply.as_ref().map(|w|&w.tx_work)}
+/* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-admission-rx-work")]
     pub fn elf_receive_work(&self)->Option<&ElfReceiveWork>{self.ring.elf_reply.as_ref().map(|w|&w.work)}
@@ -48,6 +62,10 @@ impl<I:Io> Adapter<I> {
         let unread=ring_distance(self.ring.words[2],self.ring.words[3],length);
         let at=self.ring.first_server_check_clock.map(|clock|clock());
         self.ring.elf_reply=Some(ElfReplyWatch {
+/* ELF_TX4_IO_WORK_BEGIN */
+            #[cfg(feature="sunfish-elf-tx4-io-work")]
+            tx_work:ElfTransmitWork{bytes:Some(0),arm_calls:self.ring.io.elf_io_calls(),..Default::default()},
+/* ELF_TX4_IO_WORK_END */
             window:RegistryReplyWindow::new(distance(self.ring.words[0],self.ring.words[1]),unread,at),
 /* ELF_ADMISSION_RX_WORK_BEGIN */
             #[cfg(feature="sunfish-elf-admission-rx-work")]
@@ -58,6 +76,10 @@ impl<I:Io> Adapter<I> {
     }
     pub(super) fn observe_elf_reply_receipt(&mut self,event:&Receive,size:usize) {
         let Some(w)=self.ring.elf_reply.as_mut().filter(|w|!w.window.trace.finished)else{return;};
+/* ELF_TX4_IO_WORK_BEGIN */
+        #[cfg(feature="sunfish-elf-tx4-io-work")]
+        {w.tx_work.last_rx_calls=self.ring.io.elf_io_calls();}
+/* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-admission-rx-work")]
         {
@@ -84,3 +106,13 @@ const _:()={assert!(::core::mem::size_of::<ElfReplyWatch>()<=4096);};
 #[cfg(feature="sunfish-elf-admission-rx-work")]
 const _:()={assert!(::core::mem::size_of::<ElfReplyWatch>()<=8192);};
 /* ELF_ADMISSION_RX_WORK_END */
+/* ELF_TX4_IO_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+impl<I:Io> Ring<I>{
+ pub(super) fn observe_elf_committed_tx(&mut self,record:&[u8]){
+  let Some(w)=self.elf_reply.as_mut().filter(|w|!w.window.trace.finished)else{return;};
+  let h=RegistryWireHeader::read(record,true,w.window.rx.last_sample_start);
+  w.tx_work.record(h,record.len(),self.io.elf_io_totals().map(|v|[v[0],v[1],v[2],v[3]]),self.io.elf_io_calls());
+ }
+}
+/* ELF_TX4_IO_WORK_END */

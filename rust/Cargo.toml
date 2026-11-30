@@ -412,6 +412,9 @@ sunfish-efs-close-fifo = ["sunfish-elf-admission-receipts"]
 sunfish-elf-bounded-reserve = ["sunfish-efs-close-fifo"]
 sunfish-elf-writer-receipt = ["sunfish-elf-bounded-reserve"]
 sunfish-elf-admission-rx-work = ["sunfish-elf-writer-receipt"]
+# ELF_TX4_IO_WORK_BEGIN
+sunfish-elf-tx4-io-work = ["sunfish-elf-admission-rx-work"]
+# ELF_TX4_IO_WORK_END
 sunfish-tx4-control-work = ["sunfish-efs-receipt-cost-window"]
 sunfish-efs-receipt-cost-window = ["sunfish-tx4-prearm-ops"]
 sunfish-tx4-prearm-ops = ["sunfish-tx4-publication-window"]

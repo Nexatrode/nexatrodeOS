@@ -107,3 +107,20 @@ fn sent(a:&mut Adapter<Fake>,peer:&Fake)->u32 {
  println!("ELF_RX_WORK_IO {:?}",peer.log());println!("ELF_RX_WORK_WIRE {:?}",peer.take_tx());
 }
 /* ELF_ADMISSION_RX_WORK_END */
+/* ELF_TX4_IO_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+#[test]fn elf_tx_work_committed_only_and_exact_freeze_reset(){
+ for clocked in [false,true]{let(mut a,peer,h)=pending(clocked,4096);let intent=sent(&mut a,&peer);peer.take_tx();assert_eq!(a.elf_transmit_work().unwrap().count,0,"ELF publication itself precedes window");
+ let id=advertised(&mut a,&peer);let w=a.elf_transmit_work().unwrap();assert_eq!((w.count,w.bytes),(1,Some(16)));let r=w.records[0].unwrap();assert_eq!((r.header.unwrap().command,r.header.unwrap().parameter,r.size),(5,1,16));assert_eq!(r.header.unwrap().at.is_some(),clocked);assert_eq!(r.calls,None);
+ peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));let n=a.elf_transmit_work().unwrap().count;
+ let _=a.offer_receive(1).unwrap();a.publish_next(1).unwrap();assert_eq!(a.elf_transmit_work().unwrap().count,n,"exact receipt freezes TX journal");let _=id;
+ peer.take_tx();peer.0.borrow_mut().observation.generation=2;a.reset_after_transport_reset(2).unwrap();assert!(a.elf_transmit_work().is_none());}
+}
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+#[test]fn elf_tx_work_idle_invalid_and_uncertain_writes_never_claim_commit(){
+ for fault in ["write_tx","head","notify"]{let(mut a,peer,_)=pending(false,4096);sent(&mut a,&peer);peer.take_tx();a.offer_receive(1).unwrap();peer.0.borrow_mut().fail=Some(fault);assert!(a.publish_next(1).is_err(),"{fault}");assert_eq!(a.elf_transmit_work().unwrap().count,0,"{fault} is not a confirmed write");}
+ let(mut a,peer,_)=pending(false,4096);sent(&mut a,&peer);peer.take_tx();assert_eq!(a.publish_next(1),Ok(Transmit::Idle));assert_eq!(a.elf_transmit_work().unwrap().count,0);
+ a.offer_receive(1).unwrap();peer.0.borrow_mut().words[4]=1;assert!(a.publish_next(1).is_err());assert_eq!(a.elf_transmit_work().unwrap().count,0);
+}
+#[test]fn elf_tx_work_complete_wire_io_parity(){let(mut a,peer,h)=pending(false,4096);let intent=sent(&mut a,&peer);peer.take_tx();advertised(&mut a,&peer);peer.push(&control(13,0,0));peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));println!("ELF_TX_WORK_IO {:?}",peer.log());println!("ELF_TX_WORK_WIRE {:?}",peer.take_tx());}
+/* ELF_TX4_IO_WORK_END */
