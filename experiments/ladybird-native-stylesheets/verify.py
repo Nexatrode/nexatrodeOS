@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+import json,subprocess,sys,unittest,xml.etree.ElementTree as ET
+from pathlib import Path
+from prepare import ROOT,HERE,BASE,STAGE,sha,validate_base
+from contract import SYSTEM,POLL_SYSTEM,validate
+sys.path.insert(0,str(ROOT/'experiments/ladybird-native-layout'))
+from adapt import function
+class Contracts(unittest.TestCase):
+ def test_authority(self):
+  validate(SYSTEM);validate(POLL_SYSTEM,poll_only=True);root=ET.fromstring(SYSTEM)
+  self.assertEqual({m.get('mr') for m in root.find("protection_domain[@name='ladybird_web']").findall('map')},{'heap','gc_pool','vm_stack','frame'})
+  for name in ('input_handoff','input_queues','gpu_mmio','gpu_dma','disk'):
+   changed=ET.fromstring(SYSTEM);ET.SubElement(changed.find("protection_domain[@name='ladybird_web']"),'map',mr=name,vaddr='0x70000000',perms='rw')
+   with self.assertRaises(AssertionError):validate(ET.tostring(changed,encoding='unicode'))
+ def test_genuine_cells(self):
+  for relative in ('LibWeb/HTML/HTMLLinkElement.h','LibWeb/CSS/StyleSheetList.h','LibWeb/Fetch/Infrastructure/HTTP/Responses.h','LibWeb/Loader/LoadRequest.h','LibCore/Resource.h'):
+   self.assertEqual((STAGE/'source/Libraries'/relative).read_bytes(),(BASE/'source/Libraries'/relative).read_bytes())
+  original=(STAGE/'source/Libraries/LibWeb/HTML/HTMLLinkElement.cpp').read_text();native=(STAGE/'profile/HTMLLinkElement.cpp').read_text()
+  for signature in ('HTMLLinkElement::HTMLLinkElement(', 'void HTMLLinkElement::initialize(', 'void HTMLLinkElement::visit_edges(', 'void HTMLLinkElement::inserted()', 'GC::Ptr<CSS::CSSStyleSheet> HTMLLinkElement::sheet() const'):
+   self.assertEqual(function(original,signature),function(native,signature))
+  factory=(STAGE/'profile/ElementFactory.cpp').read_text();self.assertIn('create<HTML::HTMLLinkElement>',factory)
+ def test_upstream_sheet_ownership_and_order(self):
+  original=(STAGE/'source/Libraries/LibWeb/CSS/StyleSheetList.cpp').read_text();native=(STAGE/'profile/StyleSheetList.cpp').read_text()
+  for signature in ('GC::Ref<CSSStyleSheet> StyleSheetList::create_a_css_style_sheet(', 'void StyleSheetList::remove_a_css_style_sheet(', 'void StyleSheetList::add_a_css_style_sheet('):self.assertEqual(function(original,signature),function(native,signature))
+  self.assertIn('compare_document_position(sheet.owner_node())',native)
+  self.assertIn('document.style_sheets().sheets()', (HERE/'native_css.cpp').read_text())
+  self.assertIn('.style_sheet_index=sheet_index',(HERE/'native_css.cpp').read_text())
+ def test_transport_and_cleanup(self):
+  profile=(STAGE/'profile/HTMLLinkElement.cpp').read_text();transport=(HERE/'link_transport.cpp').read_text()
+  self.assertIn('self->process_stylesheet_resource(success,response,bytes)',profile)
+  self.assertIn('fetch_generation!=self->m_current_fetch_generation',profile)
+  self.assertIn('relevant_settings_object(self->document()).discarded()',profile)
+  self.assertIn('GC_DEFINE_ALLOCATOR(Load)',transport)
+  self.assertIn('body.size()+data.bytes().size()>16384',transport)
+  self.assertNotIn('Fetch::Fetching::fetch(',profile)
+  resources=(HERE/'resources.cpp').read_text();self.assertNotIn('tag=="link"',resources)
+  self.assertIn('NativeLinks::pending()',resources)
+ def test_bindings_and_bounds(self):
+  p=json.loads((STAGE/'binding-profile.json').read_text())['interfaces'];self.assertIn('sheet;',p['HTML/HTMLLinkElement']);self.assertIn('style_sheets_for_bindings',p['DOM/Document'])
+  a=json.loads((STAGE/'assets-manifest.json').read_text());self.assertLess(sum(v['size'] for v in a.values()),65536);self.assertEqual(len(a),12)
+  source=(STAGE/'profile/HTMLLinkElement.cpp').read_text();self.assertIn('style_sheets().length()>=8',source)
+ def test_fingerprints(self):
+  validate_base();self.assertTrue(json.loads((STAGE/'build-mode.json').read_text())['full_rebuild']);m=json.loads((STAGE/'build.json').read_text())
+  for group in ('inputs','port_sources','licenses'):
+   for p,h in m[group].items():self.assertEqual(sha(Path(p)),h,p)
+  for p,h in m['artifacts'].items():self.assertEqual(sha(STAGE/p),h,p)
+  for flag in ('saved_data_used','network','storage','regular_vm_touched','pixel_wifi_touched'):self.assertFalse(m[flag])
+ def test_strict_link(self):
+  for name in ('libweb_probe.elf','display.elf','input_driver.elf','router.elf','ticker.elf'):
+   text=subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm','--undefined-only',str(STAGE/name)],text=True)
+   self.assertLessEqual({s.strip() for s in text.splitlines()},{'w _user_strerror'})
+if __name__=='__main__':unittest.main()

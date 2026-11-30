@@ -1,0 +1,413 @@
+{
+  "date": "2026-11-29",
+  "passed": true,
+  "scope": "Upstream HTMLLinkElement lifecycle, document-owned multiple stylesheets and JavaScript updates",
+  "upstream_commit": "162412c81a44f37b9aa5686a431c1c5b0f9dd31c",
+  "normal_cold_boots": 2,
+  "host_contract_checks": 7,
+  "host_harness_cleanup_checks": 6,
+  "baseline_checks_per_boot": 26,
+  "malformed_frame_requests_rejected_per_boot": 5,
+  "stylesheet_lifecycle_stages_per_boot": 16,
+  "interaction_groups_per_boot": 18,
+  "additional_stylesheet_regression_stages_per_boot": 6,
+  "saved_data_used": false,
+  "regular_vm_touched": false,
+  "pixel_wifi_touched": false,
+  "storage": false,
+  "network": false,
+  "POSIX_runtime_added": false,
+  "resolution": [
+    1600,
+    1000
+  ],
+  "scale": 2,
+  "genuine_upstream_HTMLLinkElement": true,
+  "unchanged_HTMLLinkElement_Response_StyleSheetList_class_headers": true,
+  "generated_WebIDL_link_sheet_and_document_styleSheets": true,
+  "upstream_stylesheet_creation_ownership_and_DOM_order": true,
+  "native_package_transport_boundary": true,
+  "full_upstream_Fetch": false,
+  "conservative_document_style_invalidation": true,
+  "linked_sheet_limit": 8,
+  "link_response_byte_limit": 16384,
+  "outstanding_link_request_limit": 16,
+  "media_support": [
+    "empty",
+    "all",
+    "not all; other values inactive"
+  ],
+  "boots": [
+    {
+      "log_sha256": "950aaa23461a93ef82d1593bda543bc5e7f9aaaf712b740d520b0c61bd46e4d4",
+      "interaction_sha256": "722b53da9d6b65c96dc3e86915be0af7c76becf7fbddb54c0fc29aff7ab743c6",
+      "stylesheet_stages": [
+        [
+          "0",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "1",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "2",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "3",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "4",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "5",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "6",
+          "3",
+          "rgb(17, 136, 85)"
+        ],
+        [
+          "7",
+          "3",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "8",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "9",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "10",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "11",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "12",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "13",
+          "2",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "14",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "15",
+          "2",
+          "rgb(68, 85, 102)"
+        ]
+      ],
+      "stylesheet_regressions": [
+        [
+          "0",
+          "0",
+          "0",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "1",
+          "0",
+          "0",
+          "2",
+          "rgb(17, 136, 85)"
+        ],
+        [
+          "2",
+          "1",
+          "1",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "3",
+          "0",
+          "0",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "4",
+          "1",
+          "1",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "5",
+          "0",
+          "0",
+          "2",
+          "rgb(170, 51, 119)"
+        ]
+      ],
+      "updated_stylesheet_color_pixels": 2242,
+      "stylesheet_scanout_png_sha256": "d3fc42c837381c28077d2a9755147c88c221cb30c67422ca419294c92ea8e2d4",
+      "stylesheet_scanout_ppm_sha256": "65a0792c59c91e5a3cf2637daf1d6941e4f5af8cf3c50cb89a3970f0161a4e91",
+      "image_pixel_counts": [
+        [
+          38560,
+          38560,
+          38560,
+          57840,
+          57840
+        ]
+      ],
+      "interaction_groups": 18,
+      "stale_completions_suppressed": 3,
+      "retired_Window_realms_collected": [
+        5,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "log_sha256": "ac0fe23a040cbee6aef1f3b2589b11c60df0fec28649e6d5249f199d1eb9b319",
+      "interaction_sha256": "722b53da9d6b65c96dc3e86915be0af7c76becf7fbddb54c0fc29aff7ab743c6",
+      "stylesheet_stages": [
+        [
+          "0",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "1",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "2",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "3",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "4",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "5",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "6",
+          "3",
+          "rgb(17, 136, 85)"
+        ],
+        [
+          "7",
+          "3",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "8",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "9",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "10",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "11",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "12",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "13",
+          "2",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "14",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "15",
+          "2",
+          "rgb(68, 85, 102)"
+        ]
+      ],
+      "stylesheet_regressions": [
+        [
+          "0",
+          "0",
+          "0",
+          "2",
+          "rgb(68, 85, 102)"
+        ],
+        [
+          "1",
+          "0",
+          "0",
+          "2",
+          "rgb(17, 136, 85)"
+        ],
+        [
+          "2",
+          "1",
+          "1",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "3",
+          "0",
+          "0",
+          "2",
+          "rgb(170, 51, 119)"
+        ],
+        [
+          "4",
+          "1",
+          "1",
+          "1",
+          "rgb(17, 34, 51)"
+        ],
+        [
+          "5",
+          "0",
+          "0",
+          "2",
+          "rgb(170, 51, 119)"
+        ]
+      ],
+      "updated_stylesheet_color_pixels": 2242,
+      "stylesheet_scanout_png_sha256": "75801ac71f50840b6f0a79602b38bf89aceaabc61072e7a1bdd0c3428f6c4d68",
+      "stylesheet_scanout_ppm_sha256": "65a0792c59c91e5a3cf2637daf1d6941e4f5af8cf3c50cb89a3970f0161a4e91",
+      "image_pixel_counts": [
+        [
+          38560,
+          38560,
+          38560,
+          57840,
+          57840
+        ]
+      ],
+      "interaction_groups": 18,
+      "stale_completions_suppressed": 3,
+      "retired_Window_realms_collected": [
+        5,
+        1,
+        1,
+        1
+      ]
+    }
+  ],
+  "artifacts": {
+    "libweb_probe.elf": "a6673a7748bf2070d0acb23ed7f40ae2e3bbab14306a80c35f3a21c722031fa4",
+    "display.elf": "681c281b17efb6abb53b94c3e8e120d3c99fab51462bd6aa1cd507db9e7e7b7a",
+    "input_driver.elf": "9280b710fecfec10325a6f0a5c46b47a85d2dd76da126818a08f100b1e1758bc",
+    "router.elf": "851fc2444843024f00e293d9bdaec341ae194ebf2e5b258e8c758e86b06f676e",
+    "ticker.elf": "52651a199304571e17febb8f3b92ba5c68a2778bd2b03ca6dbc58353e72b1784",
+    "loader.img": "abafd668fbfd33f2101a63531c055688bd3c76017af95d2a6d27727e89d7bce4",
+    "input.system": "b176136b31bb227919b0da74f7a8f6b3e3822b3dd385cdbeb113881ceba7c117",
+    "loader-poll.img": "e45dd9938d553398f4d1372cbce5fd42ace4a82f1c091a79371a7f1a6e9ea9b4",
+    "poll.system": "3459be28d62a6557f81f44833a5d907ce310a726630daeb427d0fbb2b8de6d78"
+  },
+  "build_manifest_sha256": "12b2d52ba904d15e401ad86d1d676cd6b5480732ba26e37346b6a043ca790bc7",
+  "validation_sha256": "1305ee38df2316e610d1ac0e842c3ed351069de1adc9c25384814b4191c7a40f",
+  "port_sources": {
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/README.md": "aaa102a8536f80932b7c8191741a23b4bc8b767a748d97456a280b76c34b8c6a",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/bad.js": "b1d0a11ec6ce92346f611bd078f3436a998359f6babfeff8960e194dd5efbb49",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/first.js": "7d6805cda5517f7d9e853e6cb763af59475e2bbd39fee20fb8f4637b31a3407e",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/green.css": "d09a69f8e6cf7dfe2f3f44fab205ed3f8c37e4f733a1d781f72426882ecd754e",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/override.css": "66e3db02c28c2e9305facb82a24d0ef23ad3a0ec6433d5e39c2e29eb6f5ebd35",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/second.js": "c7035e05860587e23bb6857e8a9d544bb14738367afb6649dbc2a6a53091f689",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/stale.js": "6e86a59abd880d477c9d10298abb312ab177b85737ab4ee6034cd103cd0a159a",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/swap.css": "fa94f2aa374d715734bd3d505db0d0c992637b32c90f20d9ab99ae9f2dc633af",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets/theme.css": "2fc16fac0457d1397329127bd64ddf4db74217aaaab76f445b2ceae5b55abae9",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/assets.py": "b8a1cb01a2315763ce5bc343cbd1da0abcbafb9cad2f2181d8f7fb16dff425a1",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/baseline_exercise.py": "76f46ff7600d6fe7e6cc852f608a7c89a60208abf2d1b17bbebe7afc2c56e153",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/build.py": "bddaf78b1d89b552d126df90294e7f48d9a541908ab497b0dc74c4ac5eaf9a18",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/compose.py": "b8cc0b0b87cdcaec436229c16a6959d96cd618e2c2212c2e6843f97bf64860cc",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/contract.py": "3703c84e723039761488f741a817f82eac1052fd946b75d3c05a42b3ba6edfc6",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/exercise.py": "3c810c0ae362f3e45a0d382f1f715695ec883b0fc996383d0cdee8293f4dacb1",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/forms.inc": "763addfe1af76773969c74e4fc93ea81a0b353eb6713619f35136f3551522229",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/frame.h": "bc182de1634fb50a1e3f7a1c0e2328e214310dae8689b36875a542f4d54ba26a",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/harness_test.py": "ebc987edfa2cf1ce2d215cdb8598b4b2e449b8cd6dae973fb10605a3e19fb727",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/image.c": "a96cfa1f7ffa19e86010f38a2510bfc9846ebf902bf3b256b30bfc1898c32c25",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/link_transport.cpp": "73e29eb109f298f4930ec2d4487e3a363bbfe6892dd521257c9231fddc71d9b3",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/link_transport.h": "7f8f5567a4e186d5b48993142e250e07223d3b419b6ed46589e14d6a288b6348",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/mac_console.py": "9ce30845117e8dceaebd738684b46bf9c03dcc0890df663d2323c83850a7f64a",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/native_css.cpp": "0c86aaadb6499cabf8985ef80243154d2bb8374496dcc2959582345749e0284c",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/native_css.h": "6827ab9683f0471bf1f03bf4ea8aa473f9217c0d9059505a8a37282d988e1fa0",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/package_backend.cpp": "13f624525e404eb37f075bffa1162761b86fc140281a658bb79e93885c2d3209",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/package_backend.h": "c1fffc099c404101b14127ab085ee3d1ea672a0e91e26c8017aa5c54f690debd",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/paint.h": "097e33fa221da14323bb2ba0f5437e722e7da5bcb124fa1d9d9b7a52196a2196",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/painter.cpp": "f46adcd1e5778c2713a7af099ddebd4c32df613f1e59e2ba12d31c39bed768f2",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/prepare.py": "0f53494714b6fd1ceb8e490c9253e51acdf82e783c02bbfbe51e0f8c5840d374",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/raster.c": "0f555d31b76637f6aeac87bd06d8e657b5855ca77d8acea4f8256db75b0991e0",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/record.py": "a97bfe5b8153fd2c661cdebb35bbf0fa527eeb39e427d6d52cb4955923be4abe",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/regression_utm.py": "5464b23d0081674d83f3b6dd734a98e1d7ea1dfd40d27c30c5ff75a274d8346f",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/resources.cpp": "8bb56e37d881ac1339eb63cacd775308a43de0459e42eb7da267c503c3701fa4",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/resources.h": "26c690155980e2d637cd653c1d7a92766afbd21c13328c9b9201e0cf78636c53",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/router.c": "9bb5ee6923eed5b1618d75a57fd60dcd7f22d3c33f267d4d553a797ee8fc6949",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/styles.inc": "3e97eb63cba02b093c3d1ace0d5200b1d105a07f2af9e11694605822028b1c73",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/support/LibCore/Timer.h": "d0a6acedf481065643f350ace9da41ab3b08eb3d47ea5789035a0771634a0a06",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/ticker.c": "1e0f355bc74b7bf69dabd71073070d729d95fcfd3207328265591b0f6400ed2c",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/utm.py": "30a9e8e0ba57c34e33dbd4d2d5cc6a6b8308e51e511c794a612145ab7ed73e96",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/verify.py": "6bc7360060031a093983d5b2f915f533a239fc77059ea93a1777e6a0f82847ff",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/window.inc": "a49514975b4ddc534d9368f90715f96249142ebcd3d640383ff21f6708fa6dc1",
+    "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/experiments/ladybird-native-stylesheets/window_host.h": "4129fe4ce29dd8eeb528cb5214d665d325b47169f402a3fc523d8cabcb58be78"
+  },
+  "disposable_uuid": "F03C3D3E-A672-4BF4-960A-C57CE4F9B9ED",
+  "configuration_sha256": "407f585293652e6aaf33aea0039c076ec873fb42de1f29038f3b39f1e41c090b",
+  "runtime_harness_sha256": "a080345c064d3ed7cc95b68521fdf633eab6a2e3a0864de8195f69a460975475",
+  "current_harness_sha256": "30a9e8e0ba57c34e33dbd4d2d5cc6a6b8308e51e511c794a612145ab7ed73e96",
+  "harness_followup_after_cold_boots": "Accept the observed UTM CLI started status in timeout cleanup; host regression verified; guest artifacts unchanged",
+  "retained_running": true,
+  "limitations": [
+    "Trusted bounded packaged pages only; HTTPS and general Fetch policy are not connected.",
+    "Native transport and conservative invalidation profiles; upstream HTMLLinkElement source is adapted at these boundaries.",
+    "Flat style rules; no CSS imports, background-image loads, downloaded fonts, general media features or CSSOM rule editing.",
+    "Native deferred classic-script and PNG consumers remain; full script/image element pipelines are later milestones.",
+    "Fixed 2x CPU painter and experimental ticker; inherited finite entropy and driver trust limitations.",
+    "GC audits prove lifetime ended, not secure erasure of released memory."
+  ]
+}
