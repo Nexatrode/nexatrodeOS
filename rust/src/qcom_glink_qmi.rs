@@ -15,6 +15,11 @@
 //! drivers/rpmsg/qcom_glink_native.c and net/qrtr/qrtr.c. This deliberately
 //! supports a narrower profile than the complete Linux transports.
 #![forbid(unsafe_code)]
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+#[path="qcom_elf_bounded_reserve.rs"]
+mod elf_bounded;
+/* ELF_BOUNDED_RESERVE_END */
 /* EFS_REPLY_OVERLAP_BEGIN */
 #[cfg(feature="sunfish-efs-reply-overlap")]
 #[path="qcom_efs_overlap.rs"]
@@ -120,7 +125,16 @@ pub const TFTP_OWNER_PEER_SLOTS: usize = MAX_REQUESTS * 2 + 1;
 #[cfg(all(feature = "sunfish-tftp-peer-close-experiment", feature = "sunfish-tftp-close-owner-fence"))]
 pub const TFTP_OWNER_PEER_SLOTS: usize = MAX_REQUESTS * 3 + 1;
 pub const TX_SLOTS: usize = 8;
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(not(feature="sunfish-elf-bounded-reserve"))]
+/* ELF_BOUNDED_RESERVE_END */
 const TX_STORAGE_SLOTS: usize = TX_SLOTS + cfg!(feature = "sunfish-tftp-oack-reserve") as usize;
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+const ELF_BOUNDED_SLOT:usize=TX_SLOTS+cfg!(feature="sunfish-tftp-oack-reserve")as usize;
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+const TX_STORAGE_SLOTS:usize=ELF_BOUNDED_SLOT+1;
+/* ELF_BOUNDED_RESERVE_END */
 
 #[cfg(feature = "sunfish-tftp-oack-reserve")]
 #[derive(Clone, Copy, Debug)]
@@ -1026,6 +1040,10 @@ pub struct RegistryPrearmTrace {
 /// plus bookkeeping. A native integration must budget this storage and its
 /// construction/reset stack separately from peer-visible memory pools.
 pub struct Session {
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+    elf_bounded_reserve:elf_bounded::State,
+/* ELF_BOUNDED_RESERVE_END */
 /* ELF_READY_BEGIN */
     #[cfg(feature="sunfish-elf-ready-grant-turn")]
     elf_ready_grant_bound:bool,
@@ -1990,6 +2008,10 @@ impl Session {
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| Error::IdExhausted)?;
         Ok(Self {
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+            elf_bounded_reserve:elf_bounded::State::EMPTY,
+/* ELF_BOUNDED_RESERVE_END */
             #[cfg(feature = "sunfish-linux-ipa-qmi")]
             linux_ipa: None,
             owner,
@@ -3003,6 +3025,10 @@ impl Session {
         self.tftp_server = false;
         self.receive = [const { Receive::empty() }; REQUEST_SLOTS];
         self.transmit = [const { Transmit::empty() }; TX_STORAGE_SLOTS];
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+        {self.elf_bounded_reserve=elf_bounded::State::EMPTY;}
+/* ELF_BOUNDED_RESERVE_END */
         #[cfg(feature = "sunfish-tftp-oack-reserve")]
         { self.reserved_oack = None; }
         #[cfg(feature = "sunfish-wlan-first-wrq-window")]
@@ -7271,11 +7297,25 @@ impl Session {
             #[cfg(feature = "sunfish-registry-window-trace")]
             { window_prior = Some(_previous_index); }
         }
+/* ELF_BOUNDED_RESERVE_BEGIN */
+        #[cfg(feature="sunfish-elf-bounded-reserve")]
+        let elf_reserve_candidate=self.elf_bounded_candidate(handle,route,matches!(&reply,Reply::Success{..}));
+        #[cfg(not(feature="sunfish-elf-bounded-reserve"))]
+/* ELF_BOUNDED_RESERVE_END */
         let Some(index) = self.free_tx_slot() else {
             #[cfg(feature = "sunfish-wlan-elf-queue-trace")]
             self.record_registry_pressure(handle, route, 2);
             return Err(Error::NoCapacity);
         };
+/* ELF_BOUNDED_RESERVE_BEGIN */
+        #[cfg(feature="sunfish-elf-bounded-reserve")]
+        let Some(index)=self.free_tx_slot().or_else(||(elf_third && elf_reserve_candidate
+            && self.transmit[ELF_BOUNDED_SLOT].len==0).then_some(ELF_BOUNDED_SLOT))else{
+            #[cfg(feature="sunfish-wlan-elf-queue-trace")]
+            self.record_registry_pressure(handle,route,2);
+            return Err(Error::NoCapacity);
+        };
+/* ELF_BOUNDED_RESERVE_END */
         let optional = match reply {
             Reply::Success { optional_tlvs } => optional_tlvs,
             Reply::Failure { error: 0 } => return Err(Error::InvalidReply),
@@ -7384,6 +7424,10 @@ impl Session {
             };
         }
         self.receive[receive].state = RxState::ReplyQueued;
+/* ELF_BOUNDED_RESERVE_BEGIN */
+        #[cfg(feature="sunfish-elf-bounded-reserve")]
+        if elf_reserve_candidate{self.elf_bounded_reserve.spent=true;self.elf_bounded_reserve.used=index==ELF_BOUNDED_SLOT;}
+/* ELF_BOUNDED_RESERVE_END */
 /* REGISTRY_ELF_BEGIN */
         #[cfg(feature="sunfish-registry-elf-pressure")]
         if route.service == Service::ServiceRegistry && route.transaction == 3

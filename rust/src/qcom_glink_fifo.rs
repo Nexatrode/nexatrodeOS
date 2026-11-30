@@ -12,6 +12,11 @@ mod elf_receipt;
 #[cfg(feature="sunfish-registry-receipt-fifo")]
 pub use elf_receipt::ElfReplyFifo;
 /* RECEIPT_FIFO_END */
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+#[path="qcom_fifo_elf_bounded.rs"]
+mod elf_bounded;
+/* ELF_BOUNDED_RESERVE_END */
 /* EFS_REPLY_OVERLAP_BEGIN */
 #[cfg(feature="sunfish-efs-reply-overlap")]
 #[path="qcom_fifo_efs_overlap.rs"]

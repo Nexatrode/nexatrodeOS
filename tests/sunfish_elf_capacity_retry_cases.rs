@@ -28,3 +28,7 @@ fn elf_capacity_retry_generation_and_live_fault_keep_existing_guards(){
 fn elf_capacity_retry_no_remote_intent_uses_normal_writer_fallback(){
  let(p,mut o,mut r,id)=capacity_setup(false,false,11);capacity_free(&p,&mut o,&mut r,id);assert_eq!(r.service_elf_capacity_retry(&mut o),Ok(Some(qcom_modem_owner::ServiceProgress::ReplyQueued)));assert!(r.dispatch_queued_elf_reply(&mut o).unwrap());assert!(!o.elf_window_trace().unwrap().writer.finished);assert!(!r.dispatch_queued_elf_reply(&mut o).unwrap());p.take_tx();let mut a=control(5,2,1);a.extend(4096u32.to_le_bytes());a.extend(999u32.to_le_bytes());p.push(&a);p.push(&control(8,2,1));r.capture(1<<4).unwrap();for _ in 0..8{r.dispatch(&mut o).unwrap();if o.elf_window_trace().unwrap().writer.finished{break;}}assert!(o.elf_window_trace().unwrap().writer.finished,"writer {:?}, turn {:?}, router {:?}",o.elf_window_trace().unwrap().writer,o.elf_queued_turn_trace(),r.report());assert_eq!(o.elf_capacity_turn_trace().flags,15);
 }
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+include!("sunfish_elf_bounded_reserve_owner_cases.rs");
+/* ELF_BOUNDED_RESERVE_END */

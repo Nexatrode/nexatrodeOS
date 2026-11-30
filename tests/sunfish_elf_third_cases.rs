@@ -68,3 +68,7 @@ fn elf_ledger_retains_unpublished_capacity_and_admitted_gates_in_order(){
  s.reset_after_transport_reset(2).unwrap();assert!(s.elf_window_trace().is_none());
  }
 }
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+include!("sunfish_elf_bounded_reserve_cases.rs");
+/* ELF_BOUNDED_RESERVE_END */

@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='92d519232606e3f9a070913bbd4a8a6494581a85'
 def without_efs_close(path,s):
+ from sunfish_elf_bounded_reserve_source_test import without_elf_reserve
+ s=without_elf_reserve(path,s)
  s=re.sub(r'/\* EFS_CLOSE_FIFO_BEGIN \*/\n.*?/\* EFS_CLOSE_FIFO_END \*/\n','',s,flags=re.S)
  if path=='rust/Cargo.toml':s=s.replace('sunfish-efs-close-fifo = ["sunfish-elf-admission-receipts"]\n','')
  return s

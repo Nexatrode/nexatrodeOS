@@ -1,6 +1,11 @@
 //! Serialized modem transport owner: bounded work, retained fault state, IRQs.
 //! Native attachment must consume the actual authenticated channel handoff.
 #![forbid(unsafe_code)]
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+#[path="qcom_owner_elf_bounded.rs"]
+mod elf_bounded;
+/* ELF_BOUNDED_RESERVE_END */
 /* EFS_REPLY_OVERLAP_BEGIN */
 #[cfg(feature="sunfish-efs-reply-overlap")]
 #[path="qcom_owner_efs_overlap.rs"]
