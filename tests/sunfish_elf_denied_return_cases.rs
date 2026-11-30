@@ -55,7 +55,7 @@ fn elf_denied_return_first_wrq_reuse_is_not_announcement_eligible(){
  let mut server=check::ServerCheck::new();let mut bytes=[0;64];let result=server.receive(check::Route{source:check::Address{node:0,port:0x1f},destination:check::Address{node:1,port:check::SERVICE_PORT}},check::REQUEST,&mut bytes);let reply=result.unwrap();
  s.observe_elf_server_check_dispatch(&h,qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:1,port:check::SERVICE_PORT},destination:qcom_qmi_router::Address{node:0,port:0x1f}},true,result,&bytes);
  s.finish_tftp_request(&h).unwrap();s.queue_traced_tftp_response(1,&h,qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:reply.route.source.node,port:reply.route.source.port},destination:qcom_qmi_router::Address{node:0,port:0x1f}},check::OACK,false).unwrap();
- 
+
  assert_eq!(s.ingest(1,&control(7,108)),Ok(Event::ReceiveIntentRequest{granted:false}));let elf=request(&mut s,elf_id,5,b"kernel/elf_loader");queue(&mut s,&elf,b"kernel/elf_loader").unwrap();assert!(s.first_server_check().is_some_and(|w|w.before_elf&&w.exact_wrq&&w.wrq_result==Some(0)&&w.oack.phase>=1&&w.timing.closes==0));denied_return(&mut s,id);
  let r=s.elf_window_trace().unwrap().denied.records[0].unwrap();assert_eq!(r.before&0x3f,0x33);assert_eq!(r.returned.unwrap()&15,3);assert_eq!(r.after&15,3);assert_eq!(r.promotion,0);assert_eq!(r.state_returned,Some(2));assert_eq!(r.free,0);assert_eq!(r.eligible,0);
 }
