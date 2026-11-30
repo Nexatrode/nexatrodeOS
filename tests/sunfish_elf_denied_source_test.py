@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='26eba19d'
 def without_denied(path,s):
+ from sunfish_elf_startup_chain_source_test import without_startup_chain
+ s=without_startup_chain(path,s)
  s=re.sub(r'/\* ELF_DENIED_RETURN_BEGIN \*/\n.*?/\* ELF_DENIED_RETURN_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_DENIED_RETURN_BEGIN\n.*?# ELF_DENIED_RETURN_END\n','',s,flags=re.S)
  return s
