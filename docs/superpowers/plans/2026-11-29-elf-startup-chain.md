@@ -11,10 +11,10 @@
 ## Task1: renderer and evidence
 - [x] RED physical renderer before implementation; add native-only feature/dispatch and direct28row view.
 - [x] GREEN physical two-buffer mapping/width/unknown/omission cases; source recovery to12af3c82; five compiled renderer counterexamples; verify selected host suites and full grant/wire/IO parity.
-- [ ] One fresh review for real-scope distinction, all projection bounds, state labels, exact/full widths, unknowns, compile feature compatibility; resolve Important/Critical in one RED→GREEN pass. Commit notes and results.
+- [x] One fresh review for real-scope distinction, all projection bounds, state labels, exact/full widths, unknowns, compile feature compatibility; resolve Important/Critical in one RED→GREEN pass. Commit notes and results.
 
 ## Task2: verified image
-- [ ] Native build and selected stack; packed boot/text/layout,304mutations, full SDK/archive reproduction.
-- [ ] Merge only after inspecting source overlap; committed-source byte-identical rebuild; push/synced main; bind fresh proofs and rehash112parent artifacts+manifest and all new artifacts. Deliver absolute fastboot boot command.
+- [x] Native build and selected stack; packed boot/text/layout,304mutations, full SDK/archive reproduction.
+- [x] Merge only after inspecting source overlap; committed-source byte-identical rebuild; push/synced main; bind fresh proofs and rehash112parent artifacts+manifest and all new artifacts. Deliver absolute fastboot boot command.
 
 **Review focus:** independent prequeue/writer/denial/RX scopes; producer versus display omissions; full channel/command and DEL_CLIENT node/port semantics; optional/saturated clocks and cumulative bytes; actual two-buffer bounds; no transport additions; native stack remains selected-budget only.
