@@ -11,6 +11,10 @@
 mod elf_receipt;
 #[cfg(feature="sunfish-registry-receipt-fifo")]
 pub use elf_receipt::ElfReplyFifo;
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+#[cfg(feature="sunfish-elf-queue-io-costs")]
+pub use elf_receipt::ElfCheckedCosts;
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-tx4-io-work")]
 pub use elf_receipt::{ElfTransmitWork,ElfTransmitRecord};
@@ -161,6 +165,11 @@ pub enum Barrier {
 /// serialized with all AP writers, IRQ handlers, mapping changes, and resets.
 /// A failing operation may have taken effect; errors are never retried here.
 pub trait Io {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+    /// Existing six control/write and two domain counters only; no clock/device IO.
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    fn elf_io_detail_calls(&self)->Option<[u32;8]>{None}
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     /// Copy existing CPU-side outer operation counts; no clock/device read.
     #[cfg(feature="sunfish-elf-tx4-io-work")]

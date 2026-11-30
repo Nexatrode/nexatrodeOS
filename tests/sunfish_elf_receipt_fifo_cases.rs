@@ -138,3 +138,17 @@ fn sent(a:&mut Adapter<Fake>,peer:&Fake)->u32 {
  panic!("real checked FIFO must eventually block without peer consumption");
 }
 /* ELF_TX4_IO_WORK_END */
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+#[cfg(feature="sunfish-elf-queue-io-costs")]
+#[test]fn elf_costs_actual_adapter_positive_snapshots_freeze_and_reset(){
+ let(mut a,peer,h)=pending(true,4096);peer.0.borrow_mut().elf_cost_values=Some(Some(core::array::from_fn(|i|100+i as u64)));peer.0.borrow_mut().elf_cost_counts=Some([10;8]);let intent=sent(&mut a,&peer);peer.take_tx();let costs=a.elf_checked_costs().unwrap();assert_eq!(costs.arm,Some(core::array::from_fn(|i|104+i as u64)));assert!(costs.last.is_none());assert_eq!(costs.arm_calls,Some([10;8]));let log=peer.log();let _=a.elf_checked_costs();assert_eq!(peer.log(),log);
+ peer.0.borrow_mut().elf_cost_values=Some(Some(core::array::from_fn(|i|200+i as u64)));peer.0.borrow_mut().elf_cost_counts=Some([20;8]);peer.push(&control(13,0,0));a.poll_receive(1).unwrap();assert_eq!(a.elf_checked_costs().unwrap().time_delta(7),Some(100));assert_eq!(a.elf_checked_costs().unwrap().call_delta(7),Some(10));
+ peer.0.borrow_mut().elf_cost_values=Some(Some(core::array::from_fn(|i|300+i as u64)));peer.0.borrow_mut().elf_cost_counts=Some([30;8]);peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));let frozen=*a.elf_checked_costs().unwrap();assert_eq!(frozen.time_delta(0),Some(200));assert_eq!(frozen.call_delta(0),Some(20));peer.0.borrow_mut().elf_cost_values=Some(None);peer.0.borrow_mut().elf_cost_counts=None;peer.push(&control(13,0,0));a.poll_receive(1).unwrap();assert_eq!(a.elf_checked_costs(),Some(&frozen));
+ peer.take_tx();peer.0.borrow_mut().observation.generation=2;a.reset_after_transport_reset(2).unwrap();assert!(a.elf_checked_costs().is_none());
+}
+#[cfg(feature="sunfish-elf-queue-io-costs")]
+#[test]fn elf_costs_invalid_sample_decoder_fault_and_clockless_are_not_zero_cost(){
+ for invalid in [false,true]{let(mut a,peer,_)=pending(false,4096);sent(&mut a,&peer);peer.take_tx();let before=*a.elf_checked_costs().unwrap();assert_eq!(before.time_delta(0),None);assert_eq!(before.call_delta(0),None);peer.0.borrow_mut().elf_cost_values=Some(Some([99;12]));peer.0.borrow_mut().elf_cost_counts=Some([99;8]);if invalid{peer.0.borrow_mut().words[4]=1;}else{peer.push(&control(14,2,0xDEAD));}assert!(a.poll_receive(1).is_err());assert_eq!(a.elf_checked_costs(),Some(&before));}
+}
+#[test]fn elf_costs_complete_wire_io_parity(){let(mut a,peer,h)=pending(false,4096);let intent=sent(&mut a,&peer);peer.take_tx();advertised(&mut a,&peer);peer.push(&control(13,0,0));peer.push(&control(14,2,intent));a.poll_receive(1).unwrap();assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));println!("ELF_COSTS_IO {:?}",peer.log());println!("ELF_COSTS_WIRE {:?}",peer.take_tx());}
+/* ELF_QUEUE_IO_COSTS_END */

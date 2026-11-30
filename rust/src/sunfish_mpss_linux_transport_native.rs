@@ -261,6 +261,10 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::BootIo for Retained<'_,
     }
 }
 impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    fn elf_io_detail_calls(&self)->Option<[u32;8]>{self.clock.map(|_|core::array::from_fn(|i|if i<6{self.timing.detail_calls[i]}else{self.timing.barrier_domain_calls[i-6]}))}
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]
     fn elf_io_calls(&self)->Option<[u32;4]>{self.clock.map(|_|self.timing.calls)}

@@ -71,6 +71,12 @@ enum Op {
 }
 
 struct Memory {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    elf_cost_values:Option<Option<[u64;12]>>,
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    elf_cost_counts:Option<[u32;8]>,
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]
     elf_calls:Option<[u32;4]>,
@@ -111,6 +117,12 @@ impl Fake {
     fn new(tx: u32, rx: u32) -> Self {
         Self(Rc::new(RefCell::new(Memory {
             words: [tx, tx, rx, rx, 0x1234, 2, 3, 4],
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+            #[cfg(feature="sunfish-elf-queue-io-costs")]
+            elf_cost_values:None,
+            #[cfg(feature="sunfish-elf-queue-io-costs")]
+            elf_cost_counts:None,
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
             #[cfg(feature="sunfish-elf-tx4-io-work")]
             elf_calls:None,
@@ -190,12 +202,20 @@ impl Fake {
 }
 
 impl Io for Fake {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    fn elf_io_detail_calls(&self)->Option<[u32;8]>{self.0.borrow().elf_cost_counts}
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]
     fn elf_io_calls(&self)->Option<[u32;4]>{self.0.borrow().elf_calls}
 /* ELF_TX4_IO_WORK_END */
     #[cfg(feature = "sunfish-wlan-elf-phase-io")]
     fn elf_io_totals(&self) -> Option<[u64; 12]> {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+        #[cfg(feature="sunfish-elf-queue-io-costs")]
+        if let Some(v)=self.0.borrow().elf_cost_values{return v;}
+/* ELF_QUEUE_IO_COSTS_END */
         // Synthetic monotonic cost while this fixture keeps its operation log.
         // Reading the diagnostic itself must not add an I/O operation.
         Some([self.0.borrow().log.len() as u64; 12])

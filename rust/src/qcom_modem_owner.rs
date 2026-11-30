@@ -2286,6 +2286,10 @@ impl<I: Io> Owner<I> {
 /* ELF_ADMISSION_RX_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-admission-rx-work")]
     pub fn elf_receive_work(&self)->Option<&fifo::ElfReceiveWork>{self.adapter.elf_receive_work()}
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    pub fn elf_checked_costs(&self)->Option<&fifo::ElfCheckedCosts>{self.adapter.elf_checked_costs()}
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]
     pub fn elf_transmit_work(&self)->Option<&fifo::ElfTransmitWork>{self.adapter.elf_transmit_work()}

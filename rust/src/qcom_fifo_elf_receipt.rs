@@ -1,6 +1,12 @@
 //! Exact first published ELF reply: transport consumption and RX_DONE visibility.
 //! Observations only; no selector, buffer-retirement or credit decisions.
 use super::*;
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+#[cfg(feature="sunfish-elf-queue-io-costs")]
+#[path="qcom_elf_checked_costs.rs"]mod checked_costs;
+#[cfg(feature="sunfish-elf-queue-io-costs")]
+pub use checked_costs::ElfCheckedCosts;
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-tx4-io-work")]
 #[path="qcom_elf_transmit_work.rs"]mod transmit_work;
@@ -23,6 +29,10 @@ pub struct ElfReplyFifo {
     pub fifo:RegistryReplyFifo,
 }
 pub(super) struct ElfReplyWatch {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    costs:ElfCheckedCosts,
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]
     tx_work:ElfTransmitWork,
@@ -39,6 +49,10 @@ pub(super) struct ElfReplyWatch {
     core_done_at:Option<u64>,
 }
 impl<I:Io> Adapter<I> {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+    #[cfg(feature="sunfish-elf-queue-io-costs")]
+    pub fn elf_checked_costs(&self)->Option<&ElfCheckedCosts>{self.ring.elf_reply.as_ref().map(|w|&w.costs)}
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]
     pub fn elf_transmit_work(&self)->Option<&ElfTransmitWork>{self.ring.elf_reply.as_ref().map(|w|&w.tx_work)}
@@ -62,6 +76,10 @@ impl<I:Io> Adapter<I> {
         let unread=ring_distance(self.ring.words[2],self.ring.words[3],length);
         let at=self.ring.first_server_check_clock.map(|clock|clock());
         self.ring.elf_reply=Some(ElfReplyWatch {
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+            #[cfg(feature="sunfish-elf-queue-io-costs")]
+            costs:ElfCheckedCosts::new(self.ring.io.elf_io_totals(),self.ring.io.elf_io_detail_calls()),
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
             #[cfg(feature="sunfish-elf-tx4-io-work")]
             tx_work:ElfTransmitWork{bytes:Some(0),arm_calls:self.ring.io.elf_io_calls(),..Default::default()},
@@ -76,6 +94,10 @@ impl<I:Io> Adapter<I> {
     }
     pub(super) fn observe_elf_reply_receipt(&mut self,event:&Receive,size:usize) {
         let Some(w)=self.ring.elf_reply.as_mut().filter(|w|!w.window.trace.finished)else{return;};
+/* ELF_QUEUE_IO_COSTS_BEGIN */
+        #[cfg(feature="sunfish-elf-queue-io-costs")]
+        w.costs.observe(self.ring.io.elf_io_totals(),self.ring.io.elf_io_detail_calls());
+/* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-tx4-io-work")]
         {w.tx_work.last_rx_calls=self.ring.io.elf_io_calls();}
