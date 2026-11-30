@@ -7426,7 +7426,7 @@ impl Session {
         self.receive[receive].state = RxState::ReplyQueued;
 /* ELF_BOUNDED_RESERVE_BEGIN */
         #[cfg(feature="sunfish-elf-bounded-reserve")]
-        if elf_reserve_candidate{self.elf_bounded_reserve.spent=true;self.elf_bounded_reserve.used=index==ELF_BOUNDED_SLOT;}
+        if elf_reserve_candidate{self.elf_bounded_reserve.spent=true;self.elf_bounded_reserve.used=index==ELF_BOUNDED_SLOT;self.elf_bounded_reserve.target=Some(*handle);}
 /* ELF_BOUNDED_RESERVE_END */
 /* REGISTRY_ELF_BEGIN */
         #[cfg(feature="sunfish-registry-elf-pressure")]
@@ -10146,6 +10146,11 @@ impl Session {
     }
 
     fn ready_remote_for_transmit(&self, tx: &Transmit) -> Option<usize> {
+/* ELF_BOUNDED_RESERVE_BEGIN */
+        #[cfg(feature="sunfish-elf-bounded-reserve")]
+        if core::ptr::eq(tx,&self.transmit[ELF_BOUNDED_SLOT])
+            && matches!(tx.kind,TxKind::Reply{receive,..}if self.receive[receive].done_pending){return None;}
+/* ELF_BOUNDED_RESERVE_END */
         #[cfg(feature = "sunfish-ipa-before-first-oack")]
         if self.holds_first_oack(tx) {
             #[cfg(feature = "sunfish-first-oack-after-ipa-publish")]

@@ -3651,6 +3651,14 @@ impl<I: Io> Owner<I> {
 #[cfg(feature="sunfish-registry-ready-handoffs")]
         {self.stopped=true;}
 /* READY_HANDOFF_END */
+/* ELF_BOUNDED_RESERVE_BEGIN */
+        #[cfg(feature="sunfish-elf-bounded-reserve")]
+        let result=if self.elf_lookup_handle==Some(*handle)
+            || (matches!(&reply,Reply::Success{..})&&self.adapter.elf_bounded_request(handle)){
+            self.adapter.queue_elf_third_reply(self.generation,handle,reply)
+        }else{self.adapter.queue_reply(self.generation,handle,reply)};
+        #[cfg(not(feature="sunfish-elf-bounded-reserve"))]
+/* ELF_BOUNDED_RESERVE_END */
         #[cfg(feature="sunfish-elf-third-reply")]
         let result=if self.elf_lookup_handle==Some(*handle){
             self.adapter.queue_elf_third_reply(self.generation,handle,reply)

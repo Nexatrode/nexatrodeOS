@@ -78,3 +78,22 @@ fn elf_reserve_ordinary_caller_cannot_borrow_even_with_only_one_older_owner(){
  for peer in 10..17{s.queue_tftp_response(1,qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:1,port:0x5001},destination:qcom_qmi_router::Address{node:0,port:peer}},b"\0\x04\0\x01").unwrap();}
  s.enable_elf_bounded_reserve();assert_eq!(queue(&mut s,&h,b"kernel/elf_loader"),Err(Error::NoCapacity));assert_eq!(s.elf_bounded_reserve_status(),[1,0,0,9]);third(&mut s,&h).unwrap();assert_eq!(s.elf_bounded_reserve_status(),[1,1,1,9]);
 }
+#[test]
+fn elf_reserve_fairness_returns_its_own_request_before_reserved_data(){
+ let mut s=Session::new(config(),1).unwrap();s.register(1,Service::ServiceRegistry,qcom_servreg::LOCAL_PORT).unwrap();s.prepare_service_available(1,Service::ServiceRegistry).unwrap();s.prepare_tftp_server(1,0x5000).unwrap();s.start_control(1).unwrap();s.ingest(1,&intents(&[(100,4096),(101,4096),(102,4096)])).unwrap();let hello=offer(&mut s);s.ingest(1,&data(9,hello,&qrtr_control(2,[0;4]),0)).unwrap();for _ in 0..3{let id=tx(&mut s);s.ingest(1,&control(14,id)).unwrap();}
+ s.ingest(1,&intents(&[(7,4096),(8,4096),(9,4096),(10,4096)])).unwrap();let ids=[offer(&mut s),offer(&mut s),offer(&mut s),offer(&mut s)];
+ let a=request(&mut s,ids[1],3,b"avs/audio");queue(&mut s,&a,b"avs/audio").unwrap();let _=tx(&mut s);let b=request(&mut s,ids[2],4,b"tms/servreg");queue(&mut s,&b,b"tms/servreg").unwrap();let _=tx(&mut s);
+ for peer in 10..15{s.queue_tftp_response(1,qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:1,port:0x5001},destination:qcom_qmi_router::Address{node:0,port:peer}},b"\0\x04\0\x01").unwrap();let _=tx(&mut s);}
+ s.ingest(1,&intents(&[(990,256)])).unwrap();let h=request(&mut s,ids[3],5,b"kernel/elf_loader");
+ let Event::TftpRequest(other)=s.ingest(1,&data(9,ids[0],&qrtr(1,0x90,0x5000,false,b"\0\x01/readwrite/other\0octet\0"),0)).unwrap()else{panic!("unrelated request");};s.finish_tftp_request(&other).unwrap();
+ let mut large=vec![0x42;1024];large[..4].copy_from_slice(b"\0\x03\0\x01");s.queue_tftp_response(1,qcom_glink_qmi::TftpReplyRoute{source:qcom_qmi_router::Address{node:1,port:0x5001},destination:qcom_qmi_router::Address{node:0,port:0x99}},&large).unwrap();s.enable_elf_bounded_reserve();third(&mut s,&h).unwrap();assert_eq!(s.elf_bounded_reserve_status(),[1,1,1,9]);
+ let mut prior=false;let mut own=false;
+ for _ in 0..16{let(e,wire)=publish(&mut s).unwrap();
+  assert!(!matches!(e,Published::Data{..}),"ordinary fairness must return this exact request before slot9 DATA: {e:?}");
+  if e==Published::ReceiveDone(ids[0]){prior=true;assert_eq!(word(&wire,4),ids[0]);}
+  if e==Published::ReceiveDone(ids[3]){assert!(prior);assert_eq!(word(&wire,4),ids[3]);own=true;break;}
+  if matches!(e,Published::RemoteIntentRequest{..}){s.ingest(1,&control(8,0)).unwrap();}
+ }
+ assert!(own);assert!(!s.reply_fully_published(&h));
+ let(ie,wire)=publish_until_data(&mut s);let Published::Data{remote_intent,last_fragment:true}=ie else{panic!("ELF DATA");};assert_eq!(&wire[49..51],&5u16.to_le_bytes());assert!(s.reply_fully_published(&h));done(&mut s,h,remote_intent);assert!(s.reply_fully_published(&a)&&s.reply_fully_published(&b));
+}
