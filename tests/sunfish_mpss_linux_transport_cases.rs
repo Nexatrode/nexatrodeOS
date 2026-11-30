@@ -573,3 +573,17 @@ fn linux_transport_dynamic_rx_wrap_delivers_qrtr_after_negotiation() {
         assert!(a.control_status().peer_hello);
     }
 }
+/* ELF_ADMISSION_RX_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-admission-rx-work")]
+#[test]fn elf_rx_work_late_linux_open_counts_in_exact_136_byte_prefix(){
+ let bus=Bus::new(Some(4096));let(boot,_)=run_open(&bus,true,0);let mut a=boot.into_adapter().unwrap_or_else(|b|panic!("{:?}",b.report()));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::RemoteIntents)));
+ a.register(1,Service::ServiceRegistry,qcom_servreg::LOCAL_PORT).unwrap();
+ let mut batch=packet(5,37,2);for id in [89u32,90]{batch.extend(4096u32.to_le_bytes());batch.extend(id.to_le_bytes());}bus.push(&batch);assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::RemoteIntents)));
+ let id=a.offer_receive(1).unwrap();for _ in 0..8{a.publish_next(1).unwrap();bus.fake.take_tx();}
+ let name=b"kernel/elf_loader";let mut q=vec![0,77,0,0x21,0,20,0,1,17,0];q.extend(name);let mut qrtr=super::qrtr(1,&q);qrtr[28..32].copy_from_slice(&qcom_servreg::LOCAL_PORT.to_le_bytes());let mut request=data(id,&qrtr);request[2..4].copy_from_slice(&37u16.to_le_bytes());bus.push(&request);
+ let Ok(Receive::Session(Event::Request(h)))=a.poll_receive(1)else{panic!("exact ELF request")};let response=qcom_servreg::respond(qcom_servreg::Query{service_name:name,domain_offset:0});a.queue_reply(1,&h,Reply::Success{optional_tlvs:response.optional_tlvs()}).unwrap();a.observe_elf_reply(&h);
+ let mut remote=None;for _ in 0..16{if let Transmit::Session(Published::Data{remote_intent,last_fragment:true})=a.publish_next(1).unwrap(){remote=Some(remote_intent);break;}bus.fake.take_tx();}let remote=remote.unwrap();bus.fake.take_tx();
+ bus.push(&open(52,b"DATA0"));for _ in 0..15{bus.push(&packet(13,0,0));}bus.push(&packet(14,37,remote));a.revalidate(1).unwrap();assert_eq!(a.poll_receive(1),Ok(Receive::Control));for _ in 0..15{assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));}assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));
+ let w=a.elf_receive_work().unwrap();assert_eq!((w.count,w.bytes,w.omitted,w.finished),(17,Some(144),0,true),"late OPEN must remain in the decoded byte ledger");let first=w.records[0].unwrap();assert_eq!((first.header.unwrap().command,first.size,first.bytes_end),(2,16,Some(16)));assert_eq!(a.elf_reply_fifo().unwrap().fifo.completion.unwrap().bytes_ahead,Some(136));
+}
+/* ELF_ADMISSION_RX_WORK_END */

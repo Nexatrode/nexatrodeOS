@@ -3641,6 +3641,10 @@ impl<I: Io> Adapter<I> {
 /* RULESET_INGRESS_END */
 
 /* RULESET_CONTROL_END */
+/* ELF_ADMISSION_RX_WORK_BEGIN */
+            #[cfg(feature="sunfish-elf-admission-rx-work")]
+            self.observe_elf_reply_receipt(&Receive::Control,size);
+/* ELF_ADMISSION_RX_WORK_END */
             self.consume_received(size, false)?;
             self.quarantined = false;
             return Ok(Receive::Control);
