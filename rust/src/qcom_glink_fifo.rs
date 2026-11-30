@@ -4041,6 +4041,17 @@ impl<I: Io> Adapter<I> {
         #[cfg(feature = "sunfish-ipa-ingress-work")]
         let before = self.ring.ingress_clock().map(|at| (at, self.ring.ipa_ingress_work.next));
         let result = self.publish_inner(generation, #[cfg(feature = "sunfish-tftp-oack-followup")] None);
+/* TX4_REUSE_ACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
+        if let Ok(Transmit::Session(Published::ReceiveDone(id))) = result
+            && self.session.reusable_ack_after_tx4_return(id)
+        {
+            // One nonrecursive ordinary attempt after the exact committed
+            // return. Normal credit/selection rules still apply, including
+            // the reusable ACK's checked empty-RX staging and head samples.
+            let _ = self.publish_inner(generation, None)?;
+        }
+/* TX4_REUSE_ACK_END */
         #[cfg(feature = "sunfish-ipa-ingress-work")]
         if let Some((start, previous)) = before && self.ring.ipa_ingress_work.next == previous
             && let Some(end) = self.ring.ingress_clock()
@@ -5646,3 +5657,7 @@ fn registry_tftp_identity_projects_actual_server_replies_and_bounds_unknown_pack
     let mut invalid=oack.clone();invalid[36..40].copy_from_slice(&u32::MAX.to_le_bytes());assert_eq!(RegistryWireHeader::read(&invalid,true,None).unwrap().tftp,None);
     println!("Actual server-check OACK:39payload/88wire; missing-file error:19payload/72wire. Scalar request categories/block/error IDs, direction, fragments and bounds passed.");
 }
+/* TX4_REUSE_ACK_BEGIN */
+#[cfg(all(test,mpss_glink_transport_tests,feature="sunfish-tx4-reuse-ack-turn"))]
+#[path="../../tests/sunfish_tx4_reuse_ack_turn_cases.rs"]mod tx4_reuse_ack_tests;
+/* TX4_REUSE_ACK_END */

@@ -418,6 +418,9 @@ sunfish-elf-tx4-io-work = ["sunfish-elf-admission-rx-work"]
 sunfish-elf-queue-io-costs = ["sunfish-elf-tx4-io-work"]
 # ELF_DENIED_RETURN_BEGIN
 sunfish-elf-denied-return-path = ["sunfish-elf-queue-io-costs"]
+# TX4_REUSE_ACK_BEGIN
+sunfish-tx4-reuse-ack-turn = ["sunfish-tx4-publication-chain"]
+# TX4_REUSE_ACK_END
 # TX4_PUBLICATION_CHAIN_BEGIN
 sunfish-tx4-publication-chain = ["sunfish-elf-startup-chain"]
 # TX4_PUBLICATION_CHAIN_END

@@ -4720,6 +4720,24 @@ impl Session {
         self.intent_request_ack == Some(true) && self.intent_ack_reused.is_some()
     }
 
+/* TX4_REUSE_ACK_BEGIN */
+    #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
+    pub(crate) fn reusable_ack_after_tx4_return(&self, returned: u32) -> bool {
+        if self.intent_request_ack != Some(true) || self.intent_ack_reused != Some(returned)
+            || !self.receive[..RX_SLOTS].iter().any(|rx| rx.id == returned
+                && rx.state == RxState::Available && rx.announcement_reuse)
+        { return false; }
+        let Some(pair) = self.registry_window.target else { return false; };
+        !pair.publication_frozen && pair.older_transaction == 3 && pair.newer_transaction == 4
+            && pair.peer == (Address { node: 0, port: 9 })
+            && pair.newer.owner == self.owner && pair.newer.generation == self.generation
+            && self.transmit.iter().any(|tx| tx.len != 0 && tx.sent < tx.len
+                && matches!(tx.kind, TxKind::Reply { receive, route, .. }
+                    if self.receive[receive].id == pair.newer.intent
+                        && route.service == Service::ServiceRegistry && route.transaction == 4
+                        && route.destination == pair.peer))
+    }
+/* TX4_REUSE_ACK_END */
     /// Queue a one-shot receive intent backed by a private 4096-byte slot.
     /// The peer cannot use it until publish_next successfully advertises it.
     pub fn offer_receive(&mut self, generation: u64) -> Result<u32, Error> {

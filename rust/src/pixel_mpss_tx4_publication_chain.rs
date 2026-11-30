@@ -3,6 +3,11 @@
 use super::*;
 impl RuntimeDomain{
  pub(super) fn show_tx4_publication_chain(&self,d:&Display,owner:&ModemOwner){
+/* TX4_REUSE_ACK_BEGIN */
+  #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
+  d.replace_line(1,"TX4 REUSE ACK TURN");
+  #[cfg(not(feature="sunfish-tx4-reuse-ack-turn"))]
+/* TX4_REUSE_ACK_END */
   d.replace_line(1,"TX4 PUBLICATION CHAIN");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);let span=|t|self.time_from_us(Some(0),t);let delta=|a,b|self.time_from_us(a,b);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};

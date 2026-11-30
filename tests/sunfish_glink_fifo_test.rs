@@ -105,6 +105,10 @@ struct Memory {
     panic_on_notify: bool,
     #[cfg(feature = "sunfish-glink-announcement-reuse")]
     append_notification_on_write: bool,
+/* TX4_REUSE_ACK_BEGIN */
+    #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
+    reuse_ack_late_rx: Option<Vec<u8>>,
+/* TX4_REUSE_ACK_END */
     diagnostic: u32,
 }
 #[derive(Clone)]
@@ -155,6 +159,10 @@ impl Fake {
             panic_on_notify: false,
             #[cfg(feature = "sunfish-glink-announcement-reuse")]
             append_notification_on_write: false,
+/* TX4_REUSE_ACK_BEGIN */
+            #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
+            reuse_ack_late_rx: None,
+/* TX4_REUSE_ACK_END */
             diagnostic: 0,
         })))
     }
@@ -277,6 +285,10 @@ impl Io for Fake {
             for (i,b) in record.into_iter().enumerate(){m.rx[(at+i)%FIFO_BYTES]=b;}
             m.words[3] = ((at+8)%FIFO_BYTES) as u32;
         }
+/* TX4_REUSE_ACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
+        if bytes==[8,0,1,0,1,0,0,0] {if let Some(record)=m.reuse_ack_late_rx.take(){let at=m.words[3]as usize;for(i,b)in record.iter().enumerate(){m.rx[(at+i)%FIFO_BYTES]=*b;}m.words[3]=((at+record.len())%FIFO_BYTES)as u32;}}
+/* TX4_REUSE_ACK_END */
         m.tx[offset..offset + bytes.len()].copy_from_slice(bytes);
         if m.revoke_after_write {
             m.observation.ready = false;

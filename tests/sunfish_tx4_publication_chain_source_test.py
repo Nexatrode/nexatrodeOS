@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='2462e46e'
 def without_tx4_publication_chain(path,s):
+ from sunfish_tx4_reuse_ack_source_test import without_reuse_ack
+ s=without_reuse_ack(path,s)
  s=re.sub(r'/\* TX4_PUBLICATION_CHAIN_BEGIN \*/\n.*?/\* TX4_PUBLICATION_CHAIN_END \*/\n','',s,flags=re.S)
  return re.sub(r'# TX4_PUBLICATION_CHAIN_BEGIN\n.*?# TX4_PUBLICATION_CHAIN_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):
