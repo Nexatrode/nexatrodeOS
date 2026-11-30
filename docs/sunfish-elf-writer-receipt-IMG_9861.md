@@ -1,0 +1,27 @@
+# IMG_9861 — reserve used; short queued writer window, slower receipt processing
+
+Settled ELF WRITER RECEIPT, runtime error0. Associated with delivered61a08bc5/imageSHA256a8e82f4add9ba603e5e923185afbb1665d136cc90dc0a1af737faf296c942411 through the preceding manual command/title, not an independently measured handset hash. Original HEIC, full-resolution top/middle/bottom crops, readable panel, literal transcription, arithmetic and hashes are retained privately in native-elf-writer-receipt-v1/device-result/. All87 delivered artifacts rehash unchanged. No device command or new image build ran during interpretation.
+
+Reserve row1/1/1/9/1/1 establishes enabled/spent/**actually used** separate slot9, exact opaque target/window match and finished window. Unlike9859's ordinary admission, this run physically exercises fallback capacity. It does not establish a speed benefit: ELF acceptance014FF293→queue0168C3C4 still takes1626.417ms. The view does not expose the admission ledger or every prequeue runtime turn, so that interval is not proved to be continuous transmit-capacity rejection.
+
+ELF publication016BE0B9 and Owner completion018112F1. Queue→publication204.021ms versus1178.160ms in9859. Acceptance→completion3219.550ms versus3113.339ms:106.211ms longer overall. The faster queued interval is a measured difference in this boot, not a scheduling change or overall startup improvement.
+
+All3 writer passes are timed and retained (omit0), finished1/active0/regressed0. Their recorded choices, parameters and callback outcomes are:
+
+| Start/end | Decoded recorded choice | Parameter | Result | Elapsed us |
+| --- | --- | --- | --- | ---: |
+| 0169A095 / 016A30B2 | GLINK DATA9, TFTP kind6, non-QMI transactionFFFF | remote intent6 | committed1 | 36893 |
+| 016A78AD / 016B0887 | GLINK RX_DONE6, non-DATA kind0 | local intent51 | committed1 | 36826 |
+| 016B5094 / 016BE0A4 | GLINK DATA9, exact selected registry kind4, transaction5 | remote intent7 | committed1 | 36880 |
+
+The fitting flag is set at all3 retained end-of-pass checks; the last also has exact-selection flag2. No recorded blocked or uncertain callback, no writer clock regression, no omitted pass. First callback data does not identify its TFTP peer or opcode. A record is the captured callback/header for its writer pass, not an unrestricted packet trace. No advertisement/grant ACK is shown as the captured callback in this window; do not infer the modem never received an earlier grant.
+
+Queue→first56529us + first36893 + gap18427 + second36826 + gap18445 + third36880 + last→publication21 reconciles204021us exactly from converted endpoints. The independent accumulated work1B006=110598us differs by1us from the endpoint sum110599us. Maximum gap480D=18445us. Priority counters0/1/2/0/0/0/0/0 record one protected-TFTP exclusion and two intent-ACK/control exclusions, not two ACK packets; independent borrowed gates0/2/0/0/0/0/0/0/0/0/0/1 record two denial gates and one selection. ACK statistics sent0/blocked0/returns-ahead1/ads-ahead0/max-ageunknown are separate scopes. Mask3FAC includes the existing borrowed/conversion opportunities, without the later ready-credit-pair bits17–20. The actual choice sequence answers the queued-window question for this boot; it does not recover9859's unrendered14passes.
+
+The exact88-byte ELF transaction5 routes local1:4003→remote0:9. Domainoffset0/total1/returned1; outgoing confirm_rx1, bodymatch1, host-credit mask7. Unlike9859's outgoing confirm0, this reply requests QRTR confirmation; GLINK RX_DONE timing and final ownership must not be generalized to every credit event. No independent timestamp for the remote QRTR resume is shown here.
+
+The ELF FIFO arm016BE0B1 has zero unread bytes, remote intent7, finished1, zero history evictions. Observed modem consumption016BF8D2 is6169us after Owner publication (independently computed display1818=6168us). Matching RX_DONE was last absent0170FFBB and first visible01714A05, bounding its appearance329.449–348.467ms after the observed consumption sample. There are136bytes ahead of it. Normal Core matching decode0180CB14 follows first visibility by1016.079ms, then Owner completion by18.397ms (separate displayed47DC=18396us). Full publication→Owner1389.112ms, displayed153237=1389111us. One-us differences reflect independently converted clock differences, not identity conflicts. Unlike9859, the panel now separates observed consumption, shared-RX appearance and host decoding. The1.016s visibility→Core interval includes ordered prefix processing, runtime interleaving and validation; it is not an exclusive CPU cost, a lost receipt or authorization to skip FIFO order/retire early. This view does not identify the136-byte prefix records or all work in that interval.
+
+IPA historical1 and current flags1F/reg1/driver1/commits4/responses1/no pending message; ELF complete1. Live services25hex=37 versus36 in9859 does not identify changed service membership. **WLAN RRQ0/WLFW0**, PD7FFFFFFF: no WLAN milestone moved.
+
+Next work is offline against the existing ELF admission ledger/dispatch captures and receive replay: where the1626.417ms before queueing went, and which ordered prefix/runtime checks account for the1016.079ms visible-to-Core interval. The3callback queued window no longer justifies another generic grant/writer-turn probe. Preserve the existing real receipt, FIFO, grant and credit boundaries. No additional Pixel command is required to interpret this result; any new image should be justified by that offline review.
