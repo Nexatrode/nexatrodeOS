@@ -42,7 +42,7 @@ class Contracts(unittest.TestCase):
  def test_real_script_cells_and_records(self):
   web=STAGE/'source/Libraries/LibWeb';original=(BASE/'source/Libraries/LibWeb/HTML/HTMLScriptElement.h').read_text();adapted=(web/'HTML/HTMLScriptElement.h').read_text()
   self.assertEqual(original[original.index('protected:'):],adapted[adapted.index('protected:'):])
-  self.assertIn('native_parser_created()',adapted)
+  self.assertIn('native_parser_created()',adapted);self.assertIn('native_mark_parser_started()',adapted);self.assertIn('native_parser_prepare()', (STAGE/'profile/ParserBridge.cpp').read_text())
   native=(STAGE/'profile/HTMLScriptElement.cpp').read_text();upstream=(web/'HTML/HTMLScriptElement.cpp').read_text()
   for signature in ('HTMLScriptElement::HTMLScriptElement(', 'void HTMLScriptElement::initialize(', 'void HTMLScriptElement::visit_edges(', 'bool HTMLScriptElement::async() const', 'void HTMLScriptElement::set_async('):self.assertEqual(function(upstream,signature),function(native,signature))
   self.assertNotIn('JS::Script::parse',(HERE/'resources.cpp').read_text())
@@ -53,13 +53,18 @@ class Contracts(unittest.TestCase):
  def test_script_errors_and_bounds(self):
   source=(HERE/'scripts.cpp').read_text();profile=(STAGE/'profile/HTMLScriptElement.cpp').read_text()
   for boundary in ('admitted==8','outstanding==16','pending_loads()>=32','bytes.size()>16384'):self.assertIn(boundary,source)
-  self.assertIn('m_already_started',profile);self.assertIn('native_ready_steps=move',profile)
+  self.assertNotIn('NativeLinks::pending()>=16',source);self.assertIn('m_already_started',profile);self.assertIn('native_ready_steps=move',profile)
   reporter=(STAGE/'profile/ExceptionReport.cpp').read_text();self.assertIn('event_init.cancelable = true',reporter);self.assertIn('m_error_reporting_mode',reporter);self.assertIn('ErrorEvent::create',reporter);self.assertIn('principal_realm_settings_object(realm).discarded()', (STAGE/'profile/EventDispatcher.cpp').read_text())
   for queue in ('scripts_to_execute_when_parsing_has_finished','scripts_to_execute_as_soon_as_possible','scripts_to_execute_in_order_as_soon_as_possible'):self.assertIn('doc.'+queue+'().clear()',source)
  def test_request_exhaustion_is_a_failure_not_abort(self):
   loader=(STAGE/'profile/ResourceLoader.cpp').read_text();transport=(HERE/'link_transport.cpp').read_text()
   self.assertIn('if(m_pending_loads>=32)',loader);self.assertNotIn('VERIFY(m_pending_loads<32)',loader)
   self.assertIn('if(!script_request && outstanding>=16)',transport);self.assertNotIn('VERIFY(outstanding<16)',transport)
+ def test_fixture_entropy_capacity(self):
+  import re
+  text=subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm','--defined-only',str(STAGE/'libweb_probe.elf')],text=True)
+  symbols={name:int(value,16) for value,name in re.findall(r'^([0-9a-fA-F]+)\s+[A-Za-z]\s+(native_entropy_(?:start|end))$',text,re.M)}
+  self.assertEqual(symbols['native_entropy_end']-symbols['native_entropy_start'],65536)
  def test_fingerprints(self):
   validate_base();self.assertTrue(json.loads((STAGE/'build-mode.json').read_text())['full_rebuild']);m=json.loads((STAGE/'build.json').read_text())
   for group in ('inputs','port_sources','licenses'):

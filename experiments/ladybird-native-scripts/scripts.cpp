@@ -52,7 +52,7 @@ void error(HTML::HTMLScriptElement& el){
 }
 void fetch(HTML::HTMLScriptElement& el,URL::URL url,GC::Ref<Completion> done){
  VERIFY(active(el.document()));auto session=GC::Ref{*current};
- if(outstanding==16 || NativeLinks::pending()>=16 || ResourceLoader::the().pending_loads()>=32){
+ if(outstanding==16 || ResourceLoader::the().pending_loads()>=32){
   Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(el.heap(),[done]{done->function()(nullptr);}));printf("SCRIPT|LIMIT|outstanding-loads\n");return;
  }
  ++outstanding;++session->loads;
@@ -69,8 +69,9 @@ void fetch(HTML::HTMLScriptElement& el,URL::URL url,GC::Ref<Completion> done){
  }),true);
 }
 void parser_finished(DOM::Document& doc){
- VERIFY(active(doc));doc.for_each_in_inclusive_subtree_of_type<HTML::HTMLScriptElement>([](auto& el){if(el.has_attribute(HTML::AttributeNames::src))el.native_prepare();return TraversalDecision::Continue;});
+ VERIFY(active(doc)); // Preparation happens exactly once at the Rust script-end handoff; EOF markers stay authoritative.
  current->parsed=true;doc.update_readiness(HTML::DocumentReadyState::Interactive);
+ if(!active(doc))return; // Readiness listeners may synchronously replace the page.
  pump(); // Queue/dispatch native parse completion before pumping transport callbacks.
 }
 void pump(){
@@ -85,7 +86,7 @@ void pump(){
  }
  if(session->dcl && !session->loaded && !pending() && !NativeResources::pending() && !NativeLinks::pending() && doc->scripts_to_execute_as_soon_as_possible().is_empty() && doc->scripts_to_execute_in_order_as_soon_as_possible().is_empty() && !doc->anything_is_delaying_the_load_event()){
   session->loaded=true;doc->update_readiness(HTML::DocumentReadyState::Complete);if(!active(*doc))return;
-  doc->window()->dispatch_event(DOM::Event::create(doc->realm(),HTML::EventNames::load));
+  doc->window()->dispatch_event(DOM::Event::create(doc->realm(),HTML::EventNames::load));if(!active(*doc))return;
   printf("SCRIPT|DOCUMENT-COMPLETE|admitted=%u|pending=0|guards=0\n",session->admitted);
  }
 }

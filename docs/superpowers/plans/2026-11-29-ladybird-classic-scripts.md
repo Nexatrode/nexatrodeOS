@@ -1,6 +1,6 @@
 # Native Ladybird classic scripts Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Run external classic scripts through genuine upstream HTMLScriptElement and ClassicScript in disposable native UTM.
 
@@ -54,12 +54,22 @@
 
 **Interfaces:** Consume Task 1 NativeScripts trace assertions and full inherited fixtures; output two-boot fingerprinted verification JSON and bounded authority/cleanup contracts.
 
-- [ ] Add contract tests for actual script source/header/binding inputs, strict links, quotas and complete provenance. Add script queue/guard/realm GC and navigation cleanup assertions to real input harness; retain failure tests for registration/start/stop timeouts.
-- [ ] Run python3 experiments/ladybird-native-scripts/harness_test.py and verify.py. Expected: all inherited and new host contracts pass. New behavior tests must fail before their corresponding harness/contract fixes.
-- [ ] Run full prepare/build/compose (no --only) then caffeinate -di python3 experiments/ladybird-native-scripts/utm.py --template build/ladybird-native-web/config-positive.plist --boots 2 --keep-running. Expected: two cold boots, inherited 22 stylesheet checks/18 interaction groups and new script checks, real input/visible scanout, no pending guards/queues, retired cells/realms collected.
-- [ ] Record exact sources, adapted headers, generated bindings, objects, artifacts, licenses and runtime results using record.py; document limits and retained disposable VM. Validate JSON and verify.py, inspect git diff --check/status, commit scoped evidence.
-- [ ] Request one fresh-context whole-branch review under executing-plans; fix Important/Critical findings with RED→GREEN plus full affected suite. No shared main push without subsequent user authorization.
+- [x] Add contract tests for actual script source/header/binding inputs, strict links, quotas and complete provenance. Add script queue/guard/realm GC and navigation cleanup assertions to real input harness; retain failure tests for registration/start/stop timeouts.
+- [x] Run python3 experiments/ladybird-native-scripts/harness_test.py and verify.py. Expected: all inherited and new host contracts pass. New behavior tests must fail before their corresponding harness/contract fixes.
+- [x] Run full prepare/build/compose (no --only) then caffeinate -di python3 experiments/ladybird-native-scripts/utm.py --template build/ladybird-native-web/config-positive.plist --boots 2 --keep-running. Expected: two cold boots, inherited 22 stylesheet checks/18 interaction groups and new script checks, real input/visible scanout, no pending guards/queues, retired cells/realms collected.
+- [x] Record exact sources, adapted headers, generated bindings, objects, artifacts, licenses and runtime results using record.py; document limits and retained disposable VM. Validate JSON and verify.py, inspect git diff --check/status, commit scoped evidence.
+- [x] Request one fresh-context whole-branch review under executing-plans; fix Important/Critical findings with RED→GREEN plus full affected suite. No shared main push without subsequent user authorization.
 
 ## Self-review
 
 Both tasks cover the approved spec. Task 1 owns lifecycle, bounded transport and errors; Task 2 owns full regression/lifetime/provenance evidence. Task 2 consumes the exact trace/API contract from Task 1. No additional design approval is needed: the user explicitly approved this concrete design and inline implementation.
+
+## Final review and verification
+
+The fresh-context review found four Important issues. Real guest regressions reproduced each: parser-created data/type/empty/EOF handling, navigation from successful/failed PNG callbacks, independent script/stylesheet capacity, and navigation during readiness events. The fixes passed the expanded full suite in two normal 4-vCPU accelerated cold boots: 41 interaction groups, 22 inherited stylesheet checks, real input/scanout, and retired-realm collection per boot. Eleven host contracts and six lifecycle harness checks passed.
+
+The expanded fixture needed an owned finite 64 KiB host-entropy pool; its generated seed stays ignored, is reused for fixture rebuilds/cold boots, and is not a production service. The immutable prerequisite was preserved. RED traces remain in the owned ignored build stage.
+
+One Minor wording issue is deferred: the F9 result description calls its missing-asset probe a stale external script; later script trials separately verify stale scripts.
+
+Execution stayed inline on the approved design and reused the same two full cold boots for the feature and acceptance gates. The independent reviewer inspected code and this session supplied the actual VM evidence. Trusted packaged pages, unavailable advanced script/network/policy features, bounded parser capacity, inherited rendering/timer/driver/entropy limits and lack of secure erasure remain explicit boundaries. No integration or push to main was performed.

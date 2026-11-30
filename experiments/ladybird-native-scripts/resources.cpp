@@ -69,7 +69,7 @@ static void consume(Session& s,unsigned index,bool success){
     printf("RES|IMAGE|width=%d|height=%d|pixels=%zu\n",j.width,j.height,j.pixels.size()/4);
    }
   }
-  j.body={};j.consumed=true;event(j,!j.failed);s.document->set_needs_full_layout_tree_update(true);
+  j.body={};j.consumed=true;s.document->set_needs_full_layout_tree_update(true);event(j,!j.failed); // Listener may retire this session.
  }
 
 }

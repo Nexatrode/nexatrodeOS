@@ -13,7 +13,8 @@ def prepare_scripts(stage,root,here,base,layout):
  h=(base/'source/Libraries/LibWeb/HTML/HTMLScriptElement.h').read_text()
  h=h.replace('    void execute_script();','''    // Native Rust parser host entry points. No fabricated HTMLParser/Badge.
     void native_parser_created() { m_parser_document=&document();m_force_async=false; }
-    void native_prepare() { prepare_script(); }
+    bool native_parser_prepare();
+    void native_mark_parser_started() { m_already_started=true; }
     void native_retire() { m_steps_to_run_when_the_result_is_ready=nullptr;m_document_load_event_delayer.clear();unblock_rendering(); }
     void execute_script();''')
  (web/'HTML/HTMLScriptElement.h').write_text(h)
@@ -41,7 +42,7 @@ else if(name==AttributeNames::async)m_force_async=false; // Other network/policy
  # fail explicitly. Empty sources remain inert, as upstream requires.
  a=script.index('    // FIXME: 21. Let cspType');b=script.index('    // 34. If el has a src content attribute',a)
  script=script[:a]+'''    if(m_script_type!=ScriptType::Classic){printf("SCRIPT|UNSUPPORTED|module-or-importmap\\n");NativeScripts::error(*this);return;}
-    if(!has_attribute(AttributeNames::src)){printf("SCRIPT|UNSUPPORTED|dynamic-inline\\n");return;}
+    if(!has_attribute(AttributeNames::src)){if(!is_parser_inserted())printf("SCRIPT|UNSUPPORTED|dynamic-inline\\n");return;}
     if(parser_document && !has_attribute(AttributeNames::async) && !has_attribute(AttributeNames::defer)){printf("SCRIPT|UNSUPPORTED|parser-blocking\\n");NativeScripts::error(*this);return;}
     if(!NativeScripts::admit(*this)){NativeScripts::error(*this);return;}
     auto& settings_object=document().relevant_settings_object();
@@ -74,6 +75,16 @@ else if(name==AttributeNames::async)m_force_async=false; // Other network/policy
     if(native_ready_steps)native_ready_steps();''')
  script=script.replace('''    VERIFY(document->ready_to_run_scripts());''','''    if(!NativeScripts::active(*document))return;
     VERIFY(document->ready_to_run_scripts());''')
+ script+='''\nnamespace Web::HTML {
+// One native parser disposition, backed by the actual upstream preparation
+// fields. Ordinary inline classics retain the pre-existing explicit driver.
+bool HTMLScriptElement::native_parser_prepare(){
+ auto was_started=m_already_started;prepare_script();
+ return !was_started && m_already_started && m_script_type==ScriptType::Classic
+  && !has_attribute(AttributeNames::src) && !has_attribute(AttributeNames::nomodule)
+  && !is_scripting_disabled() && m_preparation_time_document.ptr()==&document();
+}
+}\n'''
  (profile/'HTMLScriptElement.cpp').write_text('#include "scripts.h"\n#include <stdio.h>\n'+script)
  # Real classic records: omit unexposed precompiled cache entry points only.
  classic=extract('HTML/Scripting/ClassicScript.cpp','Web::HTML',['GC::Ref<ClassicScript> ClassicScript::create(', 'JS::Completion ClassicScript::run(', 'ClassicScript::ClassicScript(', 'ClassicScript::~ClassicScript() = default;', 'void ClassicScript::visit_edges('])
@@ -85,12 +96,28 @@ else if(name==AttributeNames::async)m_force_async=false; // Other network/policy
 dispatch_event(Event::create(realm(),HTML::EventNames::readystatechange)); // Native parser host: no full HTMLParserEndState/page loading client.''')
  (profile/'Document.cpp').write_text(doc)
  # The Rust bridge marks specialized parser cells before insertion and prepares
- # external scripts only when parser execution is yielded/end-of-parse reached.
+ # closed scripts at the Rust yield; EOF already-started markers remain authoritative.
  parser=(root/'build/ladybird-native-resources/profile/ParserBridge.cpp').read_text()
  parser='#include "scripts.h"\n#include <LibWeb/HTML/HTMLScriptElement.h>\n'+parser
  parser=parser.replace('auto id=keep(e);','auto id=keep(e);if(auto* s=as_if<HTML::HTMLScriptElement>(e.ptr()))NativeScripts::parser_created(*s);')
- a=parser.index('if(script.has_attribute("src"_fly_string))');b=parser.index('\n        if(!state.started',a)
- parser=parser[:a]+'''if(script.has_attribute("src"_fly_string)){state.started[id-1]=true;if(auto* s=as_if<HTML::HTMLScriptElement>(script))s->native_prepare();continue;}'''+parser[b:]
+ a=parser.index('if(script.has_attribute("src"_fly_string))');b=parser.index('    }\n    VERIFY(state.stopped)',a)
+ parser=parser[:a]+'''if(state.started[id-1])continue;state.started[id-1]=true;
+        if(auto* native=as_if<HTML::HTMLScriptElement>(script)){
+            if(!native->native_parser_prepare())continue;
+        }else{
+            // The unchanged headless baseline has generic Elements; keep its
+            // ordinary inline driver but apply the same JavaScript MIME filter.
+            auto type=script.attribute("type"_fly_string).value_or("text/javascript"_string);
+            type=MUST(type.trim(Infra::ASCII_WHITESPACE));
+            if(type.is_empty())type="text/javascript"_string;
+            if(!MimeSniff::is_javascript_mime_type_essence_match(type)){if(type.is_one_of("module"sv,"importmap"sv))printf("SCRIPT|UNSUPPORTED|headless-parser-script-type\\n");continue;}
+            if(script.has_attribute("src"_fly_string))continue;
+        }
+        ++state.scripts;auto source=script.text_content().value_or({}).to_utf8_but_should_be_ported_to_utf16();
+        document.vm().heap().collect_garbage();auto parsed=JS::Script::parse(source,document.realm(),"native-inline.js"sv);if(parsed.is_error())deny("inline-script-syntax");auto inline_result=document.vm().run(*parsed.release_value());if(inline_result.is_error())deny("inline-script-exception");
+'''+parser[b:]
+ parser=parser.replace('owner(p);(void)node(id);state.started[id-1]=true;', 'owner(p);if(auto* script=as_if<HTML::HTMLScriptElement>(node(id)))script->native_mark_parser_started();state.started[id-1]=true;')
+ parser='#include <LibWeb/Infra/CharacterTypes.h>\n#include <LibWeb/MimeSniff/MimeType.h>\n#include <LibWeb/Infra/Strings.h>\n'+parser
  (profile/'ParserBridge.cpp').write_text(parser)
  # Genuine exception event, retaining the upstream recursion guard. Native
  # diagnostics replace developer-console/worker forwarding (not available).

@@ -4,11 +4,11 @@ from pathlib import Path
 from mac_console import locked
 ROOT=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location('window_exercise',ROOT/'experiments/ladybird-native-scripts/baseline_exercise.py');base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-def exercise(q,trace,stage,boot,scripts_only=False):
+def exercise(q,trace,stage,boot,scripts_only=False,script_start=1):
  def output():
   assert not locked(),'Mac locked during resource tests'
   t=trace.read_text(errors='replace')
-  assert not any(s in t for s in ('SCRIPT|FAIL|','RES|FAIL|','RES|DENY|','LINK|DENY|','LINK|REGRESSION-FAIL','LIBWEB|DENY|','WINDOW|JOB-EXCEPTION','WINDOW|HANDLER-EXCEPTION','FORMS|HANDLER-EXCEPTION','LADYBIRD|FAIL|','VMFault','MON|ERROR','WINDOW|STALE-CALLBACK|FAIL')),t[-5000:]
+  assert not any(s in t for s in ('SCRIPT|OLD-DOCUMENT-EVAL','SCRIPT|FAIL|','RES|FAIL|','RES|DENY|','LINK|DENY|','LINK|REGRESSION-FAIL','LIBWEB|DENY|','WINDOW|JOB-EXCEPTION','WINDOW|HANDLER-EXCEPTION','FORMS|HANDLER-EXCEPTION','LADYBIRD|FAIL|','VMFault','MON|ERROR','WINDOW|STALE-CALLBACK|FAIL')),t[-5000:]
   return t
  def wait(pattern,start=0):
   end=time.monotonic()+60
@@ -74,13 +74,17 @@ def exercise(q,trace,stage,boot,scripts_only=False):
   key('f8');wait(r'WINDOW\|CHECK\|retired-realms-collected',start)
   result['checks'].append('In-flight upstream link completion is suppressed across navigation; old stylesheet lists, link cells and Window realm are collected')
  # Each F3 step builds a fresh realm/document so per-document quotas are real.
- script_cases=[['dynamic-default-and-ordered'],['resource-errors-separated','execution-errors-still-load'],['started-src-detach-reinsert','unsupported-module-error','exact-response-limit'],['admission-quota-and-usability'],['load-navigation-handler-finished'],['error-navigation-handler-finished'],['throwing-error-listener-bounded'],['parser-defer-order-and-async-precedence'],['async-does-not-delay-DOMContentLoaded','async-delays-Window-load'],['BURST'],['remaining-old-load-listeners-suppressed'],['Window-error-navigation-finished'],['reentrant-load-keeps-document-guard']]
+ script_cases=[['dynamic-default-and-ordered'],['resource-errors-separated','execution-errors-still-load'],['started-src-detach-reinsert','unsupported-module-error','exact-response-limit'],['admission-quota-and-usability'],['load-navigation-handler-finished'],['error-navigation-handler-finished'],['throwing-error-listener-bounded'],['parser-defer-order-and-async-precedence'],['async-does-not-delay-DOMContentLoaded','async-delays-Window-load'],['BURST'],['remaining-old-load-listeners-suppressed'],['Window-error-navigation-finished'],['parser-data-types-and-inline-classic','parser-unsupported-types-error','parser-empty-becomes-dynamic'],['EOF-marked-script-inert'],['image-load-navigation-finished'],['image-error-navigation-finished'],['styles-do-not-consume-script-budget'],['script-outstanding-limit','script-budget-recovery'],['readiness-navigation-finished'],['DOMContentLoaded-navigation-finished'],['reentrant-load-keeps-document-guard']]
+ for selected in range(script_start-1):
+  start=len(output());key('f2');wait(r'SCRIPT\|TRIAL-SELECTED\|'+str(selected+1),start)
  for trial,labels in enumerate(script_cases,1):
+  if trial<script_start:continue
   start=len(output());key('f3')
   for label in labels:wait((r'SCRIPT\|BURST\|queued-navigation' if label=='BURST' else r'SCRIPT\|CHECK\|'+re.escape(label)),start)
   wait(r'SCRIPT\|DOCUMENT-COMPLETE\|',start)
   if labels==['BURST']:
    assert 'SCRIPT|LIMIT|aggregate-requests' in output()[start:] and 'SCRIPT|LIMIT|link-requests' in output()[start:]
+  if trial in (19,20):assert len(re.findall(r'BROWSER\|PAGE\|',output()[start:]))==1,output()[start:]
   result['checks'].append('Native script trial '+str(trial)+': '+', '.join(labels))
  start=len(output());key('f8');wait(r'SCRIPT\|CHECK\|retired-sessions-collected\|count=[1-9]\d*\|records=[1-9]\d*\|outstanding=0',start);wait(r'WINDOW\|CHECK\|retired-realms-collected',start)
  result['checks'].append('Script queues, transport callbacks, retired ClassicScript records and Window realms released after navigation with pending work')
@@ -89,5 +93,5 @@ def exercise(q,trace,stage,boot,scripts_only=False):
   screen('native-classic-scripts','Native upstream classic scripts passed')
   result['checks'].append('Upstream classic-script DOM mutation reaches real scanout; native PNG consumer remains intact')
  result['script_checks']=re.findall(r'SCRIPT\|CHECK\|([^\r\n]+)',output())
- result['passed']=True;result['packaged_resources']=not scripts_only;result['scripts_only']=scripts_only;result['network']=False;result['storage']=False
+ result['passed']=True;result['packaged_resources']=not scripts_only;result['scripts_only']=scripts_only;result['script_start']=script_start;result['network']=False;result['storage']=False
  (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n');return result

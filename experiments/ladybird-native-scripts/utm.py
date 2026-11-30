@@ -11,7 +11,7 @@ from utm_vault_key_storage import QmpPipe
 CTL='/Applications/UTM.app/Contents/MacOS/utmctl'
 def ctl(*args):return subprocess.run([CTL,*args],capture_output=True,text=True,timeout=40)
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--template',type=Path,required=True);ap.add_argument('--boots',type=int,choices=(1,2),default=2);ap.add_argument('--keep-running',action='store_true');ap.add_argument('--poll-only',action='store_true');ap.add_argument('--scripts-only',action='store_true');a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--template',type=Path,required=True);ap.add_argument('--boots',type=int,choices=(1,2),default=2);ap.add_argument('--keep-running',action='store_true');ap.add_argument('--poll-only',action='store_true');ap.add_argument('--scripts-only',action='store_true');ap.add_argument('--script-start',type=int,default=1);a=ap.parse_args();assert 1<=a.script_start<=21 and (a.script_start==1 or a.scripts_only)
     if locked(force=True):raise RuntimeError('Mac is locked; unlock it before starting disposable UTM tests')
     m=json.loads((STAGE/'build.json').read_text());assert not any(m[k] for k in ('saved_data_used','storage','network','regular_vm_touched','pixel_wifi_touched'))
     for group in ('inputs','port_sources'):
@@ -51,7 +51,7 @@ def main():
         assert registered,'new disposable registration failed'
         for boot in range(a.boots):
             trace=data/'trace.log';trace.unlink(missing_ok=True);q=QmpPipe(data/'monitor');start_attempted=True;r=ctl('start',tag);assert r.returncode==0,r.stderr;started=True;q.connect()
-            evidence=exercise(q,data/'trace.log',STAGE,boot+1,a.scripts_only)
+            evidence=exercise(q,data/'trace.log',STAGE,boot+1,a.scripts_only,a.script_start)
             text=(data/'trace.log').read_text(errors='replace');(STAGE/f'boot-{boot+1}.log').write_text(text)
             result['boots'].append(evidence)
             save_result()

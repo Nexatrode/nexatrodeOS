@@ -2,6 +2,15 @@
 // Guest assertions are deliberately written before the native script profile.
 static unsigned script_trial;
 static bool script_navigation;
+static void budget_probe(GC::Ref<Web::DOM::Document> doc,String label,unsigned turns=0){
+ VERIFY(active_document.ptr()==doc.ptr() && NativeScripts::active(*doc));
+ if(NativeScripts::pending() || NativeLinks::pending() || NativeResources::pending() || Web::ResourceLoader::the().pending_loads() || doc->anything_is_delaying_the_load_event() || !doc->scripts_to_execute_as_soon_as_possible().is_empty() || !doc->scripts_to_execute_in_order_as_soon_as_possible().is_empty()){
+  VERIFY(turns<128);Web::Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(doc->heap(),[doc,label,turns]{budget_probe(doc,label,turns+1);}));return;
+ }
+ if(label=="styles-do-not-consume-script-budget"sv)VERIFY(doc->style_sheets().length()==8);
+ printf("SCRIPT|CHECK|%s\n",label.to_byte_string().characters());
+ if(label=="script-outstanding-limit"sv)script(*doc,R"JS((()=>{let s=document.createElement('script');s.setAttribute('src','assets/noop.js');s.addEventListener('load',()=>__scriptBudgetReady('script-budget-recovery',true));s.addEventListener('error',()=>__scriptBudgetReady('script-budget-recovery',false));document.documentElement.appendChild(s);return true})())JS"sv);
+}
 static void setup_script_checks(Web::DOM::Document& doc){
  auto check=JS::NativeFunction::create(doc.realm(),"__scriptCheck"_utf16_fly_string,+[](JS::VM& vm)->JS::ThrowCompletionOr<JS::Value>{
   auto label=MUST(vm.argument(0).to_string(vm));if(!vm.argument(1).to_boolean()){printf("SCRIPT|FAIL|%s\n",label.to_byte_string().characters());VERIFY_NOT_REACHED();}
@@ -22,6 +31,17 @@ static void setup_script_checks(Web::DOM::Document& doc){
  for(unsigned n=0;n<7;++n){load_page(1,false);if(n==0)script(*active_document,"(()=>{for(let i=0;i<8;i++){let s=document.createElement('script');s.setAttribute('src','assets/noop.js');document.documentElement.appendChild(s);}return true})()"sv);}
  script_navigation=false;printf("SCRIPT|BURST|queued-navigation\n");return JS::js_undefined();});
  doc.realm().global_object().define_direct_property("__scriptBurst"_utf16_fly_string,burst,0);
+ auto settled=JS::NativeFunction::create(doc.realm(),"__scriptBudgetReady"_utf16_fly_string,+[](JS::VM& vm)->JS::ThrowCompletionOr<JS::Value>{
+  auto label=MUST(vm.argument(0).to_string(vm));if(!vm.argument(1).to_boolean()){printf("SCRIPT|FAIL|%s\n",label.to_byte_string().characters());VERIFY_NOT_REACHED();}
+  Web::Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(active_document->heap(),[doc=GC::Ref{*active_document},label]{budget_probe(doc,label);}));return JS::js_undefined();});
+ doc.realm().global_object().define_direct_property("__scriptBudgetReady"_utf16_fly_string,settled,0);
+ auto budget=JS::NativeFunction::create(doc.realm(),"__scriptBudget"_utf16_fly_string,+[](JS::VM& vm)->JS::ThrowCompletionOr<JS::Value>{
+  auto mode=vm.argument(0).as_i32();VERIFY(mode==17||mode==18);script_navigation=true;
+  for(unsigned n=0;n<2;++n){load_page(1,false);script(*active_document,mode==17?R"JS((()=>{for(let i=0;i<8;i++){let l=document.createElement('link');l.setAttribute('rel','stylesheet');l.setAttribute('href','assets/theme.css');document.documentElement.appendChild(l);}return true})())JS"sv:R"JS((()=>{for(let i=0;i<8;i++){let s=document.createElement('script');s.setAttribute('src','assets/noop.js');document.documentElement.appendChild(s);}return true})())JS"sv);}
+  if(mode==18)load_page(1,false);
+  script(*active_document,mode==17?R"JS((()=>{let s=document.createElement('script');s.setAttribute('src','assets/noop.js');s.addEventListener('load',()=>__scriptBudgetReady('styles-do-not-consume-script-budget',true));s.addEventListener('error',()=>__scriptBudgetReady('styles-do-not-consume-script-budget',false));document.documentElement.appendChild(s);return true})())JS"sv:R"JS((()=>{let s=document.createElement('script');s.setAttribute('src','assets/noop.js');s.addEventListener('error',()=>__scriptBudgetReady('script-outstanding-limit',true));s.addEventListener('load',()=>__scriptBudgetReady('script-outstanding-limit',false));document.documentElement.appendChild(s);return true})())JS"sv);
+  script_navigation=false;return JS::js_undefined();});
+ doc.realm().global_object().define_direct_property("__scriptBudget"_utf16_fly_string,budget,0);
  if(!script_trial || script_navigation)return;
  if(script_trial==1)script(doc,R"JS((()=>{
  globalThis.dynamicOrder=[];globalThis.dynamicLoads=0;
@@ -84,6 +104,21 @@ static void setup_script_checks(Web::DOM::Document& doc){
  let later=document.createElement('script');later.async=false;later.setAttribute('src','assets/stale.js');document.documentElement.appendChild(later);return true;
 })())JS"sv);
  if(script_trial==13)script(doc,R"JS((()=>{
+ __scriptCheck('parser-data-types-and-inline-classic',globalThis.parserClassic===1 && globalThis.parserData===undefined && globalThis.parserModule===undefined && globalThis.parserMap===undefined);
+ let errors=0;for(let id of ['parser-module','parser-map'])document.getElementById(id).addEventListener('error',()=>{if(++errors===2)__scriptCheck('parser-unsupported-types-error',true);});
+ let empty=document.getElementById('parser-empty');empty.addEventListener('load',()=>__scriptCheck('parser-empty-becomes-dynamic',true));empty.addEventListener('error',()=>__scriptCheck('parser-empty-becomes-dynamic',false));empty.setAttribute('src','assets/noop.js');return true;
+})())JS"sv);
+ if(script_trial==14)script(doc,R"JS((()=>{
+ let e=document.getElementById('parser-eof');e.addEventListener('load',__fixtureStale);e.addEventListener('error',__fixtureStale);e.setAttribute('src','assets/stale.js');
+ setTimeout(()=>__scriptCheck('EOF-marked-script-inert',scriptErrors===0),80);return true;
+})())JS"sv);
+ if(script_trial==15)script(doc,"(document.getElementById('photo').addEventListener('load',()=>{__scriptNavigate();__scriptCheck('image-load-navigation-finished',true)}),true)"sv);
+ if(script_trial==16)script(doc,"(document.getElementById('corrupt').addEventListener('error',()=>{__scriptNavigate();__scriptCheck('image-error-navigation-finished',true)}),true)"sv);
+ if(script_trial==17)script(doc,"(setTimeout(()=>__scriptBudget(17),80),true)"sv);
+ if(script_trial==18)script(doc,"(setTimeout(()=>__scriptBudget(18),80),true)"sv);
+ if(script_trial==19)script(doc,"(document.addEventListener('readystatechange',()=>{if(document.readyState==='interactive'){__scriptNavigate();__scriptCheck('readiness-navigation-finished',true)}}),true)"sv);
+ if(script_trial==20)script(doc,"(document.addEventListener('DOMContentLoaded',()=>{__scriptNavigate();__scriptCheck('DOMContentLoaded-navigation-finished',true)}),true)"sv);
+ if(script_trial==21)script(doc,R"JS((()=>{
  globalThis.reentrant=0;
  let first=document.createElement('script');first.setAttribute('src','assets/noop.js');first.addEventListener('load',()=>{let next=document.createElement('script');next.setAttribute('src','assets/reentrant-slow.js');document.documentElement.appendChild(next);});document.documentElement.appendChild(first);
  addEventListener('load',()=>__scriptCheck('reentrant-load-keeps-document-guard',reentrant===1));return true;

@@ -5,6 +5,7 @@
 #include "scripts.h"
 #include "link_transport.h"
 #include <LibCore/EventLoop.h>
+#include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include "frame.h"
@@ -152,7 +153,7 @@ static uint64_t render(unsigned phase,float scroll){
 }
 static void wait_capture(){uint64_t start,f,n;asm volatile("mrs %0,cntpct_el0":"=r"(start));asm volatile("mrs %0,cntfrq_el0":"=r"(f));do{asm volatile("mrs %0,cntpct_el0":"=r"(n));}while(n-start<f*3);}
 static unsigned script_count;
-static void script(Web::DOM::Document& doc,StringView source){Web::HTML::TemporaryExecutionContext context{doc.realm(),Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes};printf("FORMS|SCRIPT-CHECK|n=%u\n",++script_count);auto parsed=JS::Script::parse(source,doc.realm(),"native-visible-page"sv);VERIFY(!parsed.is_error());auto value=doc.vm().run(*parsed.release_value());if(value.is_error())printf("SCRIPT|JS-ASSERT-ERROR|%s\n",value.error().value().to_string_without_side_effects().to_byte_string().characters());VERIFY(!value.is_error());VERIFY(value.release_value().to_boolean());}
+static void script(Web::DOM::Document& doc,StringView source){Web::HTML::TemporaryExecutionContext context{doc.realm(),Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes};printf("FORMS|SCRIPT-CHECK|n=%u\n",++script_count);if(!NativeScripts::active(doc))printf("SCRIPT|OLD-DOCUMENT-EVAL\n");auto parsed=JS::Script::parse(source,doc.realm(),"native-visible-page"sv);VERIFY(!parsed.is_error());auto value=doc.vm().run(*parsed.release_value());if(value.is_error())printf("SCRIPT|JS-ASSERT-ERROR|%s\n",value.error().value().to_string_without_side_effects().to_byte_string().characters());VERIFY(!value.is_error());VERIFY(value.release_value().to_boolean());}
 static const char* page_url(unsigned id){return id?"resource://ladybird-demo/second-page":"resource://ladybird-demo/first-page";}
 #include "scripts.inc"
 static void load_page(unsigned id,bool remember){
@@ -190,6 +191,11 @@ static void load_page(unsigned id,bool remember){
  fixture_html=MUST(fixture_html.replace("<script defer src=\"assets/first.js\"></script><script defer src=\"assets/second.js\"></script>"sv,""sv,ReplaceMode::All));
  fixture_html=MUST(fixture_html.replace("<script defer src=\"assets/bad.js\"></script><script defer src=\"assets/photo.png\"></script>"sv,""sv,ReplaceMode::All));html=fixture_html.bytes_as_string_view().characters_without_null_termination();}
  if(script_trial==8 || script_trial==9){static String parser_html;auto tags=script_trial==8?"<script defer src=\"assets/defer-slow.js\"></script><script defer src=\"assets/defer-fast.js\"></script><script async defer src=\"assets/parser-async.js\"></script>"sv:"<script async defer src=\"assets/async-slow.js\"></script>"sv;parser_html=MUST(String::from_utf8(StringView{html,__builtin_strlen(html)}));parser_html=MUST(parser_html.replace("</head>"sv,MUST(String::formatted("{}</head>",tags)),ReplaceMode::All));html=parser_html.bytes_as_string_view().characters_without_null_termination();}
+ if(script_trial==13 || script_trial==14 || script_trial==17 || script_trial==18){static String extra_html;extra_html=MUST(String::from_utf8(StringView{html,__builtin_strlen(html)}));
+ if(script_trial==13)extra_html=MUST(extra_html.replace("</head>"sv,"<script id=\"parser-data\" type=\"application/json\">globalThis.parserData=true;</script><script id=\"parser-module\" type=\"module\">globalThis.parserModule=true;</script><script id=\"parser-map\" type=\"importmap\">globalThis.parserMap=true;</script><script id=\"parser-empty\"></script><script>globalThis.parserClassic=1;</script></head>"sv,ReplaceMode::All));
+ if(script_trial==14)extra_html=MUST(String::formatted("{}<script id=\"parser-eof\" defer src=\"assets/stale.js\">",extra_html));
+ if(script_trial==17 || script_trial==18)extra_html=MUST(extra_html.replace("rel=\"stylesheet\""sv,"rel=\"native-inert\""sv,ReplaceMode::All));
+ html=extra_html.bytes_as_string_view().characters_without_null_termination();}
  NativeScripts::begin(doc);
  NativeHTML::parse(doc,StringView{html,__builtin_strlen(html)},false);
  NativeCSS::install_ua(doc,"html,body,div,p,h1,h2,form,input,button{display:block;}head,title,script,style,link{display:none;}span,a{display:inline;}"sv);
@@ -197,7 +203,7 @@ static void load_page(unsigned id,bool remember){
  doc.navigable()->set_viewport_size({696,346});doc.update_layout(Web::DOM::UpdateLayoutReason::Debugging);
  auto anchor=doc.get_element_by_id("next"_fly_string);VERIFY(anchor && is<Web::HTML::HTMLAnchorElement>(*anchor));
  script(doc,id?"document.getElementById('next').href==='resource://ladybird-demo/first-page'"sv:"document.getElementById('next').href==='resource://ladybird-demo/second-page'"sv);
- if(!id)setup_forms(doc);setup_window(doc);setup_link_checks(doc);NativeResources::start(doc);setup_script_checks(doc);NativeScripts::parser_finished(doc);
+ if(!id)setup_forms(doc);setup_window(doc);setup_link_checks(doc);if(script_trial!=17&&script_trial!=18)NativeResources::start(doc);setup_script_checks(doc);if(!NativeScripts::active(doc))return;NativeScripts::parser_finished(doc);if(!NativeScripts::active(doc))return;
  script(doc,"document.createElement('script') instanceof HTMLScriptElement"sv);
  doc.heap().collect_garbage();VERIFY(!hits.is_empty());
  status_text="Local page ready - mouse and keyboard connected";++generation;
@@ -237,6 +243,7 @@ void input(unsigned kind,int a,int b,int flags){
  if(kind==4){scroll_y=max(0.f,min(maximum_scroll,scroll_y-a*45.f));printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);return;}
  if(kind!=3)return;
  if(b && a==62){run_link_regressions(*active_document);return;}
+ if(b && a==60){++script_trial;printf("SCRIPT|TRIAL-SELECTED|%u\n",script_trial);return;}
  if(b && a==61){++script_trial;load_page(1,false);return;}
  if(b && a==63){script(*active_document,"(()=>{let link=document.getElementById('override');link.addEventListener('load',__fixtureStale);link.addEventListener('error',__fixtureStale);link.href='assets/green.css';return true})()"sv);printf("LINK|NAVIGATION-ARMED\n");load_page(page_id?0:1,true);return;}
  if(b && a==64){run_link_checks(*active_document);return;}
