@@ -28,3 +28,22 @@ These scalar projections omit QRTR node IDs, raw bytes and filenames. QMI/TFTP v
 Row25: total decoded byte-end low/high, first/last retained sample-start age and arm/latest I/O availability. Row26: final first4I/O duration deltas and existing registry max entry-gap/max call (overlapping scopes, not an exclusive elapsed partition). Rows27–28: historical IPA, PD/WLAN/WLFW/live count/ELF and current IPA protocol/pending state.
 
 Actual adapter tests cover136bytes of ordered controls, exact matching completion, unrelated same-channel receipt, clockless behavior, invalid status, invalid decoder receipt, reset/freeze and decoded record retained on tail fault with quarantine. A valid named late-OPEN in a Linux-control-attached adapter reproduces the initially omitted16bytes RED and passes with17records/144bytes including the136byte prefix and receipt. Producer tests cover bounded first4/latest20, omissions, saturating counters and byte overflow. Producer-built40record eviction and seeded-near-overflow states also reach actual physical rows, pinning a real ordinal gap and both unknown byte-end halves. The actual physical renderer checks8distinct ledger entries,24distinct producer records, cumulative bytes, I/O regression, unknown clocks, missing capture, reserve mismatch, current IPA and both framebuffer halves. Source recovery and independent negative mutations accompany fresh selected suites and native image audits. Offline tests establish finite cases; they do not establish a modem WLAN deadline or WiFi readiness. Device control remains manual.
+
+## Verified delivery
+
+Final source review's late-OPEN accounting issue was reproduced RED and fixed before consumption; the complete valid Linux-control-attached case now passes. The reason legend was corrected, and real producer-built eviction/overflow states pin physical ordinal gaps and unknown high/low halves. Seven freshly compiled wrong renderers and six producer/actual-adapter counterexamples fail their behavioral assertions. No open or deferred review findings remain.
+
+Fresh final selected suites passed Owner819/IRQ875/Core355, with the same two pre-existing ignored real-private-image oracle cases. Actual compiled dependency hashes bind all three plus the fresh feature-off replay binary. Complete checked-I/O/emitted-byte traces match for the named17control-record prefix/receipt fixture after stripping only the test harness's line prefix; this is not an all-interleaving or hardware-timing claim. Current source/ancestor normalization, producer and physical renderer tests passed. The unrelated remote browser checkpoint was integrated on main with no overlap in Wi-Fi Rust/tests/platform source.
+
+Native release and committed-source byte-identical rebuild, selected nested stack374336bytes (minimum262144 under5242880, excludes TLS/indirect calls/other descendants; not WCS), preserved boot layout, actual text/compressed payload,304capability counterexamples, pinned SDK components and whole loader/CapDL/report reproduction passed. Actual serialized archive has8Normal-NC mappings and24579objects. Correct/wrong/missing expected-count controls and the final manifest bind those bytes. Prior87delivered artifacts remain immutable. The incomplete pre-review candidate audit was intentionally stopped when OPEN coverage changed, then all final image audits reran; no audit boundary was relaxed.
+
+Image69038080bytes, SHA256`2b618be9cc6f263583b075f260f72ac9daab162236d8e27a90e6b93ca762cdf7`. Private evidence/manifest is in`.cache/sunfish-native-wifi/private/native-elf-admission-rx-work-v1/`. Physical behavior is untested before manual boot; no device command ran automatically.
+
+From cold fastboot manually run:
+
+```sh
+"$HOME/Library/Android/sdk/platform-tools/fastboot" -s 02281FQC200058 boot \
+  /Volumes/untitled/sel4-personal-os/.cache/sunfish-native-wifi/private/native-elf-admission-rx-work-v1/fastboot.img
+```
+
+Expected settled panel **ELF ADMISSION RX WORK**. Capture the full ledger and paired receive mini-lines, plus outcome rows. This temporarily boots a diagnostic image; it changes no scheduling policy and establishes no WLAN speed or connection result before that observation.
