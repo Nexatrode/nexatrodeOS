@@ -110,8 +110,8 @@ fn elf_tx4_replay_publication_gate_then_real_eight_older_returns(){
  let ie=tx(&mut s);let local=offer(&mut s);let close=data(9,local,&qrtr_control(6,[0,deleted,0,0]),0);assert_eq!(close.len(),72);
  s.ingest(1,&close).unwrap();assert!(s.reply_fully_published(&a)&&s.reply_fully_published(&b)&&s.reply_fully_published(&h),"DEL_CLIENT must not fabricate registry receipts");
  // All IDs came from actual successful publications, not invented accepted returns.
- let mut bytes=72;for id in other{assert!(s.ingest(1,&control(14,id)).is_ok());bytes+=8;assert!(!s.elf_window_trace().unwrap().finished);}
- done(&mut s,a,ia);bytes+=8;done(&mut s,b,ib);bytes+=8;assert_eq!(bytes,136);assert!(!s.elf_window_trace().unwrap().finished);done(&mut s,h,ie);assert!(s.elf_window_trace().unwrap().finished);
+ let mut bytes=72;let mut positions=Vec::new();for(index,id)in [other[0],other[1],other[2],other[3],ia,other[4],ib,other[5]].into_iter().enumerate(){let event=s.ingest(1,&control(14,id)).unwrap();if event==Event::ReplyRxDone(a){positions.push((index+1,3));}if event==Event::ReplyRxDone(b){positions.push((index+1,4));}bytes+=8;assert!(!s.elf_window_trace().unwrap().finished);}
+ assert_eq!(positions,[(5,3),(7,4)],"saved trace places transaction3/4 receipts fifth/seventh");assert_eq!(bytes,136);done(&mut s,h,ie);assert!(s.elf_window_trace().unwrap().finished);
  }
 }
 /* ELF_TX4_IO_WORK_END */

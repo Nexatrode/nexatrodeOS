@@ -71,6 +71,10 @@ enum Op {
 }
 
 struct Memory {
+/* ELF_TX4_IO_WORK_BEGIN */
+    #[cfg(feature="sunfish-elf-tx4-io-work")]
+    elf_calls:Option<[u32;4]>,
+/* ELF_TX4_IO_WORK_END */
 /* MCFG_IDLE_DETAIL_BEGIN */
 #[cfg(feature="sunfish-mcfg-idle-detail")]
     append_after_notify: Option<Vec<u8>>,
@@ -107,6 +111,10 @@ impl Fake {
     fn new(tx: u32, rx: u32) -> Self {
         Self(Rc::new(RefCell::new(Memory {
             words: [tx, tx, rx, rx, 0x1234, 2, 3, 4],
+/* ELF_TX4_IO_WORK_BEGIN */
+            #[cfg(feature="sunfish-elf-tx4-io-work")]
+            elf_calls:None,
+/* ELF_TX4_IO_WORK_END */
 /* MCFG_IDLE_DETAIL_BEGIN */
 #[cfg(feature="sunfish-mcfg-idle-detail")]
             append_after_notify: None,
@@ -182,6 +190,10 @@ impl Fake {
 }
 
 impl Io for Fake {
+/* ELF_TX4_IO_WORK_BEGIN */
+    #[cfg(feature="sunfish-elf-tx4-io-work")]
+    fn elf_io_calls(&self)->Option<[u32;4]>{self.0.borrow().elf_calls}
+/* ELF_TX4_IO_WORK_END */
     #[cfg(feature = "sunfish-wlan-elf-phase-io")]
     fn elf_io_totals(&self) -> Option<[u64; 12]> {
         // Synthetic monotonic cost while this fixture keeps its operation log.

@@ -123,4 +123,18 @@ fn sent(a:&mut Adapter<Fake>,peer:&Fake)->u32 {
  a.offer_receive(1).unwrap();peer.0.borrow_mut().words[4]=1;assert!(a.publish_next(1).is_err());assert_eq!(a.elf_transmit_work().unwrap().count,0);
 }
 #[test]fn elf_tx_work_complete_wire_io_parity(){let(mut a,peer,h)=pending(false,4096);let intent=sent(&mut a,&peer);peer.take_tx();advertised(&mut a,&peer);peer.push(&control(13,0,0));peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));println!("ELF_TX_WORK_IO {:?}",peer.log());println!("ELF_TX_WORK_WIRE {:?}",peer.take_tx());}
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+#[test]fn elf_tx_work_positive_counter_snapshots_bind_arm_write_rx_and_freeze(){
+ let(mut a,peer,h)=pending(true,4096);peer.0.borrow_mut().elf_calls=Some([10,20,30,40]);let intent=sent(&mut a,&peer);peer.take_tx();assert_eq!(a.elf_transmit_work().unwrap().arm_calls,Some([10,20,30,40]));
+ let log=peer.log();let _=a.elf_transmit_work();assert_eq!(peer.log(),log,"getter is CPU-only");peer.0.borrow_mut().elf_calls=Some([11,22,33,44]);advertised(&mut a,&peer);assert_eq!(a.elf_transmit_work().unwrap().records[0].unwrap().calls,Some([11,22,33,44]));
+ peer.0.borrow_mut().elf_calls=Some([13,26,39,52]);peer.push(&control(13,0,0));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert_eq!(a.elf_transmit_work().unwrap().last_rx_calls,Some([13,26,39,52]));
+ peer.0.borrow_mut().elf_calls=Some([17,34,51,68]);peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));assert_eq!(a.elf_transmit_work().unwrap().last_rx_calls,Some([17,34,51,68]));
+ peer.0.borrow_mut().elf_calls=Some([19,38,57,76]);peer.push(&control(13,0,0));a.poll_receive(1).unwrap();advertised(&mut a,&peer);let w=a.elf_transmit_work().unwrap();assert_eq!((w.arm_calls,w.last_rx_calls,w.count),(Some([10,20,30,40]),Some([17,34,51,68]),1));
+}
+#[cfg(feature="sunfish-elf-tx4-io-work")]
+#[test]fn elf_tx_work_full_fifo_does_not_count_blocked_packet(){
+ let(mut a,peer,_)=pending(false,4096);sent(&mut a,&peer);peer.take_tx();
+ for _ in 0..4096{peer.push(&control(7,2,u32::MAX));a.poll_receive(1).unwrap();let before=a.elf_transmit_work().unwrap().count;let result=a.publish_next(1).unwrap();if let Transmit::Blocked{read_notification_sent}=result{let w=a.elf_transmit_work().unwrap();assert_eq!(w.count,before+u32::from(read_notification_sent));if read_notification_sent{assert_eq!(w.records.iter().flatten().last().unwrap().header.unwrap().command,13);}return;}}
+ panic!("real checked FIFO must eventually block without peer consumption");
+}
 /* ELF_TX4_IO_WORK_END */

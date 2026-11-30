@@ -7,7 +7,7 @@
 ### Task1: Replay and passive capture
 - [x] Replay real [1,1,0] publication gate and eight genuine owners/returns with representative DEL_CLIENT recipients; do not invent historical deleted IDs.
 - [x] RED then GREEN producer/actual adapter/panel tests. Add feature, committed TX hook, pure call snapshots, getter, new panel, parent-source recovery. Compare complete wire/IO on/off.
-- [ ] Commit and fresh whole-change review; one RED→GREEN fix pass if required.
+- [x] Commit and fresh whole-change review; one RED→GREEN fix pass if required.
 
 ### Task2: Verified image
 - [ ] Fresh selected Owner/IRQ/Core suites; native build, stack, boot/payload,304capability mutations, pinned SDK/actual NC archive reproduction.
