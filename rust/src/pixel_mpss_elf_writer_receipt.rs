@@ -1,7 +1,16 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
 use super::*;
+/* ELF_ADMISSION_RX_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-admission-rx-work")]
+#[path="pixel_mpss_elf_admission_rx.rs"]
+mod admission_rx;
+/* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_ADMISSION_RX_WORK_BEGIN */
+        #[cfg(feature="sunfish-elf-admission-rx-work")]
+        {self.show_elf_admission_rx(d,owner);return;}
+/* ELF_ADMISSION_RX_WORK_END */
         self.show_elf_queued_writer(d,owner);
         d.replace_line(1,"ELF WRITER RECEIPT");
         let age=|t|self.time_from_us(Some(self.runtime_started),t);

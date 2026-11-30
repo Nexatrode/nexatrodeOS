@@ -67,3 +67,43 @@ fn sent(a:&mut Adapter<Fake>,peer:&Fake)->u32 {
  let done=a.elf_reply_fifo().unwrap();assert!(done.fifo.finished);assert!(done.fifo.history_evictions>0);
  let bounds=done.fifo.completion.unwrap();assert_eq!(bounds.first_visible,None);assert_eq!(bounds.last_absent,None);assert_eq!(bounds.bytes_ahead,None);
 }
+/* ELF_ADMISSION_RX_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-admission-rx-work")]
+#[test]fn elf_rx_work_records_ordered_136_byte_prefix_and_exact_receipt(){
+ let(mut a,peer,h)=pending(true,4096);let intent=sent(&mut a,&peer);peer.take_tx();
+ // An unrelated intent completion is tested separately; read notifications are
+ // legitimate eight-byte records and make a maximal seventeen-record prefix.
+ for _ in 0..17{peer.push(&control(13,0,0));}peer.push(&control(14,2,intent));a.revalidate(1).unwrap();
+ for _ in 0..17{assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert!(!a.elf_receive_work().unwrap().finished);}
+ assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));
+ let w=a.elf_receive_work().unwrap();assert_eq!((w.count,w.omitted,w.bytes,w.finished),(18,0,Some(144),true));
+ for(i,r)in w.records.iter().take(18).enumerate(){let r=r.unwrap();assert_eq!(r.ordinal,i as u32+1);assert_eq!(r.bytes_end,Some((i as u64+1)*8));assert_eq!(r.header.unwrap().command,if i==17{14}else{13});assert!(r.header.unwrap().at.is_some());}
+ assert_eq!(a.elf_reply_fifo().unwrap().fifo.completion.unwrap().bytes_ahead,Some(136));
+ let frozen=w.count;peer.push(&control(13,0,0));a.poll_receive(1).unwrap();assert_eq!(a.elf_receive_work().unwrap().count,frozen);
+ peer.take_tx();peer.0.borrow_mut().observation.generation=2;a.reset_after_transport_reset(2).unwrap();assert!(a.elf_receive_work().is_none());
+}
+#[cfg(feature="sunfish-elf-admission-rx-work")]
+#[test]fn elf_rx_work_invalid_sample_and_decoder_error_do_not_append(){
+ let(mut a,peer,_)=pending(false,4096);let _=sent(&mut a,&peer);peer.take_tx();
+ peer.0.borrow_mut().words[4]=1;assert!(a.revalidate(1).is_err());assert_eq!(a.elf_receive_work().unwrap().count,0);
+ let(mut a,peer,_)=pending(false,4096);let _=sent(&mut a,&peer);peer.take_tx();peer.push(&control(14,2,0xdead));assert!(a.poll_receive(1).is_err());assert_eq!(a.elf_receive_work().unwrap().count,0);
+}
+#[cfg(feature="sunfish-elf-admission-rx-work")]
+#[test]fn elf_rx_work_unrelated_receipt_and_clockless_records_remain_active(){
+ let(mut a,peer,elf)=pending(false,4096);let elf_intent=sent(&mut a,&peer);peer.take_tx();
+ let id=advertised(&mut a,&peer);let mut p=qrtr(1,&[0,78,0,0x21,0,6,0,1,3,0,b'f',b'o',b'o']);p[28..32].copy_from_slice(&qcom_servreg::LOCAL_PORT.to_le_bytes());peer.push(&data(id,&p));
+ let Ok(Receive::Session(Event::Request(other)))=a.poll_receive(1)else{panic!("other registry")};a.queue_reply(1,&other,Reply::Failure{error:3}).unwrap();let other_intent=sent(&mut a,&peer);peer.take_tx();
+ peer.push(&control(14,2,other_intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(other))));assert!(!a.elf_receive_work().unwrap().finished);
+ peer.push(&control(14,2,elf_intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(elf))));let w=a.elf_receive_work().unwrap();assert!(w.finished);assert_eq!(w.unknown_samples,w.count);assert!(w.records.iter().flatten().all(|r|r.header.unwrap().at.is_none()));
+}
+
+#[cfg(feature="sunfish-elf-admission-rx-work")]
+#[test]fn elf_rx_work_decoded_record_survives_tail_fault_without_claiming_tail_commit(){
+ let(mut a,peer,_)=pending(false,4096);let _=sent(&mut a,&peer);peer.take_tx();peer.push(&control(13,0,0));peer.0.borrow_mut().fail=Some("tail");assert!(a.poll_receive(1).is_err());
+ let w=a.elf_receive_work().unwrap();assert_eq!((w.count,w.finished),(1,false));let n=peer.log().len();assert_eq!(a.publish_next(1),Err(Error::Quarantined));assert_eq!(peer.log().len(),n);
+}
+#[test]fn elf_rx_work_default_off_complete_wire_and_io_replay(){
+ let(mut a,peer,h)=pending(false,4096);let intent=sent(&mut a,&peer);peer.take_tx();for _ in 0..17{peer.push(&control(13,0,0));}peer.push(&control(14,2,intent));a.revalidate(1).unwrap();for _ in 0..17{assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));}assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));
+ println!("ELF_RX_WORK_IO {:?}",peer.log());println!("ELF_RX_WORK_WIRE {:?}",peer.take_tx());
+}
+/* ELF_ADMISSION_RX_WORK_END */

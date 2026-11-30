@@ -2283,6 +2283,10 @@ impl<I: Io> Owner<I> {
 /* RECEIPT_FIFO_BEGIN */
     #[cfg(feature="sunfish-registry-receipt-fifo")]
     pub fn elf_reply_fifo(&self) -> Option<fifo::ElfReplyFifo> { self.adapter.elf_reply_fifo() }
+/* ELF_ADMISSION_RX_WORK_BEGIN */
+    #[cfg(feature="sunfish-elf-admission-rx-work")]
+    pub fn elf_receive_work(&self)->Option<&fifo::ElfReceiveWork>{self.adapter.elf_receive_work()}
+/* ELF_ADMISSION_RX_WORK_END */
 /* RECEIPT_FIFO_END */
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     pub fn registry_prearm_io(&self) -> Option<fifo::RegistryPrearmIo> { self.adapter.registry_prearm_io() }

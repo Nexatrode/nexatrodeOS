@@ -11,6 +11,10 @@
 mod elf_receipt;
 #[cfg(feature="sunfish-registry-receipt-fifo")]
 pub use elf_receipt::ElfReplyFifo;
+/* ELF_ADMISSION_RX_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-admission-rx-work")]
+pub use elf_receipt::{ElfReceiveWork,ElfReceiveRecord};
+/* ELF_ADMISSION_RX_WORK_END */
 /* RECEIPT_FIFO_END */
 /* ELF_BOUNDED_RESERVE_BEGIN */
 #[cfg(feature="sunfish-elf-bounded-reserve")]
