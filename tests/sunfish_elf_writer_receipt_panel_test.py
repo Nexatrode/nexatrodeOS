@@ -33,13 +33,19 @@ class WriterReceiptPanel(unittest.TestCase):
  for i in 0..8{let a=writer.records[i].unwrap();assert_eq!(values(15+i),[92+i as u32*2,93+i as u32*2,((a.command as u32)<<24)|((a.kind as u32)<<20)|((a.flags as u32)<<16)|a.transaction as u32,a.parameter,a.result as u32]);}
  assert_eq!(values(23),[1,0x6000,0,0x55,0x1234,88]);assert_eq!(values(24),[0,1,1,1,1,7]);assert_eq!(values(25),[112,115,118,0x70,119,120]);assert_eq!(values(26),[2,3,6,1,1,10]);assert_eq!(values(27),[1,0x7fffffff,0,0,4,1]);assert_eq!(values(28),[0x1f,1,2,4,3,u32::MAX]);assert_eq!(&pixels[..1080*2340],&pixels[1080*2340..]);
  if let Ok(p)=std::env::var("SUNFISH_ELF_WRITER_RECEIPT_PPM"){let mut b=b"P6\n1080 2340\n255\n".to_vec();for v in &pixels[..1080*2340]{b.extend([(v>>16)as u8,(v>>8)as u8,*v as u8]);}std::fs::write(p,b).unwrap();}
+ let saved_fifo=o.ef.take();draw(&r,&o);assert_eq!(values(26),[u32::MAX,u32::MAX,u32::MAX,u32::MAX,u32::MAX,10]);o.ef=saved_fifo;
+ // Identical other inputs: absence differs from present unfinished before any writer.
+ let saved=o.window.take().unwrap();draw(&r,&o);assert_eq!(values(4),[1,1,0,9,0,u32::MAX],"absent window must not look unfinished");assert_eq!(values(6),[u32::MAX,u32::MAX,0,0,0,0]);
+ o.window=Some(Window{finished:false,writer:Writer::default(),..saved});draw(&r,&o);assert_eq!(values(4),[1,1,0,9,1,0]);assert_eq!(values(6),[u32::MAX,u32::MAX,0,0,0,0]);
+ o.window.as_mut().unwrap().writer.regressed=true;draw(&r,&o);assert_eq!(values(6),[u32::MAX,u32::MAX,0,0,0,4]);
+ o.window=Some(saved);
  o.reserve_match=false;o.reserve_status=[1,1,1,9];o.window.as_mut().unwrap().writer.regressed=true;draw(&r,&o);assert_eq!(values(4),[1,1,1,9,0,1]);assert_eq!(values(6),[92,107,13,12,5,5]);
  o.ipa_report.as_mut().unwrap().pending_record=true;o.ipa_report.as_mut().unwrap().record_queued=true;o.ipa_report.as_mut().unwrap().pending_message_id=Some(0x35);draw(&r,&o);assert_eq!(values(28),[0xdf,1,2,4,3,0x35]);
  o.ef.as_mut().unwrap().fifo.history_evictions=37;o.ef.as_mut().unwrap().fifo.completion.as_mut().unwrap().last_absent=None;draw(&r,&o);assert_eq!(values(5),[111,104,0x99,1,37,119]);assert_eq!(values(25),[112,u32::MAX,118,0x70,119,120]);assert_eq!(values(26),[2,u32::MAX,6,1,1,10]);
  r.hz=0;draw(&r,&o);assert_eq!(values(5),[u32::MAX,104,0x99,1,37,u32::MAX]);assert_eq!(values(7),[u32::MAX;4]);assert_eq!(values(26),[u32::MAX;6]);assert_eq!(values(15),[u32::MAX,u32::MAX,0x30,0x410,0]);
  r.hz=1000000;o.ef.as_mut().unwrap().core_done_at=Some(210);draw(&r,&o);assert_eq!(values(26),[2,u32::MAX,6,u32::MAX,10,10]);
  o.window.as_mut().unwrap().writer=Writer{active:true,regressed:true,..Writer::default()};draw(&r,&o);assert_eq!(values(6),[u32::MAX,u32::MAX,0,0,0,6]);assert_eq!(values(15),[u32::MAX;5]);
- o.window=None;o.ef=None;o.trace.elf=None;o.trace.elf_exchange=None;o.ipa_report=None;o.reserve_status=[0,0,0,9];draw(&r,&o);assert_eq!(values(4),[0,0,0,9,0,0]);assert_eq!(values(5),[u32::MAX,u32::MAX,u32::MAX,0,u32::MAX,u32::MAX]);assert_eq!(values(6),[u32::MAX,u32::MAX,0,0,0,0]);assert_eq!(values(23),[u32::MAX;6]);assert_eq!(values(25),[u32::MAX;6]);assert_eq!(values(26),[u32::MAX;6]);assert_eq!(values(28),[u32::MAX;6]);assert_eq!(&pixels[..1080*2340],&pixels[1080*2340..]);
+ o.window=None;o.ef=None;o.trace.elf=None;o.trace.elf_exchange=None;o.ipa_report=None;o.reserve_status=[0,0,0,9];draw(&r,&o);assert_eq!(values(4),[0,0,0,9,0,u32::MAX]);assert_eq!(values(5),[u32::MAX,u32::MAX,u32::MAX,0,u32::MAX,u32::MAX]);assert_eq!(values(6),[u32::MAX,u32::MAX,0,0,0,0]);assert_eq!(values(23),[u32::MAX;6]);assert_eq!(values(25),[u32::MAX;6]);assert_eq!(values(26),[u32::MAX;6]);assert_eq!(values(28),[u32::MAX;6]);assert_eq!(&pixels[..1080*2340],&pixels[1080*2340..]);
  println!("Actual ELF writer-receipt panel: eight distinct records, omissions, reserve mismatch, clocks, regression, receipt bounds and live IPA passed");
 }
 '''

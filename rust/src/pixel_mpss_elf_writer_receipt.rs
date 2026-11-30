@@ -8,7 +8,7 @@ impl RuntimeDomain {
         let delta=|a,b|self.time_from_us(a,b);
         let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
         let status=owner.elf_bounded_reserve_status();
-        row(4,"RES EN SPENT USED SLOT MATCH WIN_FIN",&[status[0],status[1],status[2],status[3],u32::from(owner.elf_bounded_trace_matches()),owner.elf_window_trace().map_or(0,|w|u32::from(w.finished))]);
+        row(4,"RES EN SPENT USED SLOT MATCH WIN_FIN",&[status[0],status[1],status[2],status[3],u32::from(owner.elf_bounded_trace_matches()),owner.elf_window_trace().map_or(u32::MAX,|w|u32::from(w.finished))]);
         let f=owner.elf_reply_fifo();let b=f.and_then(|f|f.fifo.completion);
         row(5,"FIFO ARM UNREAD INTENT FIN EVICT CORE",&[age(f.and_then(|f|f.armed_at)),f.map_or(u32::MAX,|f|f.unread_at_arm),f.map_or(u32::MAX,|f|f.remote_intent),f.map_or(0,|f|u32::from(f.fifo.finished)),f.map_or(u32::MAX,|f|f.fifo.history_evictions),age(f.and_then(|f|f.core_done_at))]);
         let e=owner.service_registry_trace().elf;
