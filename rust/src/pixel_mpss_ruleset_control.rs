@@ -1,5 +1,10 @@
 //! Read-only ruleset context, with immutable request/receipt joins.
 use super::*;
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+#[path="pixel_mpss_elf_bounded_reserve.rs"]
+mod elf_bounded_reserve;
+/* ELF_BOUNDED_RESERVE_END */
 /* EFS_CLOSE_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-close-fifo")]
 #[path="pixel_mpss_efs_close_fifo.rs"]
@@ -97,6 +102,10 @@ mod ingress;
 /* RULESET_INGRESS_END */
 impl RuntimeDomain {
  pub(super) fn show_ruleset_control_window(&self,d:&Display,owner:&ModemOwner){
+/* ELF_BOUNDED_RESERVE_BEGIN */
+  #[cfg(feature="sunfish-elf-bounded-reserve")]
+  {self.show_elf_bounded_reserve(d,owner);return;}
+/* ELF_BOUNDED_RESERVE_END */
 /* EFS_CLOSE_FIFO_BEGIN */
   #[cfg(feature="sunfish-efs-close-fifo")]
   {self.show_efs_close_fifo(d,owner);return;}

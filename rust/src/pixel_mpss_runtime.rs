@@ -482,6 +482,10 @@ impl RuntimeDomain {
 #[cfg(feature="sunfish-efs-reply-overlap")]
         owner.enable_efs_reply_overlap();
 /* EFS_REPLY_OVERLAP_END */
+/* ELF_BOUNDED_RESERVE_BEGIN */
+#[cfg(feature="sunfish-elf-bounded-reserve")]
+        owner.enable_elf_bounded_reserve();
+/* ELF_BOUNDED_RESERVE_END */
 /* ELF_EARLY_SERVICE_BEGIN */
         #[cfg(feature="sunfish-elf-early-service")]
         owner.enable_elf_receive_handoff().map_err(|_|0x42u32)?;
