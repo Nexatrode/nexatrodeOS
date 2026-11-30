@@ -1,0 +1,1 @@
+parserOrder.push('defer-slow');
