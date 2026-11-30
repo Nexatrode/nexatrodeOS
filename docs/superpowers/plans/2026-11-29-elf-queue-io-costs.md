@@ -10,5 +10,5 @@
 - [x] Fresh whole-change review; one fix pass for Important/Critical; full selected suites and wire/IO parity. Commit.
 
 ### Task2: Verified image
-- [ ] New isolated private profile; native build, stack, boot/payload,304capability mutations and complete pinned SDK/actual NC archive reproduction.
-- [ ] Committed-source byte-identical rebuild, clean/pushed main and bound manifest; independent artifact/source/parent rehash. Deliver manual cold temporary fastboot command.
+- [x] New isolated private profile; native build, stack, boot/payload,304capability mutations and complete pinned SDK/actual NC archive reproduction.
+- [x] Committed-source byte-identical rebuild, clean/pushed main and bound manifest; independent artifact/source/parent rehash. Deliver manual cold temporary fastboot command.
