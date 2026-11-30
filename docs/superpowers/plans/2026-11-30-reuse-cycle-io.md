@@ -28,5 +28,7 @@ Files: new qcom_reuse_cycle_costs.rs model, qcom_fifo_reuse_cycle_costs.rs hooks
 
 - [x] Model/actual FIFO/native getter/renderer RED then GREEN; replay packet stream and all error/reset/wrap/omission classes.
 - [x] Full Owner/IRQ/Core suites, named full wire/IO parity, fresh controls and strict ancestor source reversal.
-- [ ] Native build,304cap,SDK/actualNCarchive,scopedstack; one whole-change review/one Important fix pass.
+- [x] Native build,304cap,SDK/actualNCarchive,scopedstack; one whole-change review/one Important fix pass.
 - [ ] Commit/main sync/push; forced isolated root compile, immutable manifest and independent all-input rehash; exact manual command.
+
+The private immutable manifest/independent proof records completion of the final sealing step after this source checkpoint.
