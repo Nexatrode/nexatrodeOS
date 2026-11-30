@@ -1,0 +1,7 @@
+# TX4 publication chain design
+
+IMG_9869 recorded two ELF admission attempts blocked by unpublished transaction 4. Its queue-to-publication interval was 1,692,202 us. Only eight of its 31 retained wire headers were displayed. Existing Core target publication gates and the Owner 40-header journal can resolve this gap without adding producers or transport observations. No safe scheduling change follows from the compact view alone.
+
+Add a default-off feature `sunfish-tx4-publication-chain` inheriting `sunfish-elf-startup-chain`. The 28-row view renders target TX4 publication counters (never ELF writer counters), ordinary/borrowed first-failure gate histograms, ACK counters, all 40 retained journal slots, independent target/work endpoint and timing context, existing admission ledger, prearm summary, and ELF/IPA/WLAN outcomes. Unknown values remain FFFFFFFF, full channel and direction remain distinct. For QRTR type 6 metadata is decoded DEL_CLIENT node/port or unknown; other types use envelope source/destination ports. No additional journal truncation; producer first16/latest24 omissions remain explicit. A non-frozen target is partial, not final. All rows clear on redraw.
+
+No protocol/check/IO/clock/storage or grant/credit change. Diagnostic timing can still perturb hardware timing. Host replay does not establish handset outcome, WLAN readiness or a deadline. User boots manually only after all verification. Preserve parent manifests and artifacts unchanged.

@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='12af3c82'
 def without_startup_chain(path,s):
+ from sunfish_tx4_publication_chain_source_test import without_tx4_publication_chain
+ s=without_tx4_publication_chain(path,s)
  s=re.sub(r'/\* ELF_STARTUP_CHAIN_BEGIN \*/\n.*?/\* ELF_STARTUP_CHAIN_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_STARTUP_CHAIN_BEGIN\n.*?# ELF_STARTUP_CHAIN_END\n','',s,flags=re.S)
  return s
