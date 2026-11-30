@@ -32,4 +32,4 @@ Exact opaque request/generation and decoded service/domain must gate eligibility
 - [x] Test display absent-evidence RED then implement title and reserve status while retaining current lifecycle evidence. Expected both physical buffers agree and values fit.
 - [x] Build/verify actual selected native ELF, selected stack,304 capability mutations, SDK/NC/archive/loader and boot payload. Expected complete required gates and minimum headroom.
 - [x] Fresh whole-change review, one material fix pass with RED→GREEN if necessary. Commit/push main preserving unrelated remote work; committed source byte-identical rebuild. Expected no material findings and clean integrated main.
-- [ ] Finalize hash-bound artifacts and independently rehash. Supply exact manual temporary cold fastboot command; make no physical-success claim.
+- [x] Finalize hash-bound artifacts and independently rehash. Supply exact manual temporary cold fastboot command; make no physical-success claim.

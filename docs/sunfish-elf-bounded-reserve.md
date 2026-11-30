@@ -14,7 +14,7 @@ Actual Core cases exercise full-pool success without older receipts, default-off
 
 The selected native frame audit leaves399088bytes under the existing5242880byte stack, exceeding262144. It excludes TLS, indirect calls and other descendants and is not whole-program worst-case stack. The new source is tested with fresh Owner810/IRQ866/Core355 suites. Older negative policy/scope binaries remain explicitly labeled replays, not fresh compilations. The304 capability mutations, actual NC/archive counts, pinned SDK/loader/CapDL/report and boot/payload checks pass. Fresh review findings were fixed with behavioral RED→GREEN and full suites; twelve policy/ordering/identity and seven renderer counterexamples reject. Final delivery additionally binds a byte-identical committed-source rebuild and independently rehashed manifest. Two pre-existing ignored cases remain identified in the Owner/IRQ logs. SDK reuse is not a new SDK build. No physical WLAN progress is claimed before manual observation.
 
-After verification completes, fully power off and enter cold bootloader, then temporarily boot:
+All delivery gates passed, including a byte-identical committed-source rebuild and independent rehash of220 manifest artifacts. The temporary boot image is69038080bytes, SHA256 `0261af7f9598d785e5535ea0074bd818a0cad0b495c15beac71a1f7714b0cf17`. Fully power off and enter cold bootloader, then temporarily boot:
 
 ```sh
 "$HOME/Library/Android/sdk/platform-tools/fastboot" -s 02281FQC200058 boot \
