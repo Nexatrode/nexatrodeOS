@@ -29,6 +29,6 @@ Files: new rust/src/qcom_reuse_ack_rx_trace.rs scalar model; new qcom_fifo_reuse
 - [x] Actual FIFO cached-veto IO equality RED before behavior change.
 - [x] Implement watch, selected-record veto and renderer; GREEN including continuation/late/credit/error/reset/wrap/overflow/unknowns and accounting.
 - [x] Current negative controls, strict feature-off recovery, full suites/named parity.
-- [ ] Native and packed304/SDK/archive/scopedstack checks.
+- [x] Native and packed304/SDK/archive/scopedstack checks.
 - [x] One whole-change reviewer, one Important fixpass; note Minor limits.
 - [ ] Final commit/push/forced isolated compile and immutable manifest/independent rehash; exact cold command.
