@@ -20,8 +20,8 @@ Exact opaque request/generation and decoded service/domain must gate eligibility
 
 - [x] Add actual tests with no-op baseline trait: full normal pool exact ELF can queue in separate storage without returning an older buffer; default-off/other request/failure/invalid handle retain capacity failure; credit/same-peer/fitting/blocked/uncertain paths retain their checks; normal pool wins and first success spends the opportunity; reset discards authority. Expected RED is behavioral missing admission.
 - [x] Implement minimal gated opt-in/slot selection and unchanged full reply/credit/writer processing. Expected GREEN, all older owners retained until their own receipts.
-- [ ] Run actual Core/Owner/IRQ suites and functional identity/credit/default-off/ordinary-first/single-use/reset controls. Expected green suites, intentional mutations fail for behavior.
-- [ ] Commit independently testable policy and binding recovery evidence.
+- [x] Run actual Core/Owner/IRQ suites and functional identity/credit/default-off/ordinary-first/single-use/reset controls. Expected green suites, intentional mutations fail for behavior.
+- [x] Commit independently testable policy and binding recovery evidence.
 
 ### Task 2: Runtime/view and verified image
 
@@ -29,7 +29,7 @@ Exact opaque request/generation and decoded service/domain must gate eligibility
 
 **Interfaces:** consume Task1 status and existing EFS/ELF/IPA getters; no new I/O/clocks/capabilities.
 
-- [ ] Test display absent-evidence RED then implement title and reserve status while retaining current lifecycle evidence. Expected both physical buffers agree and values fit.
+- [x] Test display absent-evidence RED then implement title and reserve status while retaining current lifecycle evidence. Expected both physical buffers agree and values fit.
 - [ ] Build/verify actual selected native ELF, selected stack,304 capability mutations, SDK/NC/archive/loader and boot payload. Expected complete required gates and minimum headroom.
 - [ ] Fresh whole-change review, one material fix pass with RED→GREEN if necessary. Commit/push main preserving unrelated remote work; committed source byte-identical rebuild. Expected no material findings and clean integrated main.
 - [ ] Finalize hash-bound artifacts and independently rehash. Supply exact manual temporary cold fastboot command; make no physical-success claim.
