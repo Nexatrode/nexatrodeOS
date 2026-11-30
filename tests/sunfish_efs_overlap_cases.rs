@@ -1,3 +1,7 @@
+/* EFS_CLOSE_FIFO_BEGIN */
+#[cfg(feature="sunfish-efs-close-fifo")]
+include!("sunfish_efs_close_owner_cases.rs");
+/* EFS_CLOSE_FIFO_END */
 #[cfg(feature="sunfish-efs-service-handoff")]
 #[test]
 fn efs_overlap_owner_pair_keeps_independent_matching_receipts(){

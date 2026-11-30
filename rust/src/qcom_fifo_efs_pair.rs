@@ -27,6 +27,10 @@ impl<I:Io> Adapter<I>{
   let Some(r)=self.session.startup_prerequisites().reads[2].filter(|r|r.diagnostic_reservation()==w.reservation)else{return;};
   let Some((Some(_),flags))=before.filter(|(token,_)|*token==w.reservation)else{return;};
   let Some(length)=self.ring.rx_bytes else{return;};let unread=ring_distance(self.ring.words[2],self.ring.words[3],length);
+/* EFS_CLOSE_FIFO_BEGIN */
+  #[cfg(feature="sunfish-efs-close-fifo")]
+  if flags&128==0&&r.flags&128!=0{w.window.record_efs_close(w.reservation,r.diagnostic_reservation(),unread,size);}
+/* EFS_CLOSE_FIFO_END */
   if flags&128==0&&r.flags&128!=0{w.window.rx.close_head=Some(w.window.rx.head);w.close_unread=Some(unread as u32);}
   if flags&32==0&&r.flags&32!=0&&r.remote_intent==w.intent&&size==8&&matches!(self.ring.record[0],6|14)&&word(&self.ring.record,4)==w.intent{w.window.finish(unread,size);}
  }

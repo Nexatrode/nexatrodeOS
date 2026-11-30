@@ -1285,11 +1285,23 @@ use tx4_work::RegistryWorkWindow;
 #[cfg(feature = "sunfish-registry-post-reply-trace")]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RegistryReplyFifo {
+/* EFS_CLOSE_FIFO_BEGIN */
+    #[cfg(feature="sunfish-efs-close-fifo")]
+    pub efs_close:Option<ServerCheckRxDone>,
+/* EFS_CLOSE_FIFO_END */
     pub peer_tail_at: Option<u64>,
     pub completion: Option<ServerCheckRxDone>,
     pub finished: bool,
     pub history_evictions: u32,
 }
+/* EFS_CLOSE_FIFO_BEGIN */
+#[cfg(feature="sunfish-efs-close-fifo")]
+#[path="qcom_fifo_efs_close.rs"]
+mod efs_close;
+#[cfg(all(test,feature="sunfish-efs-close-fifo"))]
+#[path="../../tests/sunfish_efs_close_window_cases.rs"]
+mod efs_close_cases;
+/* EFS_CLOSE_FIFO_END */
 #[cfg(feature = "sunfish-registry-post-reply-trace")]
 struct RegistryReplyWindow {
     remaining: usize,
