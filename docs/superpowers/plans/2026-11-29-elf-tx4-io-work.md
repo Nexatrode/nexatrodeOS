@@ -10,5 +10,5 @@
 - [x] Commit and fresh whole-change review; one RED→GREEN fix pass if required.
 
 ### Task2: Verified image
-- [ ] Fresh selected Owner/IRQ/Core suites; native build, stack, boot/payload,304capability mutations, pinned SDK/actual NC archive reproduction.
-- [ ] Commit/push, byte-identical committed rebuild, source/parent/artifact bindings and verified manifest. Deliver manual cold-fastboot command.
+- [x] Fresh selected Owner/IRQ/Core suites; native build, stack, boot/payload,304capability mutations, pinned SDK/actual NC archive reproduction.
+- [x] Commit/push, byte-identical committed rebuild, source/parent/artifact bindings and verified manifest. Deliver manual cold-fastboot command.
