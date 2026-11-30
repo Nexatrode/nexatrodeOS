@@ -5,6 +5,14 @@
 //! peer TX tail, AP TX head, AP RX tail, peer RX head, four reserved words.
 //! No allocation, FIFO initialization, channel negotiation, or IRQ registration.
 #![forbid(unsafe_code)]
+/* REUSE_CYCLE_IO_BEGIN */
+#[cfg(feature="sunfish-reuse-cycle-io")]
+#[path="qcom_reuse_cycle_costs.rs"]mod reuse_cycle_model;
+#[cfg(feature="sunfish-reuse-cycle-io")]
+pub use reuse_cycle_model::{CycleCosts,CostSnapshot,CostDelta};
+#[cfg(feature="sunfish-reuse-cycle-io")]
+#[path="qcom_fifo_reuse_cycle_costs.rs"]mod reuse_cycle_observer;
+/* REUSE_CYCLE_IO_END */
 /* REUSE_ACK_RX_BEGIN */
 #[cfg(feature="sunfish-reuse-ack-rx-window")]
 #[path="qcom_reuse_ack_rx_trace.rs"]mod reuse_ack_rx_model;
@@ -1587,6 +1595,10 @@ pub struct GrantReceiveTrace {
 }
 
 struct Ring<I> {
+/* REUSE_CYCLE_IO_BEGIN */
+    #[cfg(feature="sunfish-reuse-cycle-io")]
+    reuse_cycles:CycleCosts,
+/* REUSE_CYCLE_IO_END */
 /* REUSE_ACK_RX_BEGIN */
     #[cfg(feature="sunfish-reuse-ack-rx-window")]
     reuse_ack_rx: ReuseAckRxTrace,
@@ -2545,6 +2557,10 @@ impl<I: Io> Adapter<I> {
             #[cfg(feature = "sunfish-first-oack-grant-window")]
             first_grant: FirstGrantTrace::default(),
             ring: Ring {
+/* REUSE_CYCLE_IO_BEGIN */
+                #[cfg(feature="sunfish-reuse-cycle-io")]
+                reuse_cycles:CycleCosts::default(),
+/* REUSE_CYCLE_IO_END */
 /* REUSE_ACK_RX_BEGIN */
                 #[cfg(feature="sunfish-reuse-ack-rx-window")]
                 reuse_ack_rx: ReuseAckRxTrace::default(),
@@ -4025,7 +4041,15 @@ impl<I: Io> Adapter<I> {
         }
         #[cfg(feature = "sunfish-first-oack-yield-rx")]
         let start = self.ring.words[2];
+/* REUSE_CYCLE_IO_BEGIN */
+#[cfg(feature="sunfish-reuse-cycle-io")]
+        let cycle_position=self.ring.words[2];
+/* REUSE_CYCLE_IO_END */
         self.ring.consume(size, notification)?;
+/* REUSE_CYCLE_IO_BEGIN */
+#[cfg(feature="sunfish-reuse-cycle-io")]
+        self.ring.capture_reuse_cycle_consume(cycle_position);
+/* REUSE_CYCLE_IO_END */
         #[cfg(feature = "sunfish-spare-wrq-ingress")]
         if let (Some(start), Some(clock)) = (self.ring.wrq_work.rx_start.take(), self.ring.first_server_check_clock) {
             self.ring.wrq_work.record(start, clock(), 0, &self.ring.record[..size]);
@@ -5000,6 +5024,10 @@ impl<I: Io> Adapter<I> {
 /* REUSE_ACK_RX_BEGIN */
         #[cfg(feature="sunfish-reuse-ack-rx-window")]
         {self.ring.reuse_ack_rx=ReuseAckRxTrace::default();}
+/* REUSE_CYCLE_IO_BEGIN */
+#[cfg(feature="sunfish-reuse-cycle-io")]
+        {self.ring.reuse_cycles=CycleCosts::default();}
+/* REUSE_CYCLE_IO_END */
 /* REUSE_ACK_RX_END */
 /* RULESET_RX_BEGIN */
 #[cfg(feature="sunfish-ruleset-queued-rx")]

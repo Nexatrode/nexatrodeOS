@@ -202,6 +202,10 @@ impl<I: BootIo> BootTransport<I> {
     pub fn new(io: I, session: Session, generation: u64, hz: u64) -> Self {
         let mut s = Self {
             ring: ManuallyDrop::new(Ring {
+/* REUSE_CYCLE_IO_BEGIN */
+                #[cfg(feature="sunfish-reuse-cycle-io")]
+                reuse_cycles:crate::qcom_glink_fifo::CycleCosts::default(),
+/* REUSE_CYCLE_IO_END */
                 io,
                 generation,
                 identity: 0,

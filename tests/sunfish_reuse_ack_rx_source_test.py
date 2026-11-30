@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='8b555d57'
 def without_reuse_ack_rx(path,s):
+ from sunfish_reuse_cycle_source_test import without_reuse_cycle
+ s=without_reuse_cycle(path,s)
  s=re.sub(r'/\* REUSE_ACK_RX_BEGIN \*/\n.*?/\* REUSE_ACK_RX_END \*/\n','',s,flags=re.S)
  return re.sub(r'# REUSE_ACK_RX_BEGIN\n.*?# REUSE_ACK_RX_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

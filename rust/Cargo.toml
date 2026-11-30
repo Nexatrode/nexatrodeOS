@@ -418,6 +418,9 @@ sunfish-elf-tx4-io-work = ["sunfish-elf-admission-rx-work"]
 sunfish-elf-queue-io-costs = ["sunfish-elf-tx4-io-work"]
 # ELF_DENIED_RETURN_BEGIN
 sunfish-elf-denied-return-path = ["sunfish-elf-queue-io-costs"]
+# REUSE_CYCLE_IO_BEGIN
+sunfish-reuse-cycle-io = ["sunfish-reuse-ack-rx-window"]
+# REUSE_CYCLE_IO_END
 # REUSE_ACK_RX_BEGIN
 sunfish-reuse-ack-rx-window = ["sunfish-tx4-reuse-ack-turn"]
 # REUSE_ACK_RX_END
