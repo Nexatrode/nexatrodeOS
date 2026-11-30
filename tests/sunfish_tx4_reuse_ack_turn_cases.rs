@@ -57,3 +57,7 @@ fn reuse_ack_turn_owner_and_guarded_groups_account_exactly_for_head_commits(){
   for group in 0..3{let(s,_)=prefix(true,false,false);let(mut a,p)=attach(s,wrap);let n=match group{0=>a.publish_mcfg_idle_turn(1).unwrap(),1=>a.publish_efs_error_turn(1).unwrap(),_=>{let mut t=RulesetWriterTrace::default();a.publish_ruleset_error_turn(1,&mut t).unwrap()}};let heads=p.log().iter().filter(|o|matches!(o,Op::Head(_))).count();assert_eq!(n as usize,heads,"group{group} must count every commit");assert!(heads<=4);assert_eq!(n,expected_n);assert_eq!(p.take_tx(),expected,"group{group} remains four ordinary selections and its normal stop decision");}
  }
 }
+/* REUSE_ACK_RX_BEGIN */
+#[cfg(feature="sunfish-reuse-ack-rx-window")]
+include!("sunfish_reuse_ack_rx_cases.rs");
+/* REUSE_ACK_RX_END */

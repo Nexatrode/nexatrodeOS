@@ -2301,6 +2301,10 @@ impl<I: Io> Owner<I> {
 /* TX4_CONTROL_WORK_BEGIN */
     #[cfg(feature="sunfish-tx4-control-work")]
     pub fn registry_control_work(&self)->Option<&fifo::RegistryControlWork>{self.adapter.registry_control_work()}
+/* REUSE_ACK_RX_BEGIN */
+    #[cfg(feature="sunfish-reuse-ack-rx-window")]
+    pub fn reuse_ack_rx_trace(&self)->&fifo::ReuseAckRxTrace{self.adapter.reuse_ack_rx_trace()}
+/* REUSE_ACK_RX_END */
 /* TX4_CONTROL_WORK_END */
 /* TX4_PREARM_OPS_BEGIN */
     #[cfg(feature="sunfish-tx4-prearm-ops")]

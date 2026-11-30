@@ -5,6 +5,14 @@
 //! peer TX tail, AP TX head, AP RX tail, peer RX head, four reserved words.
 //! No allocation, FIFO initialization, channel negotiation, or IRQ registration.
 #![forbid(unsafe_code)]
+/* REUSE_ACK_RX_BEGIN */
+#[cfg(feature="sunfish-reuse-ack-rx-window")]
+#[path="qcom_reuse_ack_rx_trace.rs"]mod reuse_ack_rx_model;
+#[cfg(feature="sunfish-reuse-ack-rx-window")]
+pub use reuse_ack_rx_model::{AckRxHead,AckRxRecord,ReuseAckRxTrace};
+#[cfg(feature="sunfish-reuse-ack-rx-window")]
+#[path="qcom_fifo_reuse_ack_rx.rs"]mod reuse_ack_rx_watch;
+/* REUSE_ACK_RX_END */
 /* RECEIPT_FIFO_BEGIN */
 #[cfg(feature="sunfish-registry-receipt-fifo")]
 #[path="qcom_fifo_elf_receipt.rs"]
@@ -1579,6 +1587,10 @@ pub struct GrantReceiveTrace {
 }
 
 struct Ring<I> {
+/* REUSE_ACK_RX_BEGIN */
+    #[cfg(feature="sunfish-reuse-ack-rx-window")]
+    reuse_ack_rx: ReuseAckRxTrace,
+/* REUSE_ACK_RX_END */
     #[cfg(feature = "sunfish-grant-rx-open")]
     grant_receive: GrantReceiveTrace,
     #[cfg(feature = "sunfish-wrq-return-pending")]
@@ -1767,6 +1779,10 @@ self.registry_wire.as_mut().unwrap().record(h,matching);
 /* TX4_CONTROL_WORK_BEGIN */
 #[cfg(feature="sunfish-tx4-control-work")]
 {if let Some(t)=self.registry_wire.as_mut().filter(|t|!t.finished){t.record(h,matching);}self.record_registry_work(h,false);}
+/* REUSE_ACK_RX_BEGIN */
+#[cfg(feature="sunfish-reuse-ack-rx-window")]
+self.observe_reuse_ack_head(h);
+/* REUSE_ACK_RX_END */
 /* TX4_CONTROL_WORK_END */
         }
     }
@@ -2529,6 +2545,10 @@ impl<I: Io> Adapter<I> {
             #[cfg(feature = "sunfish-first-oack-grant-window")]
             first_grant: FirstGrantTrace::default(),
             ring: Ring {
+/* REUSE_ACK_RX_BEGIN */
+                #[cfg(feature="sunfish-reuse-ack-rx-window")]
+                reuse_ack_rx: ReuseAckRxTrace::default(),
+/* REUSE_ACK_RX_END */
                 io,
                 generation,
                 identity: observation.identity,
@@ -4118,6 +4138,11 @@ impl<I: Io> Adapter<I> {
             // Only the ordinary Owner entry point lends this single attempt.
             // Shared publish_next stays single-shot for guarded writer groups.
             // Its normal selector and checked empty-RX gate are unchanged.
+/* REUSE_ACK_RX_BEGIN */
+            #[cfg(feature="sunfish-reuse-ack-rx-window")]
+            let followup = self.publish_reuse_ack_rx_turn(generation,id)?;
+            #[cfg(not(feature="sunfish-reuse-ack-rx-window"))]
+/* REUSE_ACK_RX_END */
             let followup = self.publish_next(generation)?;
             let extra = u32::from(matches!(followup, Transmit::Session(_)
                 | Transmit::Blocked { read_notification_sent: true }));
@@ -4427,7 +4452,23 @@ impl<I: Io> Adapter<I> {
             { self.ring.wrq_prefix.watch_head = oack_pending || init_pending; }
             #[cfg(feature = "sunfish-grant-buffer-reads")]
             { self.ring.grant_session_write = true; }
+/* REUSE_ACK_RX_BEGIN */
+            #[cfg(feature="sunfish-reuse-ack-rx-window")]
+            let result = {
+                // The ordinary entry sample already validated this cursor pair.
+                // Cancel only the actual selected positive reused ACK; all other
+                // records and empty/unknown RX retain the full checked writer.
+                let pending=self.ring.rx_bytes.map(|n|ring_distance(self.ring.words[2],self.ring.words[3],n)as u32);
+                if self.ring.reuse_ack_rx.select(record,reusable_ack,pending){Ok(false)}
+                else{self.ring.write_checked(record,TX_RESERVE,yield_to_rx)}
+            };
+            #[cfg(not(feature="sunfish-reuse-ack-rx-window"))]
+/* REUSE_ACK_RX_END */
             let result = self.ring.write_checked(record, TX_RESERVE, yield_to_rx);
+/* REUSE_ACK_RX_BEGIN */
+            #[cfg(feature="sunfish-reuse-ack-rx-window")]
+            self.ring.reuse_ack_rx.note_io(match &result{Ok(true)=>1,Ok(false)=>2,Err(Error::WouldBlock)=>3,Err(_)=>4});
+/* REUSE_ACK_RX_END */
 /* MCFG_IDLE_DETAIL_BEGIN */
 #[cfg(feature="sunfish-mcfg-idle-detail")]
             if self.idle_detail.writer_active {self.idle_detail.header(RegistrationHeader::read(record,true,None),record);}
@@ -4956,6 +4997,10 @@ impl<I: Io> Adapter<I> {
             return Err(Error::IdentityChanged);
         }
         self.session.reset_after_transport_reset(generation)?;
+/* REUSE_ACK_RX_BEGIN */
+        #[cfg(feature="sunfish-reuse-ack-rx-window")]
+        {self.ring.reuse_ack_rx=ReuseAckRxTrace::default();}
+/* REUSE_ACK_RX_END */
 /* RULESET_RX_BEGIN */
 #[cfg(feature="sunfish-ruleset-queued-rx")]
         {self.ruleset_rx=Default::default();}

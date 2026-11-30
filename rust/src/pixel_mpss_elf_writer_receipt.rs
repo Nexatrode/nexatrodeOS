@@ -1,5 +1,9 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
 use super::*;
+/* REUSE_ACK_RX_BEGIN */
+#[cfg(feature="sunfish-reuse-ack-rx-window")]
+#[path="pixel_mpss_reuse_ack_rx_window.rs"]mod reuse_ack_rx;
+/* REUSE_ACK_RX_END */
 /* TX4_PUBLICATION_CHAIN_BEGIN */
 #[cfg(feature="sunfish-tx4-publication-chain")]
 #[path="pixel_mpss_tx4_publication_chain.rs"]mod tx4_chain;
@@ -27,6 +31,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* REUSE_ACK_RX_BEGIN */
+        #[cfg(feature="sunfish-reuse-ack-rx-window")]
+        {self.show_reuse_ack_rx_window(d,owner);return;}
+/* REUSE_ACK_RX_END */
 /* TX4_PUBLICATION_CHAIN_BEGIN */
         #[cfg(feature="sunfish-tx4-publication-chain")]
         {self.show_tx4_publication_chain(d,owner);return;}

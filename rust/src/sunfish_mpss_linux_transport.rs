@@ -258,6 +258,10 @@ impl<I: BootIo> BootTransport<I> {
                 #[cfg(feature="sunfish-tx4-control-work")]
                 control_work:None,
 /* TX4_CONTROL_WORK_END */
+/* REUSE_ACK_RX_BEGIN */
+                #[cfg(feature="sunfish-reuse-ack-rx-window")]
+                reuse_ack_rx:Default::default(),
+/* REUSE_ACK_RX_END */
                 #[cfg(feature = "sunfish-tftp-tail-observer")]
                 tftp_tail_remaining: None,
                 #[cfg(feature = "sunfish-tftp-tail-observer")]
