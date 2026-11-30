@@ -18,3 +18,20 @@ This view replaces the prior EFS/pool detail layout to spend the fixed28rows on 
 The actual physical framebuffer fixture checks eight distinct records and choices, omission5, wrong/missing clocks, regressed/active/absent writer, independently absent FIFO bounds, retained evictions, reserve use/mismatch and current IPA pending state with both buffers equal. Four separately compiled counterexamples (wrong receipt bound, hidden mismatch, stale IPA pending and erased omissions) must fail row assertions. Fresh selected host suites and native boot/capability/payload/SDK and selected-stack audits precede delivery. Existing passed protocol controls may be reused only when explicitly labeled and hash-bound, never counted as new hardware evidence.
 
 The next manual cold boot should tell us which retained callbacks/eligibility gates coincide with a slow queued interval, and split that boot's post-publication wait into observed consumption, receipt appearance and host processing. An observation-only clean boot cannot explain9859's missing raw records or establish a speed fix. WLAN firmware RRQ/WLFW remain the outcome; a completed ELF is not working WiFi. No automatic device command is part of the build.
+
+## Verified delivery
+
+The final corrected view passed its actual renderer fixture and four independent wrong-mapping/omission controls. Review's absent-window case reproduced RED and now passes withFFFFFFFF/0/1 absent/unfinished/finished; absent FIFO with known publication and Owner completion preserves only the valid total. Guide ambiguities about61passes/8retained and SLOT9/USED were corrected in the same pass. Fresh Owner810/IRQ866/Core355 suites passed, with the two existing ignored real-private-image oracle cases explicitly retained. These binaries' actual dependency hashes remain unchanged after the display-only fix. Both named emitted-wire/checked-I/O fixture traces match the delivered parent; this is bounded fixture evidence, not hardware equality.
+
+Native release compiled. Boot layout/preserved components, actual AArch64 text and compressed boot payload,304 freshly rejected capability mutations, pinned SDK components and whole loader/CapDL/report reproduction passed. The actual serialized archive has8Normal-NC mappings and24580objects, with correct/wrong/missing expected-count controls. Selected nested stack budget retains399088bytes above the262144minimum under5242880bytes; it excludes TLS, indirect calls and other descendants and is not WCS. No audit was weakened when supplying the new private profile's omitted pinned-loader and serializer-source links. The prior220 delivered artifacts remain immutable. The committed-source target rebuild is byte-identical.
+
+Image is69033984bytes, SHA256`a8e82f4add9ba603e5e923185afbb1665d136cc90dc0a1af737faf296c942411`. Private manifest and per-artifact/source hashes are in`.cache/sunfish-native-wifi/private/native-elf-writer-receipt-v1/`. Pre-delivery physical result is untested; no device command ran.
+
+From cold fastboot, manually run:
+
+```sh
+"$HOME/Library/Android/sdk/platform-tools/fastboot" -s 02281FQC200058 boot \
+  /Volumes/untitled/sel4-personal-os/.cache/sunfish-native-wifi/private/native-elf-writer-receipt-v1/fastboot.img
+```
+
+Expected settled title is **ELF WRITER RECEIPT**. This temporarily boots the image. Capture the full settled panel; the first/latest record order and omission count matter alongside the receipt bounds. This image exposes existing observations and does not establish a speed improvement or WiFi readiness before that result.
