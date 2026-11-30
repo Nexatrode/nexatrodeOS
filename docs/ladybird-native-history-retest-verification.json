@@ -1,0 +1,139 @@
+{
+  "scope": "Repeat verification of native Back/Forward history and offscreen focus reveal",
+  "tested_at": "2026-11-30T11:13:11.710515+00:00",
+  "functional_tests_passed": true,
+  "original_utm_verification": "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/docs/ladybird-native-history-verification.json",
+  "original_utm_verification_sha256": "b2ffcc76432b76bbe182e5abd88a2436ca37932be13e7476a99ad992b16b77e6",
+  "runtime": "UTM bundled QEMU 10.0.12; standalone disposable HVF test",
+  "runtime_sha256": "16d48f6e3e83fdabb760ac01f17f2c69af844f3403be77fad51c692189896f5f",
+  "harness_sha256": "0e78f030612ee322fb962c1c345122055c4d7f7a19b3dfe45d10f1db3875aa2c",
+  "loader_sha256": "f2da855ad51316f475cfb0209ddc9e5421fa318f286cbea0bce7e47a04c8cce5",
+  "boots": [
+    {
+      "boot": 1,
+      "interaction_groups": 24,
+      "history": {
+        "packaged_https": true,
+        "three_offsets": true,
+        "reload_preserves_forward": true,
+        "truncate_forward": true,
+        "failed_push_keeps_branch": true,
+        "back_cancels_pending_push": true,
+        "stop_no_commit": true,
+        "rapid_back": true,
+        "reverse_pending_traversal": true,
+        "failed_traversal_retry": true,
+        "delayed_layout_restore": true,
+        "manual_override": true,
+        "packaged_scroll": true,
+        "bounded_eviction": true,
+        "redirect_single_entry": true,
+        "safe_error_entry": true,
+        "cleanup": true
+      },
+      "focus": {
+        "fresh_reverse_tab": true,
+        "first_duplicate_does_not_jump": true,
+        "offscreen_idless_edit": true,
+        "offscreen_duplicate_click": true,
+        "reverse_tab": true,
+        "same_control_wrap": true
+      },
+      "scanout_sha256": {
+        "https-controls": "58e95e2122fcf047d88ca926ba96a0c14a4493077a250208ad06d95d7f75a880",
+        "history-restored": "dadbc37402d96dcf6e036b3fd2916aea8b9888f33d5cf457a035424efe540d2f",
+        "fresh-reverse-focus": "e5a3f16950174e86868a03c6de0984d2e17d3b72888047685d58fcb67afe6b76",
+        "idless-focus": "30cb4d71bfc10626fad99264ba01fc67495b16adf20f40a943b32c4d3fc06d79",
+        "duplicate-focus": "e5a3f16950174e86868a03c6de0984d2e17d3b72888047685d58fcb67afe6b76",
+        "reverse-focus": "7c5a55a2c1f2668d02422d5a38b47dac8b8fb4b2c2e9d9cabae2adceeadf55bd",
+        "single-focus": "512140c651f006e5d91b5a636abc777c1e320520eb36b9f62140aa491aed84a9",
+        "same-control-wrap": "512140c651f006e5d91b5a636abc777c1e320520eb36b9f62140aa491aed84a9"
+      },
+      "log_sha256": "4350ad02543406f3cf6ab588ba14a7850c0ef07214f76b8e1e4d90aed7c6cb36",
+      "command_sha256": "d23c01274e454e5a8559a6a623f45d34f33ab677435418953d3f1e278c8d71c6"
+    },
+    {
+      "boot": 2,
+      "interaction_groups": 24,
+      "history": {
+        "packaged_https": true,
+        "three_offsets": true,
+        "reload_preserves_forward": true,
+        "truncate_forward": true,
+        "failed_push_keeps_branch": true,
+        "back_cancels_pending_push": true,
+        "stop_no_commit": true,
+        "rapid_back": true,
+        "reverse_pending_traversal": true,
+        "failed_traversal_retry": true,
+        "delayed_layout_restore": true,
+        "manual_override": true,
+        "packaged_scroll": true,
+        "bounded_eviction": true,
+        "redirect_single_entry": true,
+        "safe_error_entry": true,
+        "cleanup": true
+      },
+      "focus": {
+        "fresh_reverse_tab": true,
+        "first_duplicate_does_not_jump": true,
+        "offscreen_idless_edit": true,
+        "offscreen_duplicate_click": true,
+        "reverse_tab": true,
+        "same_control_wrap": true
+      },
+      "scanout_sha256": {
+        "https-controls": "58e95e2122fcf047d88ca926ba96a0c14a4493077a250208ad06d95d7f75a880",
+        "history-restored": "dadbc37402d96dcf6e036b3fd2916aea8b9888f33d5cf457a035424efe540d2f",
+        "fresh-reverse-focus": "e5a3f16950174e86868a03c6de0984d2e17d3b72888047685d58fcb67afe6b76",
+        "idless-focus": "30cb4d71bfc10626fad99264ba01fc67495b16adf20f40a943b32c4d3fc06d79",
+        "duplicate-focus": "e5a3f16950174e86868a03c6de0984d2e17d3b72888047685d58fcb67afe6b76",
+        "reverse-focus": "7c5a55a2c1f2668d02422d5a38b47dac8b8fb4b2c2e9d9cabae2adceeadf55bd",
+        "single-focus": "512140c651f006e5d91b5a636abc777c1e320520eb36b9f62140aa491aed84a9",
+        "same-control-wrap": "512140c651f006e5d91b5a636abc777c1e320520eb36b9f62140aa491aed84a9"
+      },
+      "log_sha256": "f99bee5f8880dc58e4526d2be5154abc9896c7a3a229c1d4b9c220427f215611",
+      "command_sha256": "f6f04ee409e35dc8ca633819f7a90d845ed31f39bc4b49cf78db00c1685e936b"
+    }
+  ],
+  "host_tests": {
+    "contracts": 16,
+    "harness_boundaries": 7,
+    "compile_provenance": 7,
+    "total": 30
+  },
+  "saved_data_used": false,
+  "regular_vm_touched": false,
+  "pixel_wifi_touched": false,
+  "storage": false,
+  "guest_process_cleanup": [
+    {
+      "boot": 1,
+      "pid": 82542,
+      "exited": true,
+      "exit_code": 0
+    },
+    {
+      "boot": 2,
+      "pid": 82985,
+      "exited": true,
+      "exit_code": 0
+    }
+  ],
+  "unused_utm_registration": {
+    "uuid": "66D3BE60-B5C2-42F1-BC19-1827960FCFCC",
+    "bundle": "/Users/steve/.codex/worktrees/simplex-chat-latency/sel4-personal-os/build/ladybird-history-retest-20261130-030308/Ladybird-66D3BE60.utm",
+    "guest_started": false,
+    "deletion_confirmed": false,
+    "reason": "UTM application control timed out while Mac console was locked"
+  },
+  "limitations": [
+    "Three exact public HTTPS hosts and two controlled fixture ports; same-origin only",
+    "No full Fetch/CORS/CSP, arbitrary Internet browsing or production browser security claim",
+    "Inherited trusted display/input MMIO spans adjacent VirtIO devices; RTC is mapped in isolated TLS worker",
+    "Fixed CPU painter and prior bounded PNG/JPEG codec; no full Ladybird display-list renderer",
+    "History keeps at most 32 URLs and offsets; traversal reloads and does not retain documents or restore form state",
+    "DOM/style/layout remains synchronous within the native bounded rendering profile",
+    "Repeat used the installed UTM QEMU runtime directly because UTM application control timed out; the earlier two-boot UTM application evidence remains intact."
+  ]
+}
