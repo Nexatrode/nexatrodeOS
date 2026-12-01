@@ -58,6 +58,12 @@ pub use elf_window::{ElfWindowTrace,ElfWindowSnapshot,ElfWindowEntry,ElfWindowRe
 /* ELF_BETWEEN_BEGIN */
 #[cfg(feature="sunfish-elf-between-writers")]
 pub use elf_window::ElfWriterRecord;
+/* ELF_OWN_STATE_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-state")]
+#[path="qcom_elf_own_state.rs"]mod elf_own_state;
+#[cfg(feature="sunfish-elf-own-return-state")]
+pub use elf_own_state::ElfOwnState;
+/* ELF_OWN_STATE_END */
 /* ELF_OWN_RETURN_BEGIN */
 #[cfg(feature="sunfish-elf-own-return-turn")]
 #[path="qcom_elf_own_return.rs"]mod elf_own_return;
@@ -1064,6 +1070,10 @@ pub struct Session {
 /* ELF_OWN_RETURN_BEGIN */
     #[cfg(feature="sunfish-elf-own-return-turn")]
     elf_own_return_enabled:bool,
+/* ELF_OWN_STATE_BEGIN */
+    #[cfg(feature="sunfish-elf-own-return-state")]
+    elf_own_state:Option<ElfOwnState>,
+/* ELF_OWN_STATE_END */
     #[cfg(feature="sunfish-elf-own-return-turn")]
     elf_own_return_trace:Option<ElfOwnReturnTrace>,
 /* ELF_OWN_RETURN_END */
@@ -2090,6 +2100,10 @@ impl Session {
 /* ELF_OWN_RETURN_BEGIN */
             #[cfg(feature="sunfish-elf-own-return-turn")]
             elf_own_return_enabled:false,
+/* ELF_OWN_STATE_BEGIN */
+            #[cfg(feature="sunfish-elf-own-return-state")]
+            elf_own_state:None,
+/* ELF_OWN_STATE_END */
             #[cfg(feature="sunfish-elf-own-return-turn")]
             elf_own_return_trace:None,
 /* ELF_OWN_RETURN_END */
@@ -3049,6 +3063,10 @@ impl Session {
 /* ELF_OWN_RETURN_BEGIN */
         #[cfg(feature="sunfish-elf-own-return-turn")]
         {self.elf_own_return_enabled=false;self.elf_own_return_trace=None;}
+/* ELF_OWN_STATE_BEGIN */
+        #[cfg(feature="sunfish-elf-own-return-state")]
+        {self.elf_own_state=None;}
+/* ELF_OWN_STATE_END */
 /* ELF_OWN_RETURN_END */
         self.generation = generation;
         self.control = Controller::new(self.config.local_node, self.config.peer_node);

@@ -5908,6 +5908,10 @@ pub use elf_between::{ElfBetweenTrace,ElfBetweenWriter,ElfBetweenRx};
 #[cfg(feature="sunfish-elf-own-return-turn")]
 impl<I:Io> Adapter<I>{
  pub fn enable_elf_own_return_turn(&mut self){self.session.enable_elf_own_return_turn();}
+/* ELF_OWN_STATE_BEGIN */
+ #[cfg(feature="sunfish-elf-own-return-state")]
+ pub fn elf_own_state(&self)->Option<&core::ElfOwnState>{self.session.elf_own_state()}
+/* ELF_OWN_STATE_END */
  pub fn elf_own_return_trace(&self)->Option<&core::ElfOwnReturnTrace>{self.session.elf_own_return_trace()}
  pub fn elf_own_return_enabled(&self)->bool{self.session.elf_own_return_enabled()}
 }

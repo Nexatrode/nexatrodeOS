@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ELF_OWN_STATE_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-state")]
+#[path="pixel_mpss_elf_own_state.rs"]mod elf_own_state;
+/* ELF_OWN_STATE_END */
 /* ELF_OWN_RETURN_BEGIN */
 #[cfg(feature="sunfish-elf-own-return-turn")]
 #[path="pixel_mpss_elf_own_return.rs"]mod elf_own_return;
@@ -60,6 +64,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_OWN_STATE_BEGIN */
+        #[cfg(feature="sunfish-elf-own-return-state")]
+        {self.show_elf_own_state(d,owner);return;}
+/* ELF_OWN_STATE_END */
 /* ELF_OWN_RETURN_BEGIN */
         #[cfg(feature="sunfish-elf-own-return-turn")]
         {self.show_elf_own_return(d,owner);return;}

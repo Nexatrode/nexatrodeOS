@@ -82,3 +82,10 @@ include!("sunfish_elf_between_cases.rs");
 #[cfg(feature="sunfish-elf-own-return-turn")]
 include!("sunfish_elf_own_return_cases.rs");
 /* ELF_OWN_RETURN_END */
+/* ELF_OWN_STATE_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-turn")]
+include!("sunfish_elf_own_state_cases.rs");
+#[cfg(feature="sunfish-elf-own-return-state")]
+#[test]
+fn elf_state_each_predicate_freeze_and_reset(){core::Session::test_elf_state_predicates(||between_prefix(false,false));}
+/* ELF_OWN_STATE_END */

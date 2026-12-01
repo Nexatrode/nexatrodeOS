@@ -440,6 +440,9 @@ sunfish-elf-between-writers = ["sunfish-elf-scheduling-rx"]
 # ELF_OWN_RETURN_BEGIN
 sunfish-elf-own-return-turn = ["sunfish-elf-between-writers"]
 # ELF_OWN_RETURN_END
+# ELF_OWN_STATE_BEGIN
+sunfish-elf-own-return-state = ["sunfish-elf-own-return-turn"]
+# ELF_OWN_STATE_END
 # ORDINARY_WORK_END
 # ORDINARY_RX_END
 # REUSE_CYCLE_IO_BEGIN

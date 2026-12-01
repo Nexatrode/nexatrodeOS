@@ -42,9 +42,17 @@ impl Session{
      ||matches!(self.outbound_intent_request,OutboundIntentRequest::Waiting{..}){6}
     else {7}
    };
+/* ELF_OWN_STATE_BEGIN */
+  #[cfg(feature="sunfish-elf-own-return-state")]
+  self.capture_elf_own_state(slot,rx,gate);
+/* ELF_OWN_STATE_END */
   if let Some(trace)=self.elf_own_return_trace.as_mut().filter(|t|t.request==request){trace.gates[gate]=trace.gates[gate].saturating_add(1);}
   (gate==7).then_some((slot,rx))
  }
+/* ELF_OWN_STATE_BEGIN */
+ #[cfg(test)]
+ pub(crate)fn test_spend_first_elf_return(&mut self){let t=self.transmit.iter_mut().find(|t|t.elf_ready_credit_target).unwrap();t.registry_own_return_used=true;}
+/* ELF_OWN_STATE_END */
  pub(super)fn begin_elf_own_return(&mut self,slot:usize){
   self.transmit[slot].registry_own_return_used=true;
   if let Some(t)=self.elf_own_return_trace.as_mut(){t.attempts=t.attempts.saturating_add(1);t.result=0;}

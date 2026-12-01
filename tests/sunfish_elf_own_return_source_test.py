@@ -4,6 +4,8 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='c9190fe8'
 def without_own(path,s):
+ from sunfish_elf_own_state_source_test import without_state
+ s=without_state(path,s)
  s=re.sub(r'/\* ELF_OWN_RETURN_BEGIN \*/\n.*?/\* ELF_OWN_RETURN_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ELF_OWN_RETURN_BEGIN\n.*?# ELF_OWN_RETURN_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):
