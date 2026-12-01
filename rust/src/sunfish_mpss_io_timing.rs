@@ -11,10 +11,20 @@ pub struct IoTiming {
     pub barrier_domain_total: [u64; 2],
     #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
     pub barrier_domain_calls: [u32; 2],
+/* ORDINARY_RX_BEGIN */
+    #[cfg(feature="sunfish-ordinary-rx-return")]
+    ordinary_unprofiled:u64,
+/* ORDINARY_RX_END */
     enabled: bool,
 }
 
 impl IoTiming {
+/* ORDINARY_RX_BEGIN */
+    #[cfg(feature="sunfish-ordinary-rx-return")]
+    pub fn note_ordinary_io(&mut self,covered:bool){if !covered{self.ordinary_unprofiled=self.ordinary_unprofiled.saturating_add(1);}}
+    #[cfg(feature="sunfish-ordinary-rx-return")]
+    pub fn ordinary_epoch(&self)->Option<u64>{(self.enabled&&self.ordinary_unprofiled!=u64::MAX).then_some(self.ordinary_unprofiled)}
+/* ORDINARY_RX_END */
     pub fn enable(&mut self, enabled: bool) { self.enabled = enabled; }
     pub fn enabled(&self) -> bool { self.enabled }
     pub fn record(&mut self, category: usize, elapsed: u64) {

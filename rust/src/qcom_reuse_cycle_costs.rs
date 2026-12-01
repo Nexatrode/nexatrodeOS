@@ -1,10 +1,17 @@
 //! Bounded CPU-counter evidence; no protocol authority, I/O or clocks.
-#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct CostSnapshot{pub totals:Option<[u64;4]>,pub calls:Option<[u32;4]>}
+#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct CostSnapshot{/* ORDINARY_RX_BEGIN */
+#[cfg(feature="sunfish-ordinary-rx-return")]pub epoch:Option<u64>,
+/* ORDINARY_RX_END */
+pub totals:Option<[u64;4]>,pub calls:Option<[u32;4]>}
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct CostDelta{pub time:[u64;4],pub calls:[u32;4]}
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct CycleRecord{pub ordinal:u32,pub points:[CostSnapshot;4],pub accepted:bool,pub consumed:bool}
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct CycleCosts{pub total:u32,pub omitted:u32,pub records:[Option<CycleRecord>;12]}
 impl CostSnapshot{
- fn delta(self,b:Self)->Option<CostDelta>{let (a_t,b_t,a_n,b_n)=(self.totals?,b.totals?,self.calls?,b.calls?);let mut d=CostDelta::default();for i in 0..4{if a_t[i]==u64::MAX||b_t[i]==u64::MAX||a_n[i]==u32::MAX||b_n[i]==u32::MAX{return None;}d.time[i]=b_t[i].checked_sub(a_t[i])?;d.calls[i]=b_n[i].checked_sub(a_n[i])?;}Some(d)}
+ fn delta(self,b:Self)->Option<CostDelta>{/* ORDINARY_RX_BEGIN */
+#[cfg(feature="sunfish-ordinary-rx-return")]
+{let epoch=self.epoch?;if epoch==u64::MAX||b.epoch!=Some(epoch){return None;}}
+/* ORDINARY_RX_END */
+let (a_t,b_t,a_n,b_n)=(self.totals?,b.totals?,self.calls?,b.calls?);let mut d=CostDelta::default();for i in 0..4{if a_t[i]==u64::MAX||b_t[i]==u64::MAX||a_n[i]==u32::MAX||b_n[i]==u32::MAX{return None;}d.time[i]=b_t[i].checked_sub(a_t[i])?;d.calls[i]=b_n[i].checked_sub(a_n[i])?;}Some(d)}
 }
 impl CycleCosts{
  pub(crate) fn record(&mut self,ordinal:u32,a:CostSnapshot,b:CostSnapshot){

@@ -6,6 +6,9 @@ impl<I:Io> Adapter<I>{
  pub(super) fn publish_reuse_ack_rx_turn(&mut self,g:u64,id:u32)->Result<Transmit,Error>{
   let at=self.ring.control_work.as_ref().and_then(|w|w.trace.headers.iter().flatten().last()).filter(|h|h.tx&&h.command==14&&h.parameter==id).and_then(|h|h.at);
 /* REUSE_CYCLE_IO_BEGIN */
+/* ORDINARY_RX_BEGIN */
+#[cfg(not(feature="sunfish-ordinary-rx-return"))]
+/* ORDINARY_RX_END */
 #[cfg(feature="sunfish-reuse-cycle-io")]
   let cycle_start=self.ring.reuse_cycle_snapshot();
 /* REUSE_CYCLE_IO_END */
@@ -15,6 +18,9 @@ impl<I:Io> Adapter<I>{
   let extra=u32::from(matches!(&result,Ok(Transmit::Session(_)|Transmit::Blocked{read_notification_sent:true})));
   self.ring.reuse_ack_rx.push(AckRxRecord{returned:id,return_at:at,result:code,pre,post,extra,selected:p.selected,io:p.io,cached:p.cached,..Default::default()});
 /* REUSE_CYCLE_IO_BEGIN */
+/* ORDINARY_RX_BEGIN */
+#[cfg(not(feature="sunfish-ordinary-rx-return"))]
+/* ORDINARY_RX_END */
 #[cfg(feature="sunfish-reuse-cycle-io")]
   {let end=self.ring.reuse_cycle_snapshot();self.ring.reuse_cycles.record(self.ring.reuse_ack_rx.total,cycle_start,end);}
 /* REUSE_CYCLE_IO_END */
@@ -26,6 +32,9 @@ impl<I:Io> Ring<I>{
   let head=h.map(|h|{let q=h.qrtr;let meta=q.and_then(|q|if q[0]==6{h.del_client}else{Some([q[1],q[2]])});AckRxHead{at:h.at,channel_command:(u32::from(h.channel)<<16)|u32::from(h.command),parameter:h.parameter,bytes:u32::from(h.bytes),qrtr:q.map(|q|q[0]),meta,qmi:h.qmi.map(|q|(u32::from(q.1)<<16)|u32::from(q.2))}});
   self.reuse_ack_rx.accepted(self.words[2],head);
 /* REUSE_CYCLE_IO_BEGIN */
+/* ORDINARY_RX_BEGIN */
+#[cfg(not(feature="sunfish-ordinary-rx-return"))]
+/* ORDINARY_RX_END */
 #[cfg(feature="sunfish-reuse-cycle-io")]
   self.capture_reuse_cycle_header();
 /* REUSE_CYCLE_IO_END */

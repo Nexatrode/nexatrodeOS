@@ -62,7 +62,15 @@ fn reuse_ack_turn_owner_and_guarded_groups_account_exactly_for_head_commits(){
 include!("sunfish_reuse_ack_rx_cases.rs");
 /* REUSE_ACK_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
+/* ORDINARY_RX_BEGIN */
+#[cfg(not(feature="sunfish-ordinary-rx-return"))]
+/* ORDINARY_RX_END */
 #[cfg(feature="sunfish-reuse-cycle-io")]
 include!("sunfish_reuse_cycle_cases.rs");
 include!("sunfish_reuse_cycle_parity.rs");
 /* REUSE_CYCLE_IO_END */
+/* ORDINARY_RX_BEGIN */
+#[cfg(feature="sunfish-ordinary-rx-return")]
+include!("sunfish_ordinary_rx_cases.rs");
+include!("sunfish_ordinary_rx_parity.rs");
+/* ORDINARY_RX_END */

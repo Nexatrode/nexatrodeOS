@@ -1,5 +1,9 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
 use super::*;
+/* ORDINARY_RX_BEGIN */
+#[cfg(feature="sunfish-ordinary-rx-return")]
+#[path="pixel_mpss_ordinary_rx.rs"]mod ordinary_rx;
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
 #[cfg(feature="sunfish-reuse-cycle-io")]
 #[path="pixel_mpss_reuse_cycle_io.rs"]mod reuse_cycle;
@@ -35,6 +39,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        {self.show_ordinary_rx(d,owner);return;}
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
         #[cfg(feature="sunfish-reuse-cycle-io")]
         {self.show_reuse_cycle_io(d,owner);return;}

@@ -2301,6 +2301,10 @@ impl<I: Io> Owner<I> {
 /* TX4_CONTROL_WORK_BEGIN */
     #[cfg(feature="sunfish-tx4-control-work")]
     pub fn registry_control_work(&self)->Option<&fifo::RegistryControlWork>{self.adapter.registry_control_work()}
+/* ORDINARY_RX_BEGIN */
+#[cfg(feature="sunfish-ordinary-rx-return")]
+    pub fn ordinary_rx_trace(&self)->&fifo::OrdinaryRx{self.adapter.ordinary_rx_trace()}
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
 #[cfg(feature="sunfish-reuse-cycle-io")]
     pub fn reuse_cycle_costs(&self)->&fifo::CycleCosts{self.adapter.reuse_cycle_costs()}

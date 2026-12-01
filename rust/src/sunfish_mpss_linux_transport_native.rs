@@ -111,6 +111,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         detail: Option<usize>,
         action: impl FnOnce(&mut Owner<'m>) -> Result<T, smp::GlinkError>,
     ) -> Result<T, fifo::Fault> {
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        self.timing.note_ordinary_io(self.clock.is_some()&&self.timing.enabled());
+/* ORDINARY_RX_END */
         #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
         let enabled = self.timing.enabled();
         #[cfg(all(feature="sunfish-registry-prearm-io-trace",feature="sunfish-native-startup-mpss-runtime"))]
@@ -261,6 +265,10 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::BootIo for Retained<'_,
     }
 }
 impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> {
+/* ORDINARY_RX_BEGIN */
+    #[cfg(feature="sunfish-ordinary-rx-return")]
+    fn ordinary_io_epoch(&self)->Option<u64>{self.clock.and(self.timing.ordinary_epoch())}
+/* ORDINARY_RX_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
     #[cfg(feature="sunfish-elf-queue-io-costs")]
     fn elf_io_detail_calls(&self)->Option<[u32;8]>{self.clock.map(|_|core::array::from_fn(|i|if i<6{self.timing.detail_calls[i]}else{self.timing.barrier_domain_calls[i-6]}))}

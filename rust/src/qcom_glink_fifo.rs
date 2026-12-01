@@ -5,6 +5,14 @@
 //! peer TX tail, AP TX head, AP RX tail, peer RX head, four reserved words.
 //! No allocation, FIFO initialization, channel negotiation, or IRQ registration.
 #![forbid(unsafe_code)]
+/* ORDINARY_RX_BEGIN */
+#[cfg(feature="sunfish-ordinary-rx-return")]
+#[path="qcom_ordinary_rx.rs"]mod ordinary_model;
+#[cfg(feature="sunfish-ordinary-rx-return")]
+pub use ordinary_model::{OrdinaryRx,OrdinaryRecord,OrdinaryInput};
+#[cfg(feature="sunfish-ordinary-rx-return")]
+#[path="qcom_fifo_ordinary_rx.rs"]mod ordinary_observer;
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
 #[cfg(feature="sunfish-reuse-cycle-io")]
 #[path="qcom_reuse_cycle_costs.rs"]mod reuse_cycle_model;
@@ -181,6 +189,11 @@ pub enum Barrier {
 /// serialized with all AP writers, IRQ handlers, mapping changes, and resets.
 /// A failing operation may have taken effect; errors are never retried here.
 pub trait Io {
+/* ORDINARY_RX_BEGIN */
+    /// Passive skipped-owner-profile I/O epoch; unavailable coverage stays unknown.
+    #[cfg(feature="sunfish-ordinary-rx-return")]
+    fn ordinary_io_epoch(&self)->Option<u64>{None}
+/* ORDINARY_RX_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
     /// Existing six control/write and two domain counters only; no clock/device IO.
     #[cfg(feature="sunfish-elf-queue-io-costs")]
@@ -1595,6 +1608,10 @@ pub struct GrantReceiveTrace {
 }
 
 struct Ring<I> {
+/* ORDINARY_RX_BEGIN */
+    #[cfg(feature="sunfish-ordinary-rx-return")]
+    ordinary_rx:OrdinaryRx,
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
     #[cfg(feature="sunfish-reuse-cycle-io")]
     reuse_cycles:CycleCosts,
@@ -2557,6 +2574,10 @@ impl<I: Io> Adapter<I> {
             #[cfg(feature = "sunfish-first-oack-grant-window")]
             first_grant: FirstGrantTrace::default(),
             ring: Ring {
+/* ORDINARY_RX_BEGIN */
+                #[cfg(feature="sunfish-ordinary-rx-return")]
+                ordinary_rx:OrdinaryRx::default(),
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
                 #[cfg(feature="sunfish-reuse-cycle-io")]
                 reuse_cycles:CycleCosts::default(),
@@ -3554,6 +3575,10 @@ impl<I: Io> Adapter<I> {
     /// already copied a final fragment. No queued RX_DONE can then be published.
     pub fn poll_receive(&mut self, generation: u64) -> Result<Receive, Error> {
         self.check(generation)?;
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        let ordinary_start={self.ring.ordinary_rx.begin_poll();self.ring.reuse_cycle_snapshot()};
+/* ORDINARY_RX_END */
         #[cfg(feature = "sunfish-ipa-registration-reply-path")]
         if let Some(trace) = self.ring.registration_reply.as_mut().filter(|trace| !trace.finished) {
             trace.polls = trace.polls.saturating_add(1);
@@ -3569,6 +3594,11 @@ impl<I: Io> Adapter<I> {
         if self.session.deferred_ready() {
             self.ring.sample()?;
             match self.session.retry_deferred(generation) {
+/* ORDINARY_RX_BEGIN */
+                #[cfg(feature="sunfish-ordinary-rx-return")]
+                Ok(Some(event)) => {self.ring.ordinary_rx.deferred=self.ring.ordinary_rx.deferred.saturating_add(1);self.quarantined=false;return Ok(Receive::Session(event));},
+                #[cfg(not(feature="sunfish-ordinary-rx-return"))]
+/* ORDINARY_RX_END */
                 Ok(Some(event)) => { self.quarantined = false; return Ok(Receive::Session(event)); },
                 Ok(None) => {},
                 Err(error) => {
@@ -3612,6 +3642,10 @@ impl<I: Io> Adapter<I> {
             let queue = &mut self.ring.control.as_mut().unwrap().early;
             queue.rotate_left(1);
             queue[7] = None;
+/* ORDINARY_RX_BEGIN */
+            #[cfg(feature="sunfish-ordinary-rx-return")]
+            {self.ring.ordinary_rx.early=self.ring.ordinary_rx.early.saturating_add(1);}
+/* ORDINARY_RX_END */
             self.quarantined = false;
             return Ok(Receive::Session(event));
         }
@@ -3622,6 +3656,10 @@ impl<I: Io> Adapter<I> {
         let size = match self.ring.peek()? {
             Ok(size) => size,
             Err(state) => {
+/* ORDINARY_RX_BEGIN */
+                #[cfg(feature="sunfish-ordinary-rx-return")]
+                {let n=if matches!(state,Receive::Idle){&mut self.ring.ordinary_rx.idle}else{&mut self.ring.ordinary_rx.pending};*n=n.saturating_add(1);}
+/* ORDINARY_RX_END */
 /* MCFG_RX_VETO_BEGIN */
 #[cfg(feature="sunfish-mcfg-rx-veto-trace")]
                 self.record_mcfg_rx_event(if matches!(state,Receive::Idle){5}else{6},None);
@@ -3641,6 +3679,10 @@ impl<I: Io> Adapter<I> {
                 return Ok(state);
             }
         };
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        self.ring.capture_ordinary_copy(size,ordinary_start,self.session.configuration().remote_channel);
+/* ORDINARY_RX_END */
 /* MCFG_RX_VETO_BEGIN */
 #[cfg(feature="sunfish-mcfg-rx-veto-trace")]
         self.record_mcfg_rx_event(3,Some(RegistrationHeader::read(&self.ring.record[..size],false,None)));
@@ -4042,11 +4084,25 @@ impl<I: Io> Adapter<I> {
         #[cfg(feature = "sunfish-first-oack-yield-rx")]
         let start = self.ring.words[2];
 /* REUSE_CYCLE_IO_BEGIN */
+/* ORDINARY_RX_BEGIN */
+#[cfg(not(feature="sunfish-ordinary-rx-return"))]
+/* ORDINARY_RX_END */
 #[cfg(feature="sunfish-reuse-cycle-io")]
         let cycle_position=self.ring.words[2];
 /* REUSE_CYCLE_IO_END */
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        let ordinary_position=self.ring.words[2];
+/* ORDINARY_RX_END */
         self.ring.consume(size, notification)?;
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        self.ring.capture_ordinary_tail(ordinary_position,size);
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
+/* ORDINARY_RX_BEGIN */
+#[cfg(not(feature="sunfish-ordinary-rx-return"))]
+/* ORDINARY_RX_END */
 #[cfg(feature="sunfish-reuse-cycle-io")]
         self.ring.capture_reuse_cycle_consume(cycle_position);
 /* REUSE_CYCLE_IO_END */
@@ -4460,6 +4516,10 @@ impl<I: Io> Adapter<I> {
 #[cfg(feature="sunfish-mcfg-rx-veto-trace")]
         let mut mcfg_veto_after=false;
 /* MCFG_RX_VETO_END */
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        let ordinary_local_channel=self.session.configuration().local_channel;
+/* ORDINARY_RX_END */
         let writer = |record: &[u8]| {
             #[cfg(feature = "sunfish-glink-announcement-reuse")]
             let yield_to_rx = first_grant || (reusable_ack && record.len() == 8
@@ -4520,6 +4580,10 @@ impl<I: Io> Adapter<I> {
                     Err(WriteError::WouldBlock)
                 }
                 Ok(true) => {
+/* ORDINARY_RX_BEGIN */
+                    #[cfg(feature="sunfish-ordinary-rx-return")]
+                    self.ring.capture_ordinary_return(record,ordinary_local_channel);
+/* ORDINARY_RX_END */
                     #[cfg(feature="sunfish-registry-tx3-wire-headers")]
                     if watch_registry_wire{opening_registry_wire=RegistryWireHeader::read(record,true,
                         self.ring.first_server_check_clock.map(|clock|clock()));}
@@ -5027,6 +5091,10 @@ impl<I: Io> Adapter<I> {
 /* REUSE_CYCLE_IO_BEGIN */
 #[cfg(feature="sunfish-reuse-cycle-io")]
         {self.ring.reuse_cycles=CycleCosts::default();}
+/* ORDINARY_RX_BEGIN */
+        #[cfg(feature="sunfish-ordinary-rx-return")]
+        {self.ring.ordinary_rx=OrdinaryRx::default();}
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_END */
 /* REUSE_ACK_RX_END */
 /* RULESET_RX_BEGIN */

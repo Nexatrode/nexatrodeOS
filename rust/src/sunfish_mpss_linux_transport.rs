@@ -202,6 +202,10 @@ impl<I: BootIo> BootTransport<I> {
     pub fn new(io: I, session: Session, generation: u64, hz: u64) -> Self {
         let mut s = Self {
             ring: ManuallyDrop::new(Ring {
+/* ORDINARY_RX_BEGIN */
+                #[cfg(feature="sunfish-ordinary-rx-return")]
+                ordinary_rx:crate::qcom_glink_fifo::OrdinaryRx::default(),
+/* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
                 #[cfg(feature="sunfish-reuse-cycle-io")]
                 reuse_cycles:crate::qcom_glink_fifo::CycleCosts::default(),
@@ -681,3 +685,7 @@ impl<I: BootIo> BootTransport<I> {
         })
     }
 }
+/* ORDINARY_RX_BEGIN */
+#[cfg(all(test,mpss_glink_transport_tests))]
+include!("../../tests/sunfish_ordinary_early.rs");
+/* ORDINARY_RX_END */
