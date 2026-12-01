@@ -1,5 +1,11 @@
 use super::*;
+/* TFTP_SELECT_BATCH_BEGIN */
+pub(super)
+/* TFTP_SELECT_BATCH_END */
 fn staged(port:u32)->(Fake,Owner<Fake>,Irqs,qcom_glink_qmi::TftpHandle){staged_offsets(port,0,0)}
+/* TFTP_SELECT_BATCH_BEGIN */
+pub(super)
+/* TFTP_SELECT_BATCH_END */
 fn staged_offsets(port:u32,tx:u32,rx:u32)->(Fake,Owner<Fake>,Irqs,qcom_glink_qmi::TftpHandle){
  let(p,a)=adapter(tx,rx);let mut o=Owner::attach(a,1).unwrap();o.prepare_tftp_server(0x5000).unwrap();o.start_control().unwrap();let mut irqs=Irqs::default();let mut intents=control(5,2,16);for id in 0u32..16{intents.extend(4096u32.to_le_bytes());intents.extend(id.to_le_bytes());}p.push(&intents);o.notified(8,&mut irqs).unwrap();p.take_tx();owner_control_peer_hello(&p,&mut o,&mut irqs);take_owner_datagrams(&p,&mut o,&mut irqs);let id=o.offer_receive().unwrap();o.notified(8,&mut irqs).unwrap();p.take_tx();p.push(&data(id,&tftp_qrtr(&server_check_wrq_for_backpressure(),0x70,0x5000)));o.notified(1,&mut irqs).unwrap();let h=o.pending_tftp_request().unwrap();o.test_stage_queue_reply(h,port);o.finish_tftp_request(&h,&mut irqs).unwrap();o.test_clear_queue_schedule();p.clear();irqs.schedules=0;(p,o,irqs,h)
 }

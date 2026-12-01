@@ -5841,3 +5841,7 @@ fn registry_tftp_identity_projects_actual_server_replies_and_bounds_unknown_pack
 #[cfg(all(test,mpss_glink_transport_tests,feature="sunfish-tx4-reuse-ack-turn"))]
 #[path="../../tests/sunfish_tx4_reuse_ack_turn_cases.rs"]mod tx4_reuse_ack_tests;
 /* TX4_REUSE_ACK_END */
+/* TFTP_SELECT_BATCH_BEGIN */
+#[cfg(feature="sunfish-tftp-select-batch")]
+#[path="qcom_fifo_tftp_select.rs"]mod tftp_select;
+/* TFTP_SELECT_BATCH_END */

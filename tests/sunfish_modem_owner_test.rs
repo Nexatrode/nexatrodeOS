@@ -5862,3 +5862,7 @@ include!("sunfish_post_elf_mcfg_cases.rs");
 #[cfg(feature="sunfish-return-sample-callers")]
 #[path="sunfish_tftp_queue_gate_cases.rs"]mod tftp_queue_gate_tests;
 /* TFTP_QUEUE_GATE_END */
+/* TFTP_SELECT_BATCH_BEGIN */
+#[cfg(feature="sunfish-tftp-queue-one-gate")]
+#[path="sunfish_tftp_select_batch_cases.rs"]mod tftp_select_batch_tests;
+/* TFTP_SELECT_BATCH_END */

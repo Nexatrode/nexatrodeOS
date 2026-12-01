@@ -428,6 +428,9 @@ sunfish-return-sample-callers = ["sunfish-ordinary-return-work", "sunfish-wrq-po
 # TFTP_QUEUE_GATE_BEGIN
 sunfish-tftp-queue-one-gate = ["sunfish-return-sample-callers", "sunfish-tftp-per-peer-reply-experiment", "sunfish-wlan-first-server-check-repeat"]
 # TFTP_QUEUE_GATE_END
+# TFTP_SELECT_BATCH_BEGIN
+sunfish-tftp-select-batch = ["sunfish-tftp-queue-one-gate", "sunfish-tftp-peer-metadata-batch"]
+# TFTP_SELECT_BATCH_END
 # ORDINARY_WORK_END
 # ORDINARY_RX_END
 # REUSE_CYCLE_IO_BEGIN

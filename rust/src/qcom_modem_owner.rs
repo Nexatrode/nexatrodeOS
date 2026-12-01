@@ -2912,7 +2912,18 @@ impl<I: Io> Owner<I> {
         let Some(free) = self.peer_tftp_replies.iter().position(Option::is_none) else {
             return Ok(TftpServiceProgress::WaitingReply);
         };
+/* TFTP_SELECT_BATCH_BEGIN */
+        #[cfg(feature="sunfish-tftp-select-batch")]
+        let selected=if self.tftp_requests.iter().any(Option::is_some){
+            let busy=::core::array::from_fn(|i|self.peer_tftp_replies[i].as_ref().map(|r|r.meta.route.destination));
+            match self.adapter.select_ready_tftp_request(self.generation,&self.tftp_requests,&busy){Ok(h)=>h,Err(e)=>return Err(self.stop(e.into()))}
+        }else{None};
+        #[cfg(not(feature="sunfish-tftp-select-batch"))]
+/* TFTP_SELECT_BATCH_END */
         let mut selected = None;
+/* TFTP_SELECT_BATCH_BEGIN */
+        #[cfg(not(feature="sunfish-tftp-select-batch"))]
+/* TFTP_SELECT_BATCH_END */
         for handle in self.tftp_requests.iter().flatten().copied() {
             let (route, _) = match self.adapter.tftp_datagram(self.generation, &handle) {
                 Ok(value) => value,
@@ -3741,6 +3752,10 @@ impl<I: Io> Owner<I> {
     #[cfg(all(test, feature="sunfish-return-sample-callers"))]
     pub(crate) fn test_queue_reply_state(&self)->(bool,bool){(self.peer_tftp_replies[0].is_some(),self.stopped)} #[cfg(all(test, feature="sunfish-return-sample-callers"))] pub(crate) fn test_queue_reply_matches(&self,h:crate::qcom_glink_qmi::TftpHandle,port:u32)->bool{self.peer_tftp_replies[0].as_ref().is_some_and(|r|r.request==h&&r.meta.route==crate::qcom_glink_qmi::TftpReplyRoute{source:crate::qcom_qmi_router::Address{node:1,port},destination:crate::qcom_qmi_router::Address{node:0,port:0x70}}&&r.meta.bytes==4&&r.bytes[..4]==[0,4,0,1])}
 /* TFTP_QUEUE_GATE_END */
+/* TFTP_SELECT_BATCH_BEGIN */
+    #[cfg(all(test,feature="sunfish-tftp-queue-one-gate"))]
+    pub(crate) fn test_tftp_select_handles(&self)->[Option<TftpHandle>;MAX_REQUESTS]{self.tftp_requests}
+/* TFTP_SELECT_BATCH_END */
     pub fn offer_receive(&mut self) -> Result<u32, Error> {
         self.check()?;
         match self.adapter.offer_receive(self.generation) {

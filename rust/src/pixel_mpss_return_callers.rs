@@ -4,6 +4,11 @@ fn caller_sum(values:impl IntoIterator<Item=Option<u32>>)->Option<u32>{let(mut a
 impl RuntimeDomain{
  pub(super)fn show_return_callers(&self,d:&Display,owner:&ModemOwner){
 /* TFTP_QUEUE_GATE_BEGIN */
+/* TFTP_SELECT_BATCH_BEGIN */
+  #[cfg(feature="sunfish-tftp-select-batch")]
+  d.replace_line(1,"TFTP SELECT BATCH");
+  #[cfg(not(feature="sunfish-tftp-select-batch"))]
+/* TFTP_SELECT_BATCH_END */
   #[cfg(feature="sunfish-tftp-queue-one-gate")]
   d.replace_line(1,"TFTP QUEUE ONE GATE");
   #[cfg(not(feature="sunfish-tftp-queue-one-gate"))]
