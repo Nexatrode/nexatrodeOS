@@ -5858,3 +5858,7 @@ mod peer_metadata_batch_tests;
 
 #[cfg(feature="sunfish-post-elf-startup-panel")]
 include!("sunfish_post_elf_mcfg_cases.rs");
+/* TFTP_QUEUE_GATE_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+#[path="sunfish_tftp_queue_gate_cases.rs"]mod tftp_queue_gate_tests;
+/* TFTP_QUEUE_GATE_END */

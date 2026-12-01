@@ -2822,6 +2822,11 @@ impl<I: Io> Owner<I> {
             && self.mcfg_close_transfers.iter().flatten().any(|(peer,port)|
                 *peer==reply.meta.route.destination && *port==reply.meta.route.source.port);
 /* MCFG_QUEUED_TURN_END */
+/* TFTP_QUEUE_GATE_BEGIN */
+        // The immediately following queue API performs the same fresh gate.
+        // Only callback-free route selection lies between these boundaries.
+        #[cfg(not(feature="sunfish-tftp-queue-one-gate"))]
+/* TFTP_QUEUE_GATE_END */
         if let Err(error) = self.adapter.revalidate(self.generation) { return Err(self.stop(error.into())); }
         #[cfg(not(feature = "sunfish-wlan-first-server-check-repeat"))]
         let queued = self.adapter.queue_tftp_response(self.generation, reply.meta.route, &reply.bytes[..reply.meta.bytes]);
@@ -3717,6 +3722,25 @@ impl<I: Io> Owner<I> {
     #[cfg(all(test, feature = "sunfish-first-oack-spare-buffer"))]
     pub(crate) fn into_spare_test_adapter(self) -> Adapter<I> { self.adapter }
 
+/* TFTP_QUEUE_GATE_BEGIN */
+    // Tests stage immutable bytes only; actual queue, gate and Session paths run unchanged.
+    #[cfg(all(test, feature="sunfish-return-sample-callers"))]
+    pub(crate) fn test_stage_queue_reply(&mut self, handle: crate::qcom_glink_qmi::TftpHandle, source_port:u32) {
+        let (mut route,_)=self.adapter.tftp_datagram(self.generation,&handle).unwrap();
+        route.source.port=source_port;
+        let mut bytes=[0;crate::qcom_tftp::MAX_REQUEST_BYTES];bytes[..4].copy_from_slice(&[0,4,0,1]);
+        self.peer_tftp_replies[0]=Some(PeerTftpReply{meta:PendingTftpReply{route,bytes:4},bytes,request:handle,
+            #[cfg(feature="sunfish-mcfg-idle-turn")]mcfg_idle_used:false});
+    }
+    #[cfg(all(test, feature="sunfish-return-sample-callers"))]
+    pub(crate) fn test_clear_queue_schedule(&mut self){self.scheduled=false;}
+    #[cfg(all(test, feature="sunfish-return-sample-callers"))]
+    pub(crate) fn test_duplicate_queue_reply(&mut self, save:bool){if save{self.peer_tftp_replies[1]=self.peer_tftp_replies[0];}else{self.peer_tftp_replies[0]=self.peer_tftp_replies[1].take();}}
+    #[cfg(all(test, feature="sunfish-return-sample-callers"))]
+    pub(crate) fn test_flush_queue_reply(&mut self, interrupts:&mut impl Interrupts)->Result<bool,Error>{self.check()?;self.flush_peer_tftp_reply(0,interrupts)}
+    #[cfg(all(test, feature="sunfish-return-sample-callers"))]
+    pub(crate) fn test_queue_reply_state(&self)->(bool,bool){(self.peer_tftp_replies[0].is_some(),self.stopped)} #[cfg(all(test, feature="sunfish-return-sample-callers"))] pub(crate) fn test_queue_reply_matches(&self,h:crate::qcom_glink_qmi::TftpHandle,port:u32)->bool{self.peer_tftp_replies[0].as_ref().is_some_and(|r|r.request==h&&r.meta.route==crate::qcom_glink_qmi::TftpReplyRoute{source:crate::qcom_qmi_router::Address{node:1,port},destination:crate::qcom_qmi_router::Address{node:0,port:0x70}}&&r.meta.bytes==4&&r.bytes[..4]==[0,4,0,1])}
+/* TFTP_QUEUE_GATE_END */
     pub fn offer_receive(&mut self) -> Result<u32, Error> {
         self.check()?;
         match self.adapter.offer_receive(self.generation) {

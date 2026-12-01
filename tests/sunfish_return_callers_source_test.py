@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,unittest,io,tarfile
 ROOT=Path(__file__).resolve().parents[1];BASE='505e87f0'
 def without_callers(path,s):
+ from sunfish_tftp_queue_gate_source_test import without_queue
+ s=without_queue(path,s)
  s=re.sub(r'/\* RETURN_CALLERS_BEGIN \*/\n.*?/\* RETURN_CALLERS_END \*/\n','',s,flags=re.S)
  return re.sub(r'# RETURN_CALLERS_BEGIN\n.*?# RETURN_CALLERS_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

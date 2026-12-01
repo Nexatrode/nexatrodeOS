@@ -3,6 +3,11 @@ use super::*;
 fn caller_sum(values:impl IntoIterator<Item=Option<u32>>)->Option<u32>{let(mut any,mut sum)=(false,0u32);for v in values{any=true;sum=sum.checked_add(v?)?;if sum==u32::MAX{return None;}}any.then_some(sum)}
 impl RuntimeDomain{
  pub(super)fn show_return_callers(&self,d:&Display,owner:&ModemOwner){
+/* TFTP_QUEUE_GATE_BEGIN */
+  #[cfg(feature="sunfish-tftp-queue-one-gate")]
+  d.replace_line(1,"TFTP QUEUE ONE GATE");
+  #[cfg(not(feature="sunfish-tftp-queue-one-gate"))]
+/* TFTP_QUEUE_GATE_END */
   d.replace_line(1,"RETURN SAMPLE CALLERS");let age=|t|self.time_from_us(Some(self.runtime_started),t);let delta=|a,b|self.time_from_us(a,b);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
   let trace=owner.ordinary_rx_trace();let sites=owner.return_sample_sites();let(selection,eligible)=trace.return_sample_selection();let chosen=selection.map(|i|i.and_then(|i|trace.records[i].as_ref()));let selected=chosen.iter().flatten().count()as u32;let waiting=trace.records.iter().flatten().filter(|r|r.flags&6==6&&r.flags&24==0).count()as u32;

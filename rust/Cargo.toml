@@ -425,6 +425,9 @@ sunfish-ordinary-return-work = ["sunfish-ordinary-rx-return"]
 # RETURN_CALLERS_BEGIN
 sunfish-return-sample-callers = ["sunfish-ordinary-return-work", "sunfish-wrq-post-return-callers"]
 # RETURN_CALLERS_END
+# TFTP_QUEUE_GATE_BEGIN
+sunfish-tftp-queue-one-gate = ["sunfish-return-sample-callers", "sunfish-tftp-per-peer-reply-experiment", "sunfish-wlan-first-server-check-repeat"]
+# TFTP_QUEUE_GATE_END
 # ORDINARY_WORK_END
 # ORDINARY_RX_END
 # REUSE_CYCLE_IO_BEGIN
