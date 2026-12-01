@@ -189,6 +189,10 @@ pub enum Barrier {
 /// serialized with all AP writers, IRQ handlers, mapping changes, and resets.
 /// A failing operation may have taken effect; errors are never retried here.
 pub trait Io {
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+    fn ordinary_return_io_calls(&self)->Option<[u32;4]>{None}
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_BEGIN */
     /// Passive skipped-owner-profile I/O epoch; unavailable coverage stays unknown.
     #[cfg(feature="sunfish-ordinary-rx-return")]
@@ -1611,6 +1615,10 @@ struct Ring<I> {
 /* ORDINARY_RX_BEGIN */
     #[cfg(feature="sunfish-ordinary-rx-return")]
     ordinary_rx:OrdinaryRx,
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+    ordinary_work_start:Option<[u32;4]>,
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
     #[cfg(feature="sunfish-reuse-cycle-io")]
@@ -2577,6 +2585,10 @@ impl<I: Io> Adapter<I> {
 /* ORDINARY_RX_BEGIN */
                 #[cfg(feature="sunfish-ordinary-rx-return")]
                 ordinary_rx:OrdinaryRx::default(),
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+ordinary_work_start:None,
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
                 #[cfg(feature="sunfish-reuse-cycle-io")]
@@ -3578,6 +3590,10 @@ impl<I: Io> Adapter<I> {
 /* ORDINARY_RX_BEGIN */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         let ordinary_start={self.ring.ordinary_rx.begin_poll();self.ring.reuse_cycle_snapshot()};
+/* ORDINARY_WORK_BEGIN */
+        #[cfg(feature="sunfish-ordinary-return-work")]
+        {self.ring.ordinary_work_start=self.ring.io.ordinary_return_io_calls();}
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
         #[cfg(feature = "sunfish-ipa-registration-reply-path")]
         if let Some(trace) = self.ring.registration_reply.as_mut().filter(|trace| !trace.finished) {

@@ -15,10 +15,20 @@ pub struct IoTiming {
     #[cfg(feature="sunfish-ordinary-rx-return")]
     ordinary_unprofiled:u64,
 /* ORDINARY_RX_END */
+/* ORDINARY_WORK_BEGIN */
+    #[cfg(feature="sunfish-ordinary-return-work")]
+    return_calls:[u32;4],
+/* ORDINARY_WORK_END */
     enabled: bool,
 }
 
 impl IoTiming {
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+    pub fn note_return_io(&mut self,category:usize){if let Some(n)=self.return_calls.get_mut(category){*n=n.saturating_add(1);}else{self.return_calls=[u32::MAX;4];}}
+#[cfg(feature="sunfish-ordinary-return-work")]
+    pub fn ordinary_return_calls(&self)->[u32;4]{self.return_calls}
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_BEGIN */
     #[cfg(feature="sunfish-ordinary-rx-return")]
     pub fn note_ordinary_io(&mut self,covered:bool){if !covered{self.ordinary_unprofiled=self.ordinary_unprofiled.saturating_add(1);}}

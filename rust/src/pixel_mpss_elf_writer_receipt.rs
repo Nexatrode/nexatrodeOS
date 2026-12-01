@@ -1,4 +1,9 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+#[path="pixel_mpss_ordinary_work.rs"]
+mod ordinary_work;
+/* ORDINARY_WORK_END */
 use super::*;
 /* ORDINARY_RX_BEGIN */
 #[cfg(feature="sunfish-ordinary-rx-return")]
@@ -40,6 +45,10 @@ mod admission_rx;
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
 /* ORDINARY_RX_BEGIN */
+/* ORDINARY_WORK_BEGIN */
+        #[cfg(feature="sunfish-ordinary-return-work")]
+        {self.show_ordinary_work(d,owner);return;}
+/* ORDINARY_WORK_END */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         {self.show_ordinary_rx(d,owner);return;}
 /* ORDINARY_RX_END */

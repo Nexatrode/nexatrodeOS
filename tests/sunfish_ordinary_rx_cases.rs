@@ -1,6 +1,10 @@
 struct OrdinaryIo{inner:Fake,n:[u32;4]}
 impl OrdinaryIo{fn done<T>(&mut self,i:usize,r:T)->T{self.n[i]+=1;r}}
 impl Io for OrdinaryIo{
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+ fn ordinary_return_io_calls(&self)->Option<[u32;4]>{Some(self.n)}
+/* ORDINARY_WORK_END */
  fn ordinary_io_epoch(&self)->Option<u64>{Some(0)}
  fn elf_io_calls(&self)->Option<[u32;4]>{Some(self.n)}
  fn elf_io_totals(&self)->Option<[u64;12]>{Some(std::array::from_fn(|i|if i<4{u64::from(self.n[i])*(i as u64+1)*10}else{0}))}
@@ -43,3 +47,7 @@ fn ordinary_rx_fragment_and_failed_copy_tail_return_preserve_unknowns_and_quaran
 fn ordinary_rx_parent_overlap_keeps_ack_guard_but_does_not_fill_legacy_costs(){
  let(s,_)=prefix(true,false,false);let(mut a,p)=ordinary_attach(s,0);let(_,extra)=a.publish_first_grant_turn(1).unwrap();assert_eq!(extra,1);assert_eq!(a.reuse_ack_rx_trace().total,1);assert_eq!(a.ordinary_rx_trace().total,0);assert_eq!(a.reuse_cycle_costs().total,0);assert_eq!(p.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),2);
 }
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+include!("sunfish_ordinary_work_cases.rs");
+/* ORDINARY_WORK_END */

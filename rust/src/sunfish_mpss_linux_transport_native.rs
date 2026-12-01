@@ -114,6 +114,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ORDINARY_RX_BEGIN */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         self.timing.note_ordinary_io(self.clock.is_some()&&self.timing.enabled());
+/* ORDINARY_WORK_BEGIN */
+        #[cfg(feature="sunfish-ordinary-return-work")]
+        self.timing.note_return_io(category);
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
         #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
         let enabled = self.timing.enabled();
@@ -265,6 +269,10 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::BootIo for Retained<'_,
     }
 }
 impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> {
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+    fn ordinary_return_io_calls(&self)->Option<[u32;4]>{Some(self.timing.ordinary_return_calls())}
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_BEGIN */
     #[cfg(feature="sunfish-ordinary-rx-return")]
     fn ordinary_io_epoch(&self)->Option<u64>{self.clock.and(self.timing.ordinary_epoch())}

@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest
+from sunfish_ordinary_work_source_test import without_work
 ROOT=Path(__file__).resolve().parents[1];BASE='da417a8b'
 def without_ordinary(path,s):
+ s=without_work(path,s)
  s=re.sub(r'/\* ORDINARY_RX_BEGIN \*/\n.*?/\* ORDINARY_RX_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ORDINARY_RX_BEGIN\n.*?# ORDINARY_RX_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

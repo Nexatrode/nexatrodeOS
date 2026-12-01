@@ -205,6 +205,10 @@ impl<I: BootIo> BootTransport<I> {
 /* ORDINARY_RX_BEGIN */
                 #[cfg(feature="sunfish-ordinary-rx-return")]
                 ordinary_rx:crate::qcom_glink_fifo::OrdinaryRx::default(),
+/* ORDINARY_WORK_BEGIN */
+#[cfg(feature="sunfish-ordinary-return-work")]
+ordinary_work_start:None,
+/* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
                 #[cfg(feature="sunfish-reuse-cycle-io")]
