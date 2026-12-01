@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ELF_SCHED_RX_BEGIN */
+#[cfg(feature="sunfish-elf-scheduling-rx")]
+#[path="pixel_mpss_elf_scheduling_rx.rs"]mod scheduling_rx;
+/* ELF_SCHED_RX_END */
 /* RETURN_CALLERS_BEGIN */
 #[cfg(feature="sunfish-return-sample-callers")]
 #[path="pixel_mpss_return_callers.rs"]mod return_callers;
@@ -48,6 +52,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_SCHED_RX_BEGIN */
+        #[cfg(feature="sunfish-elf-scheduling-rx")]
+        {self.show_elf_scheduling_rx(d,owner);return;}
+/* ELF_SCHED_RX_END */
 /* ORDINARY_RX_BEGIN */
 /* ORDINARY_WORK_BEGIN */
 /* RETURN_CALLERS_BEGIN */
