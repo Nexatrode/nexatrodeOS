@@ -1,7 +1,9 @@
 from pathlib import Path
 import re,subprocess,unittest,io,tarfile
+from sunfish_return_callers_source_test import without_callers
 ROOT=Path(__file__).resolve().parents[1];BASE='6036be29'
 def without_work(path,s):
+ s=without_callers(path,s)
  s=re.sub(r'/\* ORDINARY_WORK_BEGIN \*/\n.*?/\* ORDINARY_WORK_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ORDINARY_WORK_BEGIN\n.*?# ORDINARY_WORK_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

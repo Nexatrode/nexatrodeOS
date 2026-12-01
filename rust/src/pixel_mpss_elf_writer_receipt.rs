@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+#[path="pixel_mpss_return_callers.rs"]mod return_callers;
+/* RETURN_CALLERS_END */
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 #[path="pixel_mpss_ordinary_work.rs"]
@@ -46,6 +50,10 @@ impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
 /* ORDINARY_RX_BEGIN */
 /* ORDINARY_WORK_BEGIN */
+/* RETURN_CALLERS_BEGIN */
+        #[cfg(feature="sunfish-return-sample-callers")]
+        {self.show_return_callers(d,owner);return;}
+/* RETURN_CALLERS_END */
         #[cfg(feature="sunfish-ordinary-return-work")]
         {self.show_ordinary_work(d,owner);return;}
 /* ORDINARY_WORK_END */

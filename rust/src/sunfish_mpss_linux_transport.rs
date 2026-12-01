@@ -208,6 +208,10 @@ impl<I: BootIo> BootTransport<I> {
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 ordinary_work_start:None,
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
+/* RETURN_CALLERS_END */
 /* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */

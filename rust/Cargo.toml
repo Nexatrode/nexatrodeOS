@@ -422,6 +422,9 @@ sunfish-elf-denied-return-path = ["sunfish-elf-queue-io-costs"]
 sunfish-ordinary-rx-return = ["sunfish-reuse-cycle-io"]
 # ORDINARY_WORK_BEGIN
 sunfish-ordinary-return-work = ["sunfish-ordinary-rx-return"]
+# RETURN_CALLERS_BEGIN
+sunfish-return-sample-callers = ["sunfish-ordinary-return-work", "sunfish-wrq-post-return-callers"]
+# RETURN_CALLERS_END
 # ORDINARY_WORK_END
 # ORDINARY_RX_END
 # REUSE_CYCLE_IO_BEGIN

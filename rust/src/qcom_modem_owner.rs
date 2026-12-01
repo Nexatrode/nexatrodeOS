@@ -2304,6 +2304,10 @@ impl<I: Io> Owner<I> {
 /* ORDINARY_RX_BEGIN */
 #[cfg(feature="sunfish-ordinary-rx-return")]
     pub fn ordinary_rx_trace(&self)->&fifo::OrdinaryRx{self.adapter.ordinary_rx_trace()}
+/* RETURN_CALLERS_BEGIN */
+    #[cfg(feature="sunfish-return-sample-callers")]
+    pub fn return_sample_sites(&self)->&fifo::ReturnSampleSites{self.adapter.return_sample_sites()}
+/* RETURN_CALLERS_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
 #[cfg(feature="sunfish-reuse-cycle-io")]

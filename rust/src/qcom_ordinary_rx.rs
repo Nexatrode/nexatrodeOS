@@ -1,6 +1,10 @@
 //! Passive per-copy identity; never transport authority.
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct OrdinaryInput{pub position:u32,pub bytes:u32,pub head:Option<[u32;7]>,pub data:Option<(u32,bool)>}
-#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct OrdinaryRecord{/* ORDINARY_WORK_BEGIN */
+#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]pub struct OrdinaryRecord{/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+pub sample_calls:ReturnSampleHist,
+/* RETURN_CALLERS_END */
+/* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 pub work:[Option<[u32;4]>;4],
 /* ORDINARY_WORK_END */
@@ -12,7 +16,11 @@ impl OrdinaryRx{
   if let Some((id,_))=i.data{for r in self.records.iter_mut().flatten().filter(|r|r.intent==Some(id)&&r.flags&6==6&&r.flags&24==0){r.flags|=16;self.invalidated=self.invalidated.saturating_add(1);}}
   self.total=self.total.saturating_add(1);let ordinal=self.total;
   let flags=1|if i.data.is_some_and(|(_,f)|f){2}else{0}|if i.head.is_none(){32}else{0}|if ordinal==u32::MAX{64}else{0};
-  let r=OrdinaryRecord{/* ORDINARY_WORK_BEGIN */
+  let r=OrdinaryRecord{/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+sample_calls:ReturnSampleHist::default(),
+/* RETURN_CALLERS_END */
+/* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 work:[None;4],
 /* ORDINARY_WORK_END */
@@ -30,9 +38,20 @@ ordinal,position:i.position,bytes:i.bytes,head:i.head,intent:i.data.map(|d|d.0),
   if let Some(r)=self.records.iter_mut().flatten().find(|r|r.ordinal!=u32::MAX&&r.intent==Some(id)&&r.flags&6==6&&r.flags&24==0){r.flags|=8;r.return_command=Some(cmd);self.return_total=self.return_total.saturating_add(1);Some(r.ordinal)}else{self.unmatched_return=self.unmatched_return.saturating_add(1);None}
  }
 }
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+const _:()={assert!(::core::mem::size_of::<OrdinaryRx>()<=3072);};
+#[cfg(not(feature="sunfish-return-sample-callers"))]
+/* RETURN_CALLERS_END */
 const _:()={assert!(::core::mem::size_of::<OrdinaryRx>()<=2048);};
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 #[path="qcom_ordinary_return_work.rs"]
 mod return_work;
 /* ORDINARY_WORK_END */
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+#[path="qcom_return_sample_callers.rs"]mod return_samples;
+#[cfg(feature="sunfish-return-sample-callers")]
+pub use return_samples::{ReturnSampleSites,ReturnSampleHist};
+/* RETURN_CALLERS_END */

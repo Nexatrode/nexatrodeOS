@@ -26,3 +26,7 @@ impl<I:Io> Ring<I>{
 }
  }
 }
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+impl<I:Io> Adapter<I>{pub fn return_sample_sites(&self)->&ReturnSampleSites{&self.ring.return_sample_sites}}
+/* RETURN_CALLERS_END */

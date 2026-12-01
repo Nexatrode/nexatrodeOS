@@ -26,3 +26,7 @@ impl Io for UnprofiledIo{
 fn ordinary_work_unprofiled_receive_and_return_count_without_making_times_known(){
  for wrap in [0,0x3ff8]{let(s,id)=prefix(false,false,false);let p=Fake::new(wrap,wrap);let mut a=Adapter::attach(UnprofiledIo(OrdinaryIo{inner:p.clone(),n:[0;4]}),crate::session(),1).unwrap();a.session=s;a.publish_first_grant_turn(1).unwrap();p.take_tx();p.push(&crate::data(id,&announce()));a.poll_receive(1).unwrap();a.revalidate(1).unwrap();a.publish_next(1).unwrap();let r=a.ordinary_rx_trace().records[0].unwrap();for phase in 0..3{assert_eq!(a.reuse_cycle_costs().phase(0,phase),None);assert!(r.all_calls(phase).is_some());}assert_eq!(r.all_calls(1),Some([2,2,0,5]));let work=r.all_calls(2).unwrap();assert!(work[0]>4&&work[3]>12);assert_eq!(r.flags&14,14);assert_eq!(p.take_tx(),[14,0,1,0,id as u8,0,0,0]);}
 }
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+include!("sunfish_return_callers_cases.rs");
+/* RETURN_CALLERS_END */

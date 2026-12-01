@@ -5,6 +5,10 @@
 //! peer TX tail, AP TX head, AP RX tail, peer RX head, four reserved words.
 //! No allocation, FIFO initialization, channel negotiation, or IRQ registration.
 #![forbid(unsafe_code)]
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+pub use ordinary_model::{ReturnSampleSites,ReturnSampleHist};
+/* RETURN_CALLERS_END */
 /* ORDINARY_RX_BEGIN */
 #[cfg(feature="sunfish-ordinary-rx-return")]
 #[path="qcom_ordinary_rx.rs"]mod ordinary_model;
@@ -1618,6 +1622,10 @@ struct Ring<I> {
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
     ordinary_work_start:Option<[u32;4]>,
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+    return_sample_sites:ReturnSampleSites,
+/* RETURN_CALLERS_END */
 /* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
@@ -1834,6 +1842,10 @@ self.observe_reuse_ack_head(h);
 
     #[cfg_attr(feature="sunfish-wrq-post-return-callers",track_caller)]
     fn sample(&mut self) -> Result<(), Error> {
+/* RETURN_CALLERS_BEGIN */
+        #[cfg(feature="sunfish-return-sample-callers")]
+        {let site=SampleSite::caller();self.ordinary_rx.record_return_sample(Some([site.file,site.line]),&mut self.return_sample_sites);}
+/* RETURN_CALLERS_END */
 /* RULESET_INGRESS_BEGIN */
         #[cfg(feature="sunfish-ruleset-ingress-window")]
         let ingress_a={self.ruleset_ingress_begin();self.ruleset_ingress_clock()};
@@ -2588,6 +2600,10 @@ impl<I: Io> Adapter<I> {
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 ordinary_work_start:None,
+/* RETURN_CALLERS_BEGIN */
+#[cfg(feature="sunfish-return-sample-callers")]
+return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
+/* RETURN_CALLERS_END */
 /* ORDINARY_WORK_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_BEGIN */
@@ -5110,6 +5126,10 @@ ordinary_work_start:None,
 /* ORDINARY_RX_BEGIN */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         {self.ring.ordinary_rx=OrdinaryRx::default();}
+/* RETURN_CALLERS_BEGIN */
+        #[cfg(feature="sunfish-return-sample-callers")]
+        {self.ring.return_sample_sites=ReturnSampleSites::default();}
+/* RETURN_CALLERS_END */
 /* ORDINARY_RX_END */
 /* REUSE_CYCLE_IO_END */
 /* REUSE_ACK_RX_END */
