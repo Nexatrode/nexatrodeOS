@@ -1,0 +1,11 @@
+# IMG_9886 settled ELF OWN RETURN STATE
+
+All148sealed top-level artifacts rehashed unchanged. Photo associated by requested command/title with sourcec8b2b43a; no on-device image hash measured.
+
+Own target46, physical slot0/state5ReplyQueued, PASS3EFF/MISS0100: only bit8(own RX_DONE pending) is false. LEN58hex/SENT0. No loan used: TRY0/COMMIT0/RESULT0; gate4once. FREE0is observed private storage, but gate5was not reached and is not the recorded rejection. Source clears pending on successful Commit::Done (or TFTP dispatch, incompatible with retained ServiceRegistry ticket/context here). This rules out a still-pending own-return turn at this sample; its earlier return timestamp is not captured. Do not add another own-return scheduling change based on this boot.
+
+First admission SQ1at014AF9F8: reason1same-peer TX,2blockers transactions3/4, union gates19hex(multiple, unsent, noassignedremote). At least one earlier reply was not fully published/assigned; the union cannot identify which. Last SQ3at0165E6B0: success0,2blockers/gates1only. Both earlier replies then met the checked third-reply prerequisites; neither remained unsent. Producer omissions0,total display omission1: one retained middle admission is not displayed. SQalone is not a general attempt counter because receipts also advance it.
+
+ELF received0149DA65, queue0165E6B7,pub016902C0,read01691AC3,completion absent016E1F8C/visible016E6993,ahead88hex,Core017D6E03,Owner017DB5CF. RX→first admission73.619ms; first→last1764.536ms; RX→queue1838.162ms; queue→pub203.785ms; pub→read6.147ms; read→visible347.856ms; visible→Core984.176ms; Core→Owner18.380ms. Three successful writer callbacks: TFTP reply on remote6,normalRX_DONE51,ELF transaction5onremote7. One physical prepublication RX:108byte grant request. No repeated announcement loop in this scope.
+
+No error/invalidation/failure/overflow/lost. IPA1,ELF lookup1,live37,PD7fffffff,WLAN requests0,WLFW0. No new WiFi milestone. Next offline target: saved transaction3/4 publication/admission prerequisites before ELF queueing; do not infer lack of fitting remote buffers from an unassigned remote_slot, and do not assume which transaction from combined gates. No Pixel commands required to interpret this capture.

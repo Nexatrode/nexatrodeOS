@@ -443,6 +443,9 @@ sunfish-elf-own-return-turn = ["sunfish-elf-between-writers"]
 # ELF_OWN_STATE_BEGIN
 sunfish-elf-own-return-state = ["sunfish-elf-own-return-turn"]
 # ELF_OWN_STATE_END
+# ELF_PRIOR_BEGIN
+sunfish-elf-prior-publication = ["sunfish-elf-own-return-state"]
+# ELF_PRIOR_END
 # ORDINARY_WORK_END
 # ORDINARY_RX_END
 # REUSE_CYCLE_IO_BEGIN

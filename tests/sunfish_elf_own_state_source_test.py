@@ -3,6 +3,8 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='6f83e936'
 def without_state(path,s):
+ from sunfish_elf_prior_publication_source_test import without_prior
+ s=without_prior(path,s)
  s=re.sub(r'/\* ELF_OWN_STATE_BEGIN \*/\n.*?/\* ELF_OWN_STATE_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ELF_OWN_STATE_BEGIN\n.*?# ELF_OWN_STATE_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):
