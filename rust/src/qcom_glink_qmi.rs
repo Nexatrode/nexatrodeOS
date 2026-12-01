@@ -58,6 +58,12 @@ pub use elf_window::{ElfWindowTrace,ElfWindowSnapshot,ElfWindowEntry,ElfWindowRe
 /* ELF_BETWEEN_BEGIN */
 #[cfg(feature="sunfish-elf-between-writers")]
 pub use elf_window::ElfWriterRecord;
+/* ELF_OWN_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-turn")]
+#[path="qcom_elf_own_return.rs"]mod elf_own_return;
+#[cfg(feature="sunfish-elf-own-return-turn")]
+pub use elf_own_return::ElfOwnReturnTrace;
+/* ELF_OWN_RETURN_END */
 /* ELF_BETWEEN_END */
 /* ELF_DENIED_RETURN_BEGIN */
 #[cfg(feature="sunfish-elf-denied-return-path")]
@@ -1055,6 +1061,12 @@ pub struct Session {
 /* ELF_READY_BEGIN */
     #[cfg(feature="sunfish-elf-ready-grant-turn")]
     elf_ready_grant_bound:bool,
+/* ELF_OWN_RETURN_BEGIN */
+    #[cfg(feature="sunfish-elf-own-return-turn")]
+    elf_own_return_enabled:bool,
+    #[cfg(feature="sunfish-elf-own-return-turn")]
+    elf_own_return_trace:Option<ElfOwnReturnTrace>,
+/* ELF_OWN_RETURN_END */
 /* ELF_READY_END */
     #[cfg(feature = "sunfish-registry-window-trace")]
     registry_window: RegistryWindowTrace,
@@ -2075,6 +2087,12 @@ impl Session {
 /* ELF_READY_BEGIN */
             #[cfg(feature="sunfish-elf-ready-grant-turn")]
             elf_ready_grant_bound:false,
+/* ELF_OWN_RETURN_BEGIN */
+            #[cfg(feature="sunfish-elf-own-return-turn")]
+            elf_own_return_enabled:false,
+            #[cfg(feature="sunfish-elf-own-return-turn")]
+            elf_own_return_trace:None,
+/* ELF_OWN_RETURN_END */
 /* ELF_READY_END */
             #[cfg(feature = "sunfish-wlan-elf-exchange-trace")]
             elf_exchange: None,
@@ -3028,6 +3046,10 @@ impl Session {
             client.begin_generation(generation)?;
         }
         self.router.begin_generation(generation)?;
+/* ELF_OWN_RETURN_BEGIN */
+        #[cfg(feature="sunfish-elf-own-return-turn")]
+        {self.elf_own_return_enabled=false;self.elf_own_return_trace=None;}
+/* ELF_OWN_RETURN_END */
         self.generation = generation;
         self.control = Controller::new(self.config.local_node, self.config.peer_node);
         self.tftp_server = false;
@@ -7480,6 +7502,10 @@ impl Session {
             #[cfg(feature="sunfish-elf-credit-pair-turn")]
             {self.transmit[index].elf_ready_credit_target=true;}
 /* ELF_CREDIT_END */
+/* ELF_OWN_RETURN_BEGIN */
+            #[cfg(feature="sunfish-elf-own-return-turn")]
+            self.bind_elf_own_return();
+/* ELF_OWN_RETURN_END */
         }
 /* ELF_READY_END */
         #[cfg(feature = "sunfish-registry-handoff-turn")]
@@ -8688,6 +8714,11 @@ impl Session {
         #[cfg(feature="sunfish-tx3-own-return-turn")]
         self.observe_tx3_own_return_gate(tx3_own_gate);
 /* TX3_RETURN_END */
+/* ELF_OWN_RETURN_BEGIN */
+        #[cfg(feature="sunfish-elf-own-return-turn")]
+        let elf_own_return=denial_done.and_then(|_|self.elf_own_return_candidate(ordinary,
+            conversion_wrq_return||conversion_tftp||priority_data.is_some()));
+/* ELF_OWN_RETURN_END */
         #[cfg(feature = "sunfish-tftp-oack-followup-reason")]
         if followup.is_some() {
             let candidate = priority_data.or_else(|| self.next_transmit());
@@ -8736,6 +8767,10 @@ impl Session {
                 #[cfg(not(feature="sunfish-tx3-own-return-turn"))] {None}
             })
 /* TX3_RETURN_END */
+/* ELF_OWN_RETURN_BEGIN */
+            .or({#[cfg(feature="sunfish-elf-own-return-turn")] {elf_own_return.map(|(_,rx)|rx)}
+                #[cfg(not(feature="sunfish-elf-own-return-turn"))] {None}})
+/* ELF_OWN_RETURN_END */
             .or(denial_done).or(done_before_ack).or(oack_release).or(repeat_release)
         {
             let id = self.receive[index].id;
@@ -9181,7 +9216,17 @@ impl Session {
             self.transmit[i].registry_publication.mask|=1<<19;
         }
 /* READY_HANDOFF_END */
+/* ELF_OWN_RETURN_BEGIN */
+        #[cfg(feature="sunfish-elf-own-return-turn")]
+        let borrowed_elf_return=elf_own_return.filter(|(_,rx)|matches!(&commit,Commit::Done(i)if i==rx));
+        #[cfg(feature="sunfish-elf-own-return-turn")]
+        if let Some((slot,_))=borrowed_elf_return{self.begin_elf_own_return(slot);}
+/* ELF_OWN_RETURN_END */
         let result = writer(&record[..size]);
+/* ELF_OWN_RETURN_BEGIN */
+        #[cfg(feature="sunfish-elf-own-return-turn")]
+        if borrowed_elf_return.is_some(){self.end_elf_own_return(result);}
+/* ELF_OWN_RETURN_END */
 /* RULESET_SCHEDULE_BEGIN */
 #[cfg(feature="sunfish-ruleset-reply-schedule")]
         self.finish_ruleset_schedule(match &commit{Commit::Data(i,..)=>Some(*i),_=>None},&record[..size],match result{Ok(())=>1,Err(WriteError::WouldBlock)=>2,Err(WriteError::Uncertain)=>3});

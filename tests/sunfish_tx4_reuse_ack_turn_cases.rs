@@ -78,3 +78,7 @@ include!("sunfish_ordinary_rx_parity.rs");
 #[cfg(feature="sunfish-elf-scheduling-rx")]
 include!("sunfish_elf_between_cases.rs");
 /* ELF_BETWEEN_END */
+/* ELF_OWN_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-turn")]
+include!("sunfish_elf_own_return_cases.rs");
+/* ELF_OWN_RETURN_END */

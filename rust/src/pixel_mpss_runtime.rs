@@ -485,6 +485,10 @@ impl RuntimeDomain {
 /* ELF_BOUNDED_RESERVE_BEGIN */
 #[cfg(feature="sunfish-elf-bounded-reserve")]
         owner.enable_elf_bounded_reserve();
+/* ELF_OWN_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-turn")]
+        owner.enable_elf_own_return_turn();
+/* ELF_OWN_RETURN_END */
 /* ELF_BOUNDED_RESERVE_END */
 /* ELF_EARLY_SERVICE_BEGIN */
         #[cfg(feature="sunfish-elf-early-service")]

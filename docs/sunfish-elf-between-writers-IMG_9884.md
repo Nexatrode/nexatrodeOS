@@ -1,0 +1,15 @@
+# IMG_9884: complete ELF receive/writer interleaving
+
+Settled ELF BETWEEN WRITERS, sourcec9190fe8/image46a083446c04d5c81f7d24eddac2b2d10ecdf24aa5649e5bafdaf0a4aac0f3b3 associated by requested command/title, not a measured handset image hash. Original HEIC, inspection JPEG and selected fields are saved privately under native-elf-between-writers-v1/device-result. Its140sealed top-level build artifacts remain unchanged.
+
+Error0, finished1, invalid/fail/overflow/lost0. All12writer passes and9physical RXrecords are retained, omissions0. ELF receive0149BA6B, queue014ADA87, publication015AF678, Owner completion0176899B. Queue→publication1055.729ms; receive→queue73.756ms. Modem read015B0E9F,6.183ms after publication. Matching receipt last absent01643173/first visible01647BBA, then Core017641A0/Owner0176899B. Visibility→Core1164.774ms; Core→Owner18.427ms. No controlled performance improvement is inferred from1055.729ms versus9883's1207.017ms under different traffic/capture.
+
+Writer1 returns47 normally;2–9return46 with RX_DONE_W_REUSE;Areturns26 normally;Bpublishes credit on remote6;Cpublishes the ELF transaction5reply on remote7. Every recorded callback succeeds and every retained fitting flag is set. This does not prove continuously valid queue/grant/credit eligibility between samples. In particular, the photograph does not identify26as the ELF request's own intent.
+
+Physical RXordinal1, before writer1, is the52byte intent request. Ordinals2–8are QRTR type4datagrams on46, consumed after passes2–8: each has52QRTR bytes and a72byte complete GLINK record. Ordinal9, after pass9, is a120byte QRTR type1datagram on4E, complete GLINK136bytes. Only the first six raw words are retained; neither service identity nor application opcode/filename/port of that last DATA can be reconstructed from them.
+
+The twelve whole-pass durations total426.105ms. Queue→first pass56.636ms, inter-pass gaps572.958ms, last pass end→publication0.030ms reconcile the1055.729ms. These are chronological partitions around existing samples, not pure callback/MMIO costs. Maximum inter-pass gap134.754ms. Seven accepted announcement/return cycles occupy much of the middle; merely knowing a fitting peer buffer existed is insufficient to skip grant arbitration.
+
+IPA complete1, ELF complete1, live services37, PD7fffffff, WLAN firmware requests0 and WLFW servers0. No new WLAN milestone.
+
+The next bounded hypothesis is exact-own-return starvation under a negative full-pool grant: Control returns may repeatedly win while the ELF request remains ReplyQueued. Existing checked early-release can move that request into a free private spare after its actual RX_DONE, permitting fresh grant backing. A source-based replay can test that case. It must preserve positive/reused ACK priority and defer if both private host spares remain occupied; the current photo cannot prove spare availability or which normal return belongs to ELF. A new explicit own-intent/status field should distinguish those outcomes, rather than repeat aggregate fitting-buffer probes.

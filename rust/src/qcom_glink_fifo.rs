@@ -5904,3 +5904,11 @@ fn registry_tftp_identity_projects_actual_server_replies_and_bounds_unknown_pack
 #[cfg(feature="sunfish-elf-between-writers")]
 pub use elf_between::{ElfBetweenTrace,ElfBetweenWriter,ElfBetweenRx};
 /* ELF_BETWEEN_END */
+/* ELF_OWN_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-turn")]
+impl<I:Io> Adapter<I>{
+ pub fn enable_elf_own_return_turn(&mut self){self.session.enable_elf_own_return_turn();}
+ pub fn elf_own_return_trace(&self)->Option<&core::ElfOwnReturnTrace>{self.session.elf_own_return_trace()}
+ pub fn elf_own_return_enabled(&self)->bool{self.session.elf_own_return_enabled()}
+}
+/* ELF_OWN_RETURN_END */

@@ -4,6 +4,8 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='1a4e01d7'
 def without_between(path,s):
+ from sunfish_elf_own_return_source_test import without_own
+ s=without_own(path,s)
  s=re.sub(r'/\* ELF_BETWEEN_BEGIN \*/\n.*?/\* ELF_BETWEEN_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_BETWEEN_BEGIN\n.*?# ELF_BETWEEN_END\n','',s,flags=re.S)
  if path=='rust/src/qcom_glink_fifo.rs' and 'fn publish_between_body(' in s:s=s.replace('fn publish_between_body(', 'fn publish_inner(').replace('    fn publish_inner(', '\n    fn publish_inner(')

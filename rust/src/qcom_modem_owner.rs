@@ -4674,3 +4674,11 @@ impl WlanStateListener {
         out
     }
 }
+/* ELF_OWN_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-turn")]
+impl<I:Io> Owner<I>{
+ pub fn enable_elf_own_return_turn(&mut self){self.adapter.enable_elf_own_return_turn();}
+ pub fn elf_own_return_trace(&self)->Option<&crate::qcom_glink_qmi::ElfOwnReturnTrace>{self.adapter.elf_own_return_trace()}
+ pub fn elf_own_return_enabled(&self)->bool{self.adapter.elf_own_return_enabled()}
+}
+/* ELF_OWN_RETURN_END */

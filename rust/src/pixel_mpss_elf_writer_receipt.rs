@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ELF_OWN_RETURN_BEGIN */
+#[cfg(feature="sunfish-elf-own-return-turn")]
+#[path="pixel_mpss_elf_own_return.rs"]mod elf_own_return;
+/* ELF_OWN_RETURN_END */
 /* ELF_BETWEEN_BEGIN */
 #[cfg(feature="sunfish-elf-between-writers")]
 #[path="pixel_mpss_elf_between.rs"]mod between;
@@ -56,6 +60,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_OWN_RETURN_BEGIN */
+        #[cfg(feature="sunfish-elf-own-return-turn")]
+        {self.show_elf_own_return(d,owner);return;}
+/* ELF_OWN_RETURN_END */
 /* ELF_BETWEEN_BEGIN */
         #[cfg(feature="sunfish-elf-between-writers")]
         {self.show_elf_between(d,owner);return;}
