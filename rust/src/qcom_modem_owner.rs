@@ -2270,6 +2270,10 @@ impl<I: Io> Owner<I> {
     pub fn elf_completion_turn_taken(&self)->bool {self.elf_slot_turn_taken}
     #[cfg(feature="sunfish-elf-window-trace")]
     pub fn elf_window_trace(&self)->Option<&crate::qcom_glink_qmi::ElfWindowTrace>{self.adapter.elf_window_trace()}
+/* ELF_BETWEEN_BEGIN */
+    #[cfg(feature="sunfish-elf-between-writers")]
+    pub fn elf_between_trace(&self)->Option<&fifo::ElfBetweenTrace>{self.adapter.elf_between_trace()}
+/* ELF_BETWEEN_END */
     #[cfg(feature="sunfish-elf-tx-slots")]
     pub fn elf_tx_slots(&self)->Option<&crate::qcom_glink_qmi::ElfTxSlots>{self.adapter.elf_tx_slots()}
     #[cfg(feature="sunfish-post-elf-mcfg-trace")]

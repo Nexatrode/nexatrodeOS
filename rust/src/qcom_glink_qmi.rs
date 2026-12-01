@@ -55,6 +55,10 @@ pub use elf_tx_slots::{ElfTxSlot,ElfTxFull,ElfTxFree,ElfTxSlots};
 mod elf_third_reply;
 #[cfg(feature="sunfish-elf-window-trace")]
 pub use elf_window::{ElfWindowTrace,ElfWindowSnapshot,ElfWindowEntry,ElfWindowReceipt};
+/* ELF_BETWEEN_BEGIN */
+#[cfg(feature="sunfish-elf-between-writers")]
+pub use elf_window::ElfWriterRecord;
+/* ELF_BETWEEN_END */
 /* ELF_DENIED_RETURN_BEGIN */
 #[cfg(feature="sunfish-elf-denied-return-path")]
 pub use elf_window::{ElfDeniedTrace,ElfDeniedReturn,ElfDeniedRevoke};

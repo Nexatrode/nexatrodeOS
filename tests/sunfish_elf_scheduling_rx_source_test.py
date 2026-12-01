@@ -5,6 +5,8 @@ ROOT=Path(__file__).resolve().parents[1]
 BASE='23e4059d'
 
 def without_sched(path, s):
+ from sunfish_elf_between_source_test import without_between
+ s=without_between(path,s)
  s=re.sub(r'/\* ELF_SCHED_RX_BEGIN \*/\n.*?/\* ELF_SCHED_RX_END \*/\n', '', s, flags=re.S)
  return re.sub(r'# ELF_SCHED_RX_BEGIN\n.*?# ELF_SCHED_RX_END\n', '', s, flags=re.S)
 

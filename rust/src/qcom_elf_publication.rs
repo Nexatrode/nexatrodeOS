@@ -68,3 +68,14 @@ impl Session {
         }
     }
 }
+/* ELF_BETWEEN_BEGIN */
+#[cfg(feature="sunfish-elf-between-writers")]
+impl Session {
+    pub(crate) fn elf_between_state(&self) -> Option<(RequestHandle,u32,bool,bool,Option<ElfWriterRecord>)> {
+        let w=self.elf_window.as_ref().filter(|w|w.admitted.is_some())?;
+        let t=&w.writer;
+        let last=if !t.active && t.passes!=0 {t.records[(t.passes.saturating_sub(1) as usize).min(7)]} else {None};
+        Some((w.request,t.passes,t.active,t.finished,last))
+    }
+}
+/* ELF_BETWEEN_END */

@@ -1616,6 +1616,10 @@ pub struct GrantReceiveTrace {
 }
 
 struct Ring<I> {
+/* ELF_BETWEEN_BEGIN */
+    #[cfg(feature="sunfish-elf-between-writers")]
+    elf_between:Option<ElfBetweenTrace>,
+/* ELF_BETWEEN_END */
 /* ORDINARY_RX_BEGIN */
     #[cfg(feature="sunfish-ordinary-rx-return")]
     ordinary_rx:OrdinaryRx,
@@ -2224,9 +2228,23 @@ self.observe_reuse_ack_head(h);
         Ok(Ok(size))
     }
 
-    fn consume(&mut self, size: usize, notification: bool) -> Result<(), Error> {
+/* ELF_BETWEEN_BEGIN */
+    #[cfg(feature="sunfish-elf-between-writers")]
+    fn consume(&mut self,size:usize,notification:bool)->Result<(),Error>{
+        let result=self.consume_between_body(size,notification);
+        if result.is_err(){if let Some(t)=self.elf_between.as_mut().filter(|t|!t.finished&&!t.invalidated){t.failed=true;}}
+        result
+    }
+    #[cfg(not(feature="sunfish-elf-between-writers"))]
+    fn consume(&mut self,size:usize,notification:bool)->Result<(),Error>{self.consume_between_body(size,notification)}
+/* ELF_BETWEEN_END */
+    fn consume_between_body(&mut self, size: usize, notification: bool) -> Result<(), Error> {
         self.sample()?;
         self.adjacent_barrier_observation(Barrier::Release)?;
+/* ELF_BETWEEN_BEGIN */
+        #[cfg(feature="sunfish-elf-between-writers")]
+        let between_position=self.words[2];
+/* ELF_BETWEEN_END */
         let next = ring_advance(self.words[2], size, self.rx_bytes.ok_or(Error::NotReady)?);
         self.io.store_rx_tail(next)?;
         #[cfg(feature = "sunfish-oack-grant-ack-turn")]
@@ -2241,6 +2259,10 @@ self.observe_reuse_ack_head(h);
         self.words[2] = next;
         self.io.barrier(Barrier::Complete)?;
         self.sample()?;
+/* ELF_BETWEEN_BEGIN */
+        #[cfg(feature="sunfish-elf-between-writers")]
+        self.capture_between_rx(between_position,size);
+/* ELF_BETWEEN_END */
         if notification {
             self.notify()?;
         }
@@ -2597,6 +2619,10 @@ impl<I: Io> Adapter<I> {
 /* ORDINARY_RX_BEGIN */
                 #[cfg(feature="sunfish-ordinary-rx-return")]
                 ordinary_rx:OrdinaryRx::default(),
+/* ELF_BETWEEN_BEGIN */
+                #[cfg(feature="sunfish-elf-between-writers")]
+                elf_between:None,
+/* ELF_BETWEEN_END */
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 ordinary_work_start:None,
@@ -3603,6 +3629,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     /// already copied a final fragment. No queued RX_DONE can then be published.
     pub fn poll_receive(&mut self, generation: u64) -> Result<Receive, Error> {
         self.check(generation)?;
+/* ELF_BETWEEN_BEGIN */
+        #[cfg(feature="sunfish-elf-between-writers")]
+        self.sync_between(false);
+/* ELF_BETWEEN_END */
 /* ORDINARY_RX_BEGIN */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         let ordinary_start={self.ring.ordinary_rx.begin_poll();self.ring.reuse_cycle_snapshot()};
@@ -4437,10 +4467,29 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     {
         self.publish_inner(generation, Some(stage))
     }
-
-    fn publish_inner(&mut self, generation: u64,
+/* ELF_BETWEEN_BEGIN */
+    #[cfg(feature="sunfish-elf-between-writers")]
+    fn publish_inner(&mut self,generation:u64,followup:Option<core::OackFollowup>)->Result<Transmit,Error>{
+        self.check(generation)?;
+        self.sync_between(false);
+        let result=self.publish_between_body(generation,followup);
+        self.sync_between(result.is_err());
+        result
+    }
+/* ELF_BETWEEN_END */
+/* ELF_BETWEEN_BEGIN */
+    #[cfg(not(feature="sunfish-elf-between-writers"))]
+    fn publish_inner(&mut self,generation:u64,
+        #[cfg(feature="sunfish-tftp-oack-followup")] followup:Option<core::OackFollowup>)->Result<Transmit,Error>{
+        self.publish_between_body(generation,#[cfg(feature="sunfish-tftp-oack-followup")] followup)
+    }
+/* ELF_BETWEEN_END */
+    fn publish_between_body(&mut self, generation: u64,
         #[cfg(feature = "sunfish-tftp-oack-followup")] followup: Option<core::OackFollowup>,
     ) -> Result<Transmit, Error> {
+/* ELF_BETWEEN_BEGIN */
+        #[cfg(not(feature="sunfish-elf-between-writers"))]
+/* ELF_BETWEEN_END */
         self.check(generation)?;
         #[cfg(feature = "sunfish-registry-prearm-io-trace")]
         let first_prearm_io = self.ring.prearm_io.is_some_and(|t| !t.entered);
@@ -5126,6 +5175,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* ORDINARY_RX_BEGIN */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         {self.ring.ordinary_rx=OrdinaryRx::default();}
+/* ELF_BETWEEN_BEGIN */
+        #[cfg(feature="sunfish-elf-between-writers")]
+        {self.ring.elf_between=None;}
+/* ELF_BETWEEN_END */
 /* RETURN_CALLERS_BEGIN */
         #[cfg(feature="sunfish-return-sample-callers")]
         {self.ring.return_sample_sites=ReturnSampleSites::default();}
@@ -5845,3 +5898,9 @@ fn registry_tftp_identity_projects_actual_server_replies_and_bounds_unknown_pack
 #[cfg(feature="sunfish-tftp-select-batch")]
 #[path="qcom_fifo_tftp_select.rs"]mod tftp_select;
 /* TFTP_SELECT_BATCH_END */
+/* ELF_BETWEEN_BEGIN */
+#[cfg(feature="sunfish-elf-between-writers")]
+#[path="qcom_fifo_elf_between.rs"]mod elf_between;
+#[cfg(feature="sunfish-elf-between-writers")]
+pub use elf_between::{ElfBetweenTrace,ElfBetweenWriter,ElfBetweenRx};
+/* ELF_BETWEEN_END */

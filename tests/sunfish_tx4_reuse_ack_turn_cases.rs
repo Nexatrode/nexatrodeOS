@@ -74,3 +74,7 @@ include!("sunfish_reuse_cycle_parity.rs");
 include!("sunfish_ordinary_rx_cases.rs");
 include!("sunfish_ordinary_rx_parity.rs");
 /* ORDINARY_RX_END */
+/* ELF_BETWEEN_BEGIN */
+#[cfg(feature="sunfish-elf-scheduling-rx")]
+include!("sunfish_elf_between_cases.rs");
+/* ELF_BETWEEN_END */

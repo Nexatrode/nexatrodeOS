@@ -205,6 +205,10 @@ impl<I: BootIo> BootTransport<I> {
 /* ORDINARY_RX_BEGIN */
                 #[cfg(feature="sunfish-ordinary-rx-return")]
                 ordinary_rx:crate::qcom_glink_fifo::OrdinaryRx::default(),
+/* ELF_BETWEEN_BEGIN */
+                #[cfg(feature="sunfish-elf-between-writers")]
+                elf_between:None,
+/* ELF_BETWEEN_END */
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
 ordinary_work_start:None,
@@ -697,3 +701,7 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 #[cfg(all(test,mpss_glink_transport_tests))]
 include!("../../tests/sunfish_ordinary_early.rs");
 /* ORDINARY_RX_END */
+/* ELF_BETWEEN_BEGIN */
+#[cfg(all(test,feature="sunfish-elf-between-writers"))]
+include!("../../tests/sunfish_elf_between_early.rs");
+/* ELF_BETWEEN_END */

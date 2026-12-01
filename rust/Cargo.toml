@@ -434,6 +434,9 @@ sunfish-tftp-select-batch = ["sunfish-tftp-queue-one-gate", "sunfish-tftp-peer-m
 # ELF_SCHED_RX_BEGIN
 sunfish-elf-scheduling-rx = ["sunfish-tftp-select-batch"]
 # ELF_SCHED_RX_END
+# ELF_BETWEEN_BEGIN
+sunfish-elf-between-writers = ["sunfish-elf-scheduling-rx"]
+# ELF_BETWEEN_END
 # ORDINARY_WORK_END
 # ORDINARY_RX_END
 # REUSE_CYCLE_IO_BEGIN
