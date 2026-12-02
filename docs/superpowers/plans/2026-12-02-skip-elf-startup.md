@@ -26,5 +26,5 @@ Main; no device commands; preserve artifacts/workspaces. No new observations, cl
 
 - [x] Physical fixture functional RED, then pure view/feature/dispatcher GREEN and display mutants rejected.
 - [x] Source inverse and all full host/model suites/16normal/state/parentstreams GREEN; native build/selected stack PASS.
-- [ ] One fresh final review and one Important fix pass; rulings/minors recorded.
+- [x] One fresh final review and one Important fix pass; rulings/minors recorded.
 - Final delivery gate: package/304capability cases/SDK, commit and pushmain, clean committed ELF identity, preserve127parent artifacts, seal and independent final proof before manual cold-fastboot command.

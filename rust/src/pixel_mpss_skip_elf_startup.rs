@@ -31,9 +31,9 @@ impl RuntimeDomain {
   let rx=owner.elf_receive_work();let tx=owner.elf_transmit_work();
   let rx_count=rx.map(|w|w.records.iter().flatten().filter(|r|r.header.is_some_and(|h|h.tftp.is_some())).count()as u32);
   let tx_count=tx.map(|w|w.records.iter().flatten().filter(|r|r.header.is_some_and(|h|h.tftp.is_some())).count()as u32);
-  d.header_label(10,"RAW TFTP RX TX RXOMIT TXOMIT SHOWOMIT");
+  d.header_label(10,"POST PUB TFTP RX TX RXOM TXOM VIEWOM");
   wire(10,2,&[rx_count.unwrap_or(u32::MAX),tx_count.unwrap_or(u32::MAX),rx.map_or(u32::MAX,|w|w.omitted),tx.map_or(u32::MAX,|w|w.omitted),rx_count.zip(tx_count).map_or(u32::MAX,|(a,b)|(a+b).saturating_sub(8))]);
-  d.header_label(11,"D ORD OBS_US I SRC DST OP AUX BYTES");
+  d.header_label(11,"D ORD SAMPLESTART_US I SRC DST OP AUX N");
   for row in 12..=13 {d.replace_line(row,"");}
   let mut shown=0usize;
   let mut emit=|direction,ordinal,time,intent,ports:Option<[u32;3]>,tftp:[u32;2],bytes| {
