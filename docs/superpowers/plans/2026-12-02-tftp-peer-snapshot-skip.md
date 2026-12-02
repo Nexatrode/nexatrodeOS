@@ -28,5 +28,5 @@ Main; no device commands; preserve all previous images and workspaces. No clocks
 - [x] Implement CPU derivation and exact no-op branch, fallback, feature/Owner wiring and scoped counters; tests GREEN and policy mutants rejected.
 - [x] Add physical panel fixture and source inverse; observe RED then GREEN, framebuffer mutants rejected.
 - [x] Full suites, legacy16 normal/state/parent streams plus dedicated changed/no-op Owner/Adapter integration; native build and selected stack pass.
-- [ ] One fresh final source review, one combined Important fix pass with RED/GREEN evidence; record rulings and minors.
+- [x] One fresh final source review, one combined Important fix pass with RED/GREEN evidence; record rulings and minors.
 - Final delivery gate: package,304capability negatives,SDK reproduction, commit/pushmain, clean committed ELF identity, preserve135parent artifacts, seal and independent verify before manual fastboot command.
