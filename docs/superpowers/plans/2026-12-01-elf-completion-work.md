@@ -22,9 +22,9 @@ Main; preserve artifacts; no device commands. FIFO/grant/credits/normal-return a
 ### Task 1: display, replay and verified image
 
 - [x] Add physical fixture with real expected rows and failure on fallback. Expected: assertion failure, no compiler error.
-- [x] Implement isolated feature/module and marked dispatch; source inverse/allowlist. Expected: panel/sourceGREEN and4functional mutants rejected.
+- [x] Implement isolated feature/module and marked dispatch; source inverse/allowlist. Expected: panel/sourceGREEN and5functional mutants rejected.
 - [x] Fresh Owner/IRQ/Core suites and complete parent transcript parity; compile native/stack. Expected:2246passes,16enabled+16baseline streams, no protocol differences, selected margin≥262144.
-- [ ] One final review, one Important fix pass RED→GREEN if needed. Expected:no openCritical/Important; all rulings and minors ledgered.
+- [x] One final review, one Important fix pass RED→GREEN if needed. Expected:no openCritical/Important; all rulings and minors ledgered.
 - [ ] Pack/capability/SDK proof, commit/pushmain, clean committed byteidentity, seal/independentrehash106parentartifacts. Expected: verify-final.pyPASS, then manual command only.
 
 Final task-done command: python3 .cache/sunfish-native-wifi/private/native-elf-completion-work-v1/verify-final.py

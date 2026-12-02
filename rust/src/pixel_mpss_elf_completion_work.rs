@@ -19,7 +19,7 @@ impl RuntimeDomain {
    d.wire_row(6+i/2,i%2*2+1,&cost.map(|v|(v,8)));
   }
   let last=rx.and_then(|w|w.records.iter().flatten().last());
-  d.header_label(15,"RX WORK US ST CUR RX CTRL / CALLS");
+  d.header_label(15,"RX WORK US ST CUR READ CTRL / CALLS");
   d.wire_row(15,2,&core::array::from_fn::<_,4,_>(|i|(time(rx.and_then(|w|w.arm_io),last.and_then(|r|r.io),i),8)));
   d.wire_row(15,3,&core::array::from_fn::<_,4,_>(|i|(calls(tx.and_then(|w|w.arm_calls),tx.and_then(|w|w.last_rx_calls),i),8)));
   let costs=owner.elf_checked_costs();d.header_label(26,"POST ELF IO US0-7 / CALLS0-7");
