@@ -443,6 +443,9 @@ sunfish-elf-own-return-turn = ["sunfish-elf-between-writers"]
 # ELF_OWN_STATE_BEGIN
 sunfish-elf-own-return-state = ["sunfish-elf-own-return-turn"]
 # ELF_OWN_STATE_END
+# ELF_NORMAL_BEGIN
+sunfish-elf-normal-announcement = ["sunfish-elf-queued-control"]
+# ELF_NORMAL_END
 # ELF_CONTROL_BEGIN
 sunfish-elf-queued-control = ["sunfish-elf-prior-publication"]
 # ELF_CONTROL_END

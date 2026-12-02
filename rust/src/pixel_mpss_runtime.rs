@@ -488,6 +488,10 @@ impl RuntimeDomain {
 /* ELF_OWN_RETURN_BEGIN */
 #[cfg(feature="sunfish-elf-own-return-turn")]
         owner.enable_elf_own_return_turn();
+/* ELF_NORMAL_BEGIN */
+        #[cfg(feature="sunfish-elf-normal-announcement")]
+        owner.enable_elf_normal_announcement_return();
+/* ELF_NORMAL_END */
 /* ELF_OWN_RETURN_END */
 /* ELF_BOUNDED_RESERVE_END */
 /* ELF_EARLY_SERVICE_BEGIN */

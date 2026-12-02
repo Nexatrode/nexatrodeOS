@@ -58,6 +58,13 @@ pub use elf_window::{ElfWindowTrace,ElfWindowSnapshot,ElfWindowEntry,ElfWindowRe
 /* ELF_BETWEEN_BEGIN */
 #[cfg(feature="sunfish-elf-between-writers")]
 pub use elf_window::ElfWriterRecord;
+/* ELF_NORMAL_BEGIN */
+#[cfg(feature="sunfish-elf-normal-announcement")]
+#[path="qcom_elf_normal_announcement.rs"]
+pub(crate) mod elf_normal_announcement;
+#[cfg(feature="sunfish-elf-normal-announcement")]
+pub use elf_normal_announcement::ElfNormalAnnouncementTrace;
+/* ELF_NORMAL_END */
 /* ELF_OWN_STATE_BEGIN */
 #[cfg(feature="sunfish-elf-own-return-state")]
 #[path="qcom_elf_own_state.rs"]mod elf_own_state;
@@ -817,6 +824,10 @@ enum PublishChoice {
 }
 
 struct Transmit {
+/* ELF_NORMAL_BEGIN */
+    #[cfg(feature="sunfish-elf-normal-announcement")]
+    elf_normal_announcement_used:bool,
+/* ELF_NORMAL_END */
     kind: TxKind,
     remote_slot: Option<usize>,
     bytes: [u8; MAX_DATAGRAM_BYTES],
@@ -869,6 +880,10 @@ struct QrtrFlow {
 impl Transmit {
     const fn empty() -> Self {
         Self {
+/* ELF_NORMAL_BEGIN */
+            #[cfg(feature="sunfish-elf-normal-announcement")]
+            elf_normal_announcement_used:false,
+/* ELF_NORMAL_END */
             kind: TxKind::Resume,
             remote_slot: None,
             bytes: [0; MAX_DATAGRAM_BYTES],
@@ -1070,6 +1085,12 @@ pub struct Session {
 /* ELF_OWN_RETURN_BEGIN */
     #[cfg(feature="sunfish-elf-own-return-turn")]
     elf_own_return_enabled:bool,
+/* ELF_NORMAL_BEGIN */
+    #[cfg(feature="sunfish-elf-normal-announcement")]
+    elf_normal_announcement_enabled:bool,
+    #[cfg(feature="sunfish-elf-normal-announcement")]
+    elf_normal_announcement_trace:Option<ElfNormalAnnouncementTrace>,
+/* ELF_NORMAL_END */
 /* ELF_OWN_STATE_BEGIN */
     #[cfg(feature="sunfish-elf-own-return-state")]
     elf_own_state:Option<ElfOwnState>,
@@ -2100,6 +2121,12 @@ impl Session {
 /* ELF_OWN_RETURN_BEGIN */
             #[cfg(feature="sunfish-elf-own-return-turn")]
             elf_own_return_enabled:false,
+/* ELF_NORMAL_BEGIN */
+            #[cfg(feature="sunfish-elf-normal-announcement")]
+            elf_normal_announcement_enabled:false,
+            #[cfg(feature="sunfish-elf-normal-announcement")]
+            elf_normal_announcement_trace:None,
+/* ELF_NORMAL_END */
 /* ELF_OWN_STATE_BEGIN */
             #[cfg(feature="sunfish-elf-own-return-state")]
             elf_own_state:None,
@@ -3063,6 +3090,10 @@ impl Session {
 /* ELF_OWN_RETURN_BEGIN */
         #[cfg(feature="sunfish-elf-own-return-turn")]
         {self.elf_own_return_enabled=false;self.elf_own_return_trace=None;}
+/* ELF_NORMAL_BEGIN */
+        #[cfg(feature="sunfish-elf-normal-announcement")]
+        {self.elf_normal_announcement_enabled=false;self.elf_normal_announcement_trace=None;}
+/* ELF_NORMAL_END */
 /* ELF_OWN_STATE_BEGIN */
         #[cfg(feature="sunfish-elf-own-return-state")]
         {self.elf_own_state=None;}
@@ -9097,6 +9128,12 @@ impl Session {
                 return Ok(None);
             }
         }
+/* ELF_NORMAL_BEGIN */
+        #[cfg(feature="sunfish-elf-normal-announcement")]
+        let normal_announcement=if let Commit::Done(index)=&commit {
+            self.normal_elf_announcement_candidate(ordinary,*index,priority_wrq_done==Some(*index))
+        }else{None};
+/* ELF_NORMAL_END */
         // Keep the wire intent only for the existing exact WRQ exception or
         // a fully accepted NEW_SERVER. Retained service requests never qualify.
         #[cfg(feature = "sunfish-wlan-first-wrq-reuse")]
@@ -9107,6 +9144,10 @@ impl Session {
                 && self.receive[*index].context.is_none() && self.receive[*index].ticket.is_none();
             #[cfg(not(feature = "sunfish-glink-announcement-reuse"))]
             let announcement = false;
+/* ELF_NORMAL_BEGIN */
+            #[cfg(feature="sunfish-elf-normal-announcement")]
+            let announcement=announcement&&normal_announcement.is_none();
+/* ELF_NORMAL_END */
             if priority_wrq_done == Some(*index) || announcement {
                 let id = self.next_local_intent;
                 let next = id.checked_add(1).ok_or(Error::IdExhausted)?;
@@ -9240,7 +9281,15 @@ impl Session {
         #[cfg(feature="sunfish-elf-own-return-turn")]
         if let Some((slot,_))=borrowed_elf_return{self.begin_elf_own_return(slot);}
 /* ELF_OWN_RETURN_END */
+/* ELF_NORMAL_BEGIN */
+        #[cfg(feature="sunfish-elf-normal-announcement")]
+        if let Some((slot,index))=normal_announcement{self.begin_normal_elf_announcement(slot,index);}
+/* ELF_NORMAL_END */
         let result = writer(&record[..size]);
+/* ELF_NORMAL_BEGIN */
+        #[cfg(feature="sunfish-elf-normal-announcement")]
+        if normal_announcement.is_some(){self.finish_normal_elf_announcement(result);}
+/* ELF_NORMAL_END */
 /* ELF_OWN_RETURN_BEGIN */
         #[cfg(feature="sunfish-elf-own-return-turn")]
         if borrowed_elf_return.is_some(){self.end_elf_own_return(result);}

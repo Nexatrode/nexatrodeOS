@@ -4686,3 +4686,11 @@ impl<I:Io> Owner<I>{
  pub fn elf_own_return_enabled(&self)->bool{self.adapter.elf_own_return_enabled()}
 }
 /* ELF_OWN_RETURN_END */
+/* ELF_NORMAL_BEGIN */
+#[cfg(feature="sunfish-elf-normal-announcement")]
+impl<I:Io> Owner<I> {
+ pub fn enable_elf_normal_announcement_return(&mut self){self.adapter.enable_elf_normal_announcement_return();}
+ pub fn elf_normal_announcement_enabled(&self)->bool{self.adapter.elf_normal_announcement_enabled()}
+ pub fn elf_normal_announcement_trace(&self)->Option<&crate::qcom_glink_qmi::ElfNormalAnnouncementTrace>{self.adapter.elf_normal_announcement_trace()}
+}
+/* ELF_NORMAL_END */

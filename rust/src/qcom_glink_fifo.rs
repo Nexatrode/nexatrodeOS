@@ -5916,3 +5916,11 @@ impl<I:Io> Adapter<I>{
  pub fn elf_own_return_enabled(&self)->bool{self.session.elf_own_return_enabled()}
 }
 /* ELF_OWN_RETURN_END */
+/* ELF_NORMAL_BEGIN */
+#[cfg(feature="sunfish-elf-normal-announcement")]
+impl<I:Io> Adapter<I> {
+ pub fn enable_elf_normal_announcement_return(&mut self){self.session.enable_elf_normal_announcement_return();}
+ pub fn elf_normal_announcement_enabled(&self)->bool{self.session.elf_normal_announcement_enabled()}
+ pub fn elf_normal_announcement_trace(&self)->Option<&core::ElfNormalAnnouncementTrace>{self.session.elf_normal_announcement_trace()}
+}
+/* ELF_NORMAL_END */

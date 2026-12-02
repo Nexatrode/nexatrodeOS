@@ -89,3 +89,7 @@ include!("sunfish_elf_own_state_cases.rs");
 #[test]
 fn elf_state_each_predicate_freeze_and_reset(){core::Session::test_elf_state_predicates(||between_prefix(false,false));}
 /* ELF_OWN_STATE_END */
+/* ELF_NORMAL_BEGIN */
+#[cfg(feature="sunfish-elf-normal-announcement")]
+include!("sunfish_elf_normal_announcement_cases.rs");
+/* ELF_NORMAL_END */
