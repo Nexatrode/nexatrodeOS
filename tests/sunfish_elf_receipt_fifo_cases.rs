@@ -152,3 +152,7 @@ fn sent(a:&mut Adapter<Fake>,peer:&Fake)->u32 {
 }
 #[test]fn elf_costs_complete_wire_io_parity(){let(mut a,peer,h)=pending(false,4096);let intent=sent(&mut a,&peer);peer.take_tx();advertised(&mut a,&peer);peer.push(&control(13,0,0));peer.push(&control(14,2,intent));a.poll_receive(1).unwrap();assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));println!("ELF_COSTS_IO {:?}",peer.log());println!("ELF_COSTS_WIRE {:?}",peer.take_tx());}
 /* ELF_QUEUE_IO_COSTS_END */
+/* ELF_SAMPLES_BEGIN */
+#[cfg(feature="sunfish-elf-sample-callers")]
+include!("sunfish_elf_sample_adapter_cases.rs");
+/* ELF_SAMPLES_END */

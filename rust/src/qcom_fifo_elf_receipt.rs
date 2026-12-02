@@ -29,6 +29,10 @@ pub struct ElfReplyFifo {
     pub fifo:RegistryReplyFifo,
 }
 pub(super) struct ElfReplyWatch {
+/* ELF_SAMPLES_BEGIN */
+    #[cfg(feature="sunfish-elf-sample-callers")]
+    pub(super) sample_costs:ElfSampleCosts,
+/* ELF_SAMPLES_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
     #[cfg(feature="sunfish-elf-queue-io-costs")]
     costs:ElfCheckedCosts,
@@ -49,6 +53,10 @@ pub(super) struct ElfReplyWatch {
     core_done_at:Option<u64>,
 }
 impl<I:Io> Adapter<I> {
+/* ELF_SAMPLES_BEGIN */
+    #[cfg(feature="sunfish-elf-sample-callers")]
+    pub fn elf_sample_costs(&self)->Option<&ElfSampleCosts>{self.ring.elf_reply.as_ref().map(|w|&w.sample_costs)}
+/* ELF_SAMPLES_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
     #[cfg(feature="sunfish-elf-queue-io-costs")]
     pub fn elf_checked_costs(&self)->Option<&ElfCheckedCosts>{self.ring.elf_reply.as_ref().map(|w|&w.costs)}
@@ -84,6 +92,10 @@ impl<I:Io> Adapter<I> {
             #[cfg(feature="sunfish-elf-tx4-io-work")]
             tx_work:ElfTransmitWork{bytes:Some(0),arm_calls:self.ring.io.elf_io_calls(),..Default::default()},
 /* ELF_TX4_IO_WORK_END */
+/* ELF_SAMPLES_BEGIN */
+            #[cfg(feature="sunfish-elf-sample-callers")]
+            sample_costs:ElfSampleCosts::default(),
+/* ELF_SAMPLES_END */
             window:RegistryReplyWindow::new(distance(self.ring.words[0],self.ring.words[1]),unread,at),
 /* ELF_ADMISSION_RX_WORK_BEGIN */
             #[cfg(feature="sunfish-elf-admission-rx-work")]
@@ -126,7 +138,14 @@ impl<I:Io> Adapter<I> {
 const _:()={assert!(::core::mem::size_of::<ElfReplyWatch>()<=4096);};
 /* ELF_ADMISSION_RX_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-admission-rx-work")]
+/* ELF_SAMPLES_BEGIN */
+#[cfg(not(feature="sunfish-elf-sample-callers"))]
+/* ELF_SAMPLES_END */
 const _:()={assert!(::core::mem::size_of::<ElfReplyWatch>()<=8192);};
+/* ELF_SAMPLES_BEGIN */
+#[cfg(feature="sunfish-elf-sample-callers")]
+const _:()={assert!(::core::mem::size_of::<ElfReplyWatch>()<=12288);};
+/* ELF_SAMPLES_END */
 /* ELF_ADMISSION_RX_WORK_END */
 /* ELF_TX4_IO_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-tx4-io-work")]

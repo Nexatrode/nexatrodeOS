@@ -2293,6 +2293,10 @@ impl<I: Io> Owner<I> {
 /* ELF_QUEUE_IO_COSTS_BEGIN */
     #[cfg(feature="sunfish-elf-queue-io-costs")]
     pub fn elf_checked_costs(&self)->Option<&fifo::ElfCheckedCosts>{self.adapter.elf_checked_costs()}
+/* ELF_SAMPLES_BEGIN */
+    #[cfg(feature="sunfish-elf-sample-callers")]
+    pub fn elf_sample_costs(&self)->Option<&fifo::ElfSampleCosts>{self.adapter.elf_sample_costs()}
+/* ELF_SAMPLES_END */
 /* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]

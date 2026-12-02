@@ -5,6 +5,12 @@
 //! peer TX tail, AP TX head, AP RX tail, peer RX head, four reserved words.
 //! No allocation, FIFO initialization, channel negotiation, or IRQ registration.
 #![forbid(unsafe_code)]
+/* ELF_SAMPLES_BEGIN */
+#[cfg(feature="sunfish-elf-sample-callers")]
+#[path="qcom_elf_sample_costs.rs"]mod elf_samples;
+#[cfg(feature="sunfish-elf-sample-callers")]
+pub use elf_samples::{ElfSampleCosts,ElfSampleBin};
+/* ELF_SAMPLES_END */
 /* RETURN_CALLERS_BEGIN */
 #[cfg(feature="sunfish-return-sample-callers")]
 pub use ordinary_model::{ReturnSampleSites,ReturnSampleHist};
@@ -1844,8 +1850,26 @@ self.observe_reuse_ack_head(h);
         }
     }
 
+/* ELF_SAMPLES_BEGIN */
     #[cfg_attr(feature="sunfish-wrq-post-return-callers",track_caller)]
-    fn sample(&mut self) -> Result<(), Error> {
+    fn sample(&mut self)->Result<(),Error>{
+        #[cfg(feature="sunfish-elf-sample-callers")]
+        let capture=if self.elf_reply.as_ref().is_some_and(|w|!w.window.trace.finished){
+            let site=SampleSite::caller();
+            let before=elf_samples::ElfSampleCounters::from_native(self.io.elf_io_totals(),self.io.elf_io_calls());
+            self.elf_reply.as_mut().and_then(|w|w.sample_costs.begin(Some([site.file,site.line]))).map(|i|(i,before))
+        }else{None};
+        let result=self.sample_inner();
+        #[cfg(feature="sunfish-elf-sample-callers")]
+        if let Some((index,before))=capture{
+            let after=elf_samples::ElfSampleCounters::from_native(self.io.elf_io_totals(),self.io.elf_io_calls());
+            if let Some(w)=self.elf_reply.as_mut(){w.sample_costs.end(index,before,after,result.is_err());}
+        }
+        result
+    }
+/* ELF_SAMPLES_END */
+    #[cfg_attr(feature="sunfish-wrq-post-return-callers",track_caller)]
+    fn sample_inner(&mut self) -> Result<(), Error> {
 /* RETURN_CALLERS_BEGIN */
         #[cfg(feature="sunfish-return-sample-callers")]
         {let site=SampleSite::caller();self.ordinary_rx.record_return_sample(Some([site.file,site.line]),&mut self.return_sample_sites);}

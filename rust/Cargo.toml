@@ -447,6 +447,9 @@ sunfish-elf-own-return-state = ["sunfish-elf-own-return-turn"]
 sunfish-elf-normal-announcement = ["sunfish-elf-queued-control"]
 # ELF_COMPLETION_BEGIN
 sunfish-elf-completion-work = ["sunfish-elf-normal-announcement"]
+# ELF_SAMPLES_BEGIN
+sunfish-elf-sample-callers = ["sunfish-elf-completion-work", "sunfish-wrq-post-return-callers"]
+# ELF_SAMPLES_END
 # ELF_COMPLETION_END
 # ELF_NORMAL_END
 # ELF_CONTROL_BEGIN

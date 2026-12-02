@@ -3,7 +3,10 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='dc17ed9b'
 COMPLETION_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_completion_work.rs'}
+from sunfish_elf_sample_callers_source_test import SAMPLE_PATHS,without_samples
+COMPLETION_PATHS|=SAMPLE_PATHS
 def without_completion(path,s):
+ s=without_samples(path,s)
  s=re.sub(r'/\* ELF_COMPLETION_BEGIN \*/\n.*?/\* ELF_COMPLETION_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ELF_COMPLETION_BEGIN\n.*?# ELF_COMPLETION_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):
