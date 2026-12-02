@@ -2,7 +2,7 @@
 use super::*;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct ElfNormalAnnouncementTrace {
- request:RequestHandle,pub control:u32,pub elf:u32,pub attempts:u32,pub committed:u32,pub result:u32,
+ request:RequestHandle,pub control:u32,pub elf:u32,pub attempts:u32,pub committed:u32,pub result:u32,pub own_done:bool,
 }
 impl Session {
  pub fn enable_elf_normal_announcement_return(&mut self){self.elf_normal_announcement_enabled=true;}
@@ -31,10 +31,20 @@ impl Session {
     .then_some((slot,index))
   })
  }
+ // Reply retirement and physical incoming-buffer completion are independent.
+ pub(super)fn pending_normal_elf_return(&self,slot:usize,receive:usize)->Option<u32>{
+  (self.elf_normal_announcement_enabled&&self.transmit[slot].elf_ready_credit_target
+   &&receive<RX_SLOTS&&self.receive[receive].done_pending).then(||self.receive[receive].id)
+ }
+ pub(super)fn note_normal_elf_receive_done(&mut self,index:usize){
+  let id=self.receive[index].id;
+  if let Some(t)=self.elf_normal_announcement_trace.as_mut().filter(|t|
+   t.request.owner==self.owner&&t.request.generation==self.generation&&t.request.intent==id&&t.elf==id){t.own_done=true;}
+ }
  pub(super)fn begin_normal_elf_announcement(&mut self,slot:usize,index:usize){
   self.transmit[slot].elf_normal_announcement_used=true;
   let TxKind::Reply{receive,..}=self.transmit[slot].kind else{unreachable!()};let elf=self.receive[receive].id;
-  self.elf_normal_announcement_trace=Some(ElfNormalAnnouncementTrace{request:RequestHandle{owner:self.owner,generation:self.generation,intent:elf},control:self.receive[index].id,elf,attempts:1,committed:0,result:0});
+  self.elf_normal_announcement_trace=Some(ElfNormalAnnouncementTrace{request:RequestHandle{owner:self.owner,generation:self.generation,intent:elf},control:self.receive[index].id,elf,attempts:1,committed:0,result:0,own_done:!self.receive[receive].done_pending});
  }
  pub(super)fn finish_normal_elf_announcement(&mut self,result:Result<(),WriteError>){
   if let Some(t)=self.elf_normal_announcement_trace.as_mut(){t.result=match result{Ok(())=>1,Err(WriteError::WouldBlock)=>2,Err(WriteError::Uncertain)=>3};t.committed=u32::from(result.is_ok());}
@@ -72,5 +82,5 @@ pub(crate) fn guard_matrix(make:fn()->(Session,u32)){
   assert_eq!(s.normal_elf_announcement_candidate(mode!=1,if mode==3{RX_SLOTS}else{index},mode==2),None,"normal announcement guard{mode}");
  }
  let(mut s,id)=make();s.enable_elf_normal_announcement_return();let index=s.receive.iter().position(|r|r.id==id).unwrap();let candidate=s.normal_elf_announcement_candidate(true,index,false);assert!(candidate.is_some());
- s.elf_normal_announcement_trace=Some(ElfNormalAnnouncementTrace{request:RequestHandle{owner:0,generation:0,intent:0},control:u32::MAX,elf:u32::MAX,attempts:u32::MAX,committed:u32::MAX,result:u32::MAX});assert_eq!(s.normal_elf_announcement_candidate(true,index,false),candidate,"passive status never authorizes/vetoes the live policy");let trace=s.elf_normal_announcement_trace;assert!(s.reset_after_transport_reset(1).is_err());assert_eq!(s.elf_normal_announcement_trace,trace);s.reset_after_transport_reset(2).unwrap();assert!(!s.elf_normal_announcement_enabled);assert!(s.elf_normal_announcement_trace.is_none());assert!(s.transmit.iter().all(|t|!t.elf_normal_announcement_used));
+ s.elf_normal_announcement_trace=Some(ElfNormalAnnouncementTrace{request:RequestHandle{owner:0,generation:0,intent:0},control:u32::MAX,elf:u32::MAX,attempts:u32::MAX,committed:u32::MAX,result:u32::MAX,own_done:false});assert_eq!(s.normal_elf_announcement_candidate(true,index,false),candidate,"passive status never authorizes/vetoes the live policy");let trace=s.elf_normal_announcement_trace;assert!(s.reset_after_transport_reset(1).is_err());assert_eq!(s.elf_normal_announcement_trace,trace);s.reset_after_transport_reset(2).unwrap();assert!(!s.elf_normal_announcement_enabled);assert!(s.elf_normal_announcement_trace.is_none());assert!(s.transmit.iter().all(|t|!t.elf_normal_announcement_used));
 }

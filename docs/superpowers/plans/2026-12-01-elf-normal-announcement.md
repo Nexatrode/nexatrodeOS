@@ -3,7 +3,7 @@
 > Execute inline using superpowers:executing-plans.
 
 **Goal:** prove and, if safe, enable one normal announcement-buffer return while exact queued ELF waits behind a negative full-pool grant.
-**Architecture:** keep selected record/checked writer/commit path; guarded per-target one-shot changes only reuse encoding and adds read-only status.
+**Architecture:** keep selected record/checked writer/commit path; guarded per-target one-shot changes reuse encoding; a scoped retirement safeguard retains independent physical completion, with read-only status.
 **Tech Stack:** existing Rust Session/Adapter/Owner, native display, host checked FIFO peer fixture.
 **Spec:** docs/superpowers/specs/2026-12-01-elf-normal-announcement-design.md
 
@@ -21,8 +21,10 @@ Main, no device commands, preserve artifacts. Default-off/new native explicit op
 
 ### Task 1: Replay and implement one normal announcement completion
 
-- [ ] Add failing actual checked test for same selected return6rather than14. Expected: oldpolicy emits14, test assertion fails.
-- [ ] Implement guarded default-off feature/module, existing writer pre/post hooks, native opt-in and overlay; extend replay guards/streams/faults and source reversal. Expected: RED→GREEN, full streams preserve complete replies/credits/grant order/exact ownership, no guard bypass.
-- [ ] Run full host suites/defaultoffparity/physical tests/mutants; compile native/check stack. Expected: all cases pass, selectedmargin≥262144; otherwise no hardware image recommendation.
-- [ ] One fresh source reviewer, one combined Important fix pass; report all rulings/deferred minors. Expected: no unresolved Critical/Important.
+- [x] Add failing actual checked test for same selected return6rather than14. Expected: oldpolicy emits14, test assertion fails.
+- [x] Implement guarded default-off feature/module, existing writer pre/post hooks, native opt-in and overlay; extend replay guards/streams/faults and source reversal. Expected: RED→GREEN, full streams preserve complete replies/credits/grant order/exact ownership, no guard bypass.
+- [x] Run full host suites/defaultoffparity/physical tests/mutants; compile native/check stack. Expected: all cases pass, selectedmargin≥262144; otherwise no hardware image recommendation.
+- [x] One fresh source reviewer, one combined Important fix pass; report all rulings/deferred minors. Expected: no unresolved Critical/Important.
 - [ ] Pack/audit SDK/capabilities, commit/push main, clean committed byte identity, preserve101parentartifacts, seal and independently verify. Final task-done command python3 .cache/sunfish-native-wifi/private/native-elf-normal-announcement-v1/verify-final.py. Expected: all proof passes before manual cold boot command.
+
+Review fix pass additionally requires exact outgoing completion identity, one actual original incoming RX_DONE across both drains in all16streams, private/no-op cases, and unchanged baseline fresh-ACK consumption semantics.

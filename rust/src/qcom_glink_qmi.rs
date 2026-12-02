@@ -6932,7 +6932,20 @@ impl Session {
                 .take()
                 .ok_or(Error::InvalidHandle)?;
             self.router.complete(ticket)?;
+/* ELF_NORMAL_BEGIN */
+            #[cfg(feature="sunfish-elf-normal-announcement")]
+            let pending_physical_return=self.pending_normal_elf_return(index,receive);
+/* ELF_NORMAL_END */
             self.receive[receive] = Receive::empty();
+/* ELF_NORMAL_BEGIN */
+            #[cfg(feature="sunfish-elf-normal-announcement")]
+            if let Some(intent)=pending_physical_return {
+                // Logical service completion cannot erase physical RX ownership.
+                self.receive[receive].state=RxState::Control;
+                self.receive[receive].id=intent;
+                self.receive[receive].done_pending=true;
+            }
+/* ELF_NORMAL_END */
             if ipa_token.is_some() {
                 self.completed_ipa_service_response = ipa_token;
             }
@@ -9624,6 +9637,10 @@ impl Session {
                 }
                 #[cfg(feature = "sunfish-glink-tx-fairness-experiment")]
                 { self.receive_done_since_data = true; }
+/* ELF_NORMAL_BEGIN */
+                #[cfg(feature="sunfish-elf-normal-announcement")]
+                self.note_normal_elf_receive_done(index);
+/* ELF_NORMAL_END */
                 self.receive[index].done_pending = false;
                 #[cfg(feature = "sunfish-glink-registry-early-release")]
                 if matches!(self.receive[index].state, RxState::Request | RxState::ReplyQueued)
