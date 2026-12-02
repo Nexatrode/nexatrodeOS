@@ -4,7 +4,10 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='9ec5b440'
 PEER_PATHS={'rust/Cargo.toml','rust/src/qcom_glink_fifo.rs','rust/src/qcom_glink_qmi.rs','rust/src/qcom_modem_owner.rs','rust/src/qcom_elf_sample_costs.rs','rust/src/qcom_fifo_peer_snapshot.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_peer_snapshot.rs','tests/sunfish_tftp_peer_metadata_test.rs','tests/sunfish_tftp_peer_snapshot_cases.rs','tests/sunfish_elf_sample_adapter_cases.rs','tests/sunfish_peer_snapshot_scope_cases.rs','tests/sunfish_elf_sample_cost_model_test.rs'}
+from sunfish_skip_elf_startup_source_test import STARTUP_PATHS,without_skip_startup
+PEER_PATHS |= STARTUP_PATHS
 def without_peer_snapshot(s):
+ s=without_skip_startup(s)
  s=re.sub(r'/\* PEER_SNAPSHOT_BEGIN \*/\n.*?/\* PEER_SNAPSHOT_END \*/\n','',s,flags=re.S)
  return re.sub(r'# PEER_SNAPSHOT_BEGIN\n.*?# PEER_SNAPSHOT_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

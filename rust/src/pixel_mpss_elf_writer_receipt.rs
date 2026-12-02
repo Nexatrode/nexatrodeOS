@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* SKIP_STARTUP_BEGIN */
+#[cfg(feature="sunfish-skip-elf-startup")]
+#[path="pixel_mpss_skip_elf_startup.rs"]mod skip_startup;
+/* SKIP_STARTUP_END */
 /* PEER_SNAPSHOT_BEGIN */
 #[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
 #[path="pixel_mpss_elf_peer_snapshot.rs"]mod peer_snapshot;
@@ -88,6 +92,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* SKIP_STARTUP_BEGIN */
+        #[cfg(feature="sunfish-skip-elf-startup")]
+        {self.show_skip_elf_startup(d,owner);return;}
+/* SKIP_STARTUP_END */
 /* PEER_SNAPSHOT_BEGIN */
         #[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
         {self.show_elf_peer_snapshot(d,owner);return;}
