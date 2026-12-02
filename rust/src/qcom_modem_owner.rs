@@ -3920,8 +3920,18 @@ impl<I: Io> Owner<I> {
                 if count + self.tftp_requests.iter().flatten().count() > retained.len() {
                     return Err(Error::QueueFull);
                 }
+/* PEER_SNAPSHOT_BEGIN */
+                #[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+                if let Some(snapshot)=self.adapter.refresh_tftp_peer_snapshot_if_changed(
+                    self.generation,&self.tftp_requests,&retained,&self.tftp_owner_snapshot)? {self.tftp_owner_snapshot=snapshot;}
+                #[cfg(not(feature="sunfish-tftp-peer-snapshot-skip"))]
+                {
+/* PEER_SNAPSHOT_END */
                 self.tftp_owner_snapshot = self.adapter.refresh_tftp_peer_snapshot(
                     self.generation, &self.tftp_requests, &retained)?;
+/* PEER_SNAPSHOT_BEGIN */
+                }
+/* PEER_SNAPSHOT_END */
             }
             #[cfg(feature="sunfish-mcfg-close-cleanup")]
             self.adapter.set_mcfg_close_transfers(self.generation,self.mcfg_close_transfers)?;

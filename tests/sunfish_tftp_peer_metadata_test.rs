@@ -42,3 +42,7 @@ fn samples(p:&Fake)->usize{p.log().iter().filter(|op|matches!(op,Op::Snapshot)).
  let(p,mut a,h)=pending(true);a.refresh_tftp_peer_snapshot(1,&[Some(h)],&retained()).unwrap();p.clear();
  let out=a.refresh_tftp_peer_snapshot(1,&[],&[(None,0,false);N]).unwrap();assert_eq!(out,[(None,0);N]);assert_eq!(a.test_peer_metadata(),([None;N],[None;N]));assert_eq!(samples(&p),1);assert!(writes(&p.log()).is_empty());
 }
+/* PEER_SNAPSHOT_BEGIN */
+#[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+include!("sunfish_tftp_peer_snapshot_cases.rs");
+/* PEER_SNAPSHOT_END */

@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* PEER_SNAPSHOT_BEGIN */
+#[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+#[path="pixel_mpss_elf_peer_snapshot.rs"]mod peer_snapshot;
+/* PEER_SNAPSHOT_END */
 /* ELF_SAMPLES_BEGIN */
 #[cfg(feature="sunfish-elf-sample-callers")]
 #[path="pixel_mpss_elf_sample_callers.rs"]mod sample_callers;
@@ -84,6 +88,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* PEER_SNAPSHOT_BEGIN */
+        #[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+        {self.show_elf_peer_snapshot(d,owner);return;}
+/* PEER_SNAPSHOT_END */
 /* ELF_SAMPLES_BEGIN */
         #[cfg(feature="sunfish-elf-sample-callers")]
         {self.show_elf_sample_callers(d,owner);return;}

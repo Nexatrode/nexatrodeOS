@@ -15,9 +15,16 @@ impl ElfSampleBin{
  pub fn total_ticks(&self)->Option<u64>{self.ticks.iter().try_fold(0u64,|n,v|if *v==u64::MAX{None}else{n.checked_add(*v).filter(|v|*v!=u64::MAX)})}
 }
 #[derive(Clone,Debug,Default,Eq,PartialEq)]
-pub struct ElfSampleCosts{pub entries:[Option<ElfSampleBin>;32],pub other:ElfSampleBin,pub count:u32,pub failures:u32,pub pending:Option<usize>,pub invalid:bool,pub overflow:bool}
+pub struct ElfSampleCosts{/* PEER_SNAPSHOT_BEGIN */
+ #[cfg(feature="sunfish-tftp-peer-snapshot-skip")]pub peer_snapshot:[u32;4],
+/* PEER_SNAPSHOT_END */
+pub entries:[Option<ElfSampleBin>;32],pub other:ElfSampleBin,pub count:u32,pub failures:u32,pub pending:Option<usize>,pub invalid:bool,pub overflow:bool}
 fn increment(n:&mut u32)->bool{match n.checked_add(1){Some(next)=>{*n=next;next==u32::MAX},None=>true}}
 impl ElfSampleCosts{
+/* PEER_SNAPSHOT_BEGIN */
+ #[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+ pub fn record_peer_snapshot(&mut self,index:usize){if let Some(n)=self.peer_snapshot.get_mut(index){self.overflow|=increment(n);}else{self.invalid=true;}}
+/* PEER_SNAPSHOT_END */
  pub fn begin(&mut self,site:Option<[u32;2]>)->Option<usize>{
   if self.pending.is_some(){self.invalid=true;return None;}
   let index=if let Some(site)=site.filter(|s|s[1]!=0){

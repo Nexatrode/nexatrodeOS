@@ -5,6 +5,10 @@
 //! peer TX tail, AP TX head, AP RX tail, peer RX head, four reserved words.
 //! No allocation, FIFO initialization, channel negotiation, or IRQ registration.
 #![forbid(unsafe_code)]
+/* PEER_SNAPSHOT_BEGIN */
+#[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+#[path="qcom_fifo_peer_snapshot.rs"]mod peer_snapshot;
+/* PEER_SNAPSHOT_END */
 /* ELF_SAMPLES_BEGIN */
 #[cfg(feature="sunfish-elf-sample-callers")]
 #[path="qcom_elf_sample_costs.rs"]mod elf_samples;

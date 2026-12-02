@@ -16,3 +16,7 @@ fn advance_sample_counters(m:&mut Memory,op:&Op){let(i,ticks)=match op{Op::Obser
 #[test]fn elf_sample_scope_exact_positive_and_partial_costs_come_from_body(){for failure in[false,true]{let(mut a,p,_)=pending(false,4096);sent(&mut a,&p);p.take_tx();{let mut m=p.0.borrow_mut();m.elf_cost_values=Some(Some([0;12]));m.elf_calls=Some([0;4]);m.sample_counter_hook=Some(advance_sample_counters);if failure{m.fail=Some("snapshot");}}
  let result=a.revalidate(1);assert_eq!(result.is_err(),failure);let w=a.elf_sample_costs().unwrap();let b=w.entries.iter().flatten().next().unwrap();assert_eq!((w.count,w.failures,w.pending),(1,u32::from(failure),None));assert_eq!(b.calls,if failure{[1,1,0]}else{[2,1,1]});assert_eq!(b.ticks,if failure{[10,40,0]}else{[20,40,70]},"actual checked-body counter deltas must not collapse to before/before zero");assert_eq!(b.total_ticks(),Some(if failure{50}else{130}));if failure{p.clear();assert_eq!(a.publish_next(1),Err(Error::Quarantined));assert!(p.log().is_empty());}
 }}
+/* PEER_SNAPSHOT_BEGIN */
+#[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+include!("sunfish_peer_snapshot_scope_cases.rs");
+/* PEER_SNAPSHOT_END */

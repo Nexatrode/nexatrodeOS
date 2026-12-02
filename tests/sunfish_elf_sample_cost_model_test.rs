@@ -10,3 +10,7 @@ fn c(n:u64)->ElfSampleCounters{ElfSampleCounters{ticks:Some([n,n*2,n*3]),calls:S
 #[test]fn accumulated_overflow_and_counter_saturation_are_explicit(){let mut w=ElfSampleCosts::default();let i=w.begin(Some([1,2])).unwrap();w.entries[i].as_mut().unwrap().ticks=[u64::MAX-1;3];w.entries[i].as_mut().unwrap().calls=[u32::MAX-1;3];w.count=u32::MAX;w.end(i,c(0),c(5),false);assert!(w.overflow,"accumulated measured-counter overflow must be explicit immediately");let i=w.begin(Some([1,2])).unwrap();assert!(w.overflow);w.end(i,c(0),c(1),false);let b=w.entries[i].unwrap();assert!(b.total_ticks().is_none());assert_eq!(b.calls,[u32::MAX;3]);assert_ne!(b.flags,0);}
 #[test]fn attempts_are_distinct_from_enabled_profiler_counts(){let mut w=ElfSampleCosts::default();let i=w.begin(Some([1,1])).unwrap();w.end(i,c(0),c(0),false);let b=w.entries[0].unwrap();assert_eq!((b.attempts,b.calls,b.total_ticks()),(1,[0;3],Some(0)));}
 #[test]fn fixed_scope_fits_its_two_kib_storage_budget(){assert!(core::mem::size_of::<ElfSampleCosts>()<=2048,"32-site passive scope must fit its native storage budget");}
+/* PEER_SNAPSHOT_BEGIN */
+#[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+#[test]fn peer_snapshot_counters_do_not_wrap_or_mask_invalid_index(){let mut w=ElfSampleCosts::default();for i in[0,1,0,2,0,3]{w.record_peer_snapshot(i);}assert_eq!(w.peer_snapshot,[3,1,1,1]);w.peer_snapshot[1]=u32::MAX-1;w.record_peer_snapshot(1);w.record_peer_snapshot(1);assert_eq!(w.peer_snapshot[1],u32::MAX);assert!(w.overflow);w.record_peer_snapshot(4);assert!(w.invalid);}
+/* PEER_SNAPSHOT_END */

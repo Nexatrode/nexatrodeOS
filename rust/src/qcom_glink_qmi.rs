@@ -4368,6 +4368,13 @@ impl Session {
         self.tftp_owner_snapshot_valid = true;
         Ok(())
     }
+/* PEER_SNAPSHOT_BEGIN */
+    /// Host-owned installed state only. This does not validate physical IO.
+    #[cfg(feature="sunfish-tftp-peer-snapshot-skip")]
+    pub(crate) fn peer_metadata_view(&self)->Option<(&[Option<Address>;TFTP_OWNER_PEER_SLOTS],&[Option<Address>;TFTP_OWNER_PEER_SLOTS])>{
+        self.tftp_owner_snapshot_valid.then_some((&self.tftp_owner_peers,&self.tftp_firmware_peers))
+    }
+/* PEER_SNAPSHOT_END */
     #[cfg(all(test, feature = "sunfish-tftp-peer-metadata-batch"))]
     pub(crate) fn test_peer_metadata(&self) -> ([Option<Address>; TFTP_OWNER_PEER_SLOTS], [Option<Address>; TFTP_OWNER_PEER_SLOTS]) {
         (self.tftp_owner_peers, self.tftp_firmware_peers)
