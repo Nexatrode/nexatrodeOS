@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ELF_COMPLETION_BEGIN */
+#[cfg(feature="sunfish-elf-completion-work")]
+#[path="pixel_mpss_elf_completion_work.rs"]mod completion_work;
+/* ELF_COMPLETION_END */
 /* ELF_PRIOR_BEGIN */
 #[cfg(feature="sunfish-elf-prior-publication")]
 #[path="pixel_mpss_elf_prior_publication.rs"]mod elf_prior_publication;
@@ -76,6 +80,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_COMPLETION_BEGIN */
+        #[cfg(feature="sunfish-elf-completion-work")]
+        {self.show_elf_completion_work(d,owner);return;}
+/* ELF_COMPLETION_END */
 /* ELF_NORMAL_BEGIN */
         #[cfg(feature="sunfish-elf-normal-announcement")]
         {self.show_elf_normal_announcement(d,owner);return;}
