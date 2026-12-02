@@ -28,6 +28,10 @@
 #[path="pixel_mpss_ordinary_work.rs"]
 mod ordinary_work;
 /* ORDINARY_WORK_END */
+/* ELF_CONTROL_BEGIN */
+#[cfg(feature="sunfish-elf-queued-control")]
+#[path="pixel_mpss_elf_queued_control.rs"]mod elf_queued_control;
+/* ELF_CONTROL_END */
 use super::*;
 /* ORDINARY_RX_BEGIN */
 #[cfg(feature="sunfish-ordinary-rx-return")]
@@ -68,6 +72,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_CONTROL_BEGIN */
+        #[cfg(feature="sunfish-elf-queued-control")]
+        {self.show_elf_queued_control(d,owner);return;}
+/* ELF_CONTROL_END */
 /* ELF_PRIOR_BEGIN */
         #[cfg(feature="sunfish-elf-prior-publication")]
         {self.show_elf_prior_publication(d,owner);return;}
