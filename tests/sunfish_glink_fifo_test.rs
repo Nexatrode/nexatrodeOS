@@ -71,6 +71,10 @@ enum Op {
 }
 
 struct Memory {
+/* ELF_SAMPLES_BEGIN */
+    #[cfg(feature="sunfish-elf-sample-callers")]
+    sample_counter_hook:Option<fn(&mut Memory,&Op)>,
+/* ELF_SAMPLES_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
     #[cfg(feature="sunfish-elf-queue-io-costs")]
     elf_cost_values:Option<Option<[u64;12]>>,
@@ -120,6 +124,10 @@ include!("sunfish_ipa_close_fifo_fixture.rs");
 impl Fake {
     fn new(tx: u32, rx: u32) -> Self {
         Self(Rc::new(RefCell::new(Memory {
+/* ELF_SAMPLES_BEGIN */
+            #[cfg(feature="sunfish-elf-sample-callers")]
+            sample_counter_hook:None,
+/* ELF_SAMPLES_END */
             words: [tx, tx, rx, rx, 0x1234, 2, 3, 4],
 /* ELF_QUEUE_IO_COSTS_BEGIN */
             #[cfg(feature="sunfish-elf-queue-io-costs")]
@@ -179,6 +187,10 @@ impl Fake {
         #[cfg(feature = "sunfish-ipa-reg-close-fifo")]
         inject_at_registration_write(self, name, &op);
         let mut m = self.0.borrow_mut();
+/* ELF_SAMPLES_BEGIN */
+        #[cfg(feature="sunfish-elf-sample-callers")]
+        if let Some(hook)=m.sample_counter_hook{hook(&mut m,&op);}
+/* ELF_SAMPLES_END */
         m.log.push(op);
         if m.fail == Some(name) {
             if m.once {

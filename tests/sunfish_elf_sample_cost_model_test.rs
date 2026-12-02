@@ -1,13 +1,4 @@
-#[cfg(sample_model_present)]
 #[path="../rust/src/qcom_elf_sample_costs.rs"]mod model;
-#[cfg(not(sample_model_present))]mod model{
- #[derive(Clone,Copy,Default)]pub struct ElfSampleCounters{pub ticks:Option<[u64;3]>,pub calls:Option<[u32;3]>}
- impl ElfSampleCounters{pub fn from_native(_:Option<[u64;12]>,_:Option<[u32;4]>)->Self{Self::default()}}
- #[derive(Clone,Copy,Default)]pub struct ElfSampleBin{pub site:[u32;2],pub attempts:u32,pub failures:u32,pub ticks:[u64;3],pub calls:[u32;3],pub flags:u16}
- impl ElfSampleBin{pub fn total_ticks(&self)->Option<u64>{Some(0)}}
- #[derive(Default)]pub struct ElfSampleCosts{pub entries:[Option<ElfSampleBin>;32],pub other:ElfSampleBin,pub count:u32,pub failures:u32,pub pending:Option<usize>,pub invalid:bool,pub overflow:bool}
- impl ElfSampleCosts{pub fn begin(&mut self,_:Option<[u32;2]>)->Option<usize>{None}pub fn end(&mut self,_:usize,_:ElfSampleCounters,_:ElfSampleCounters,_:bool){}}
-}
 use model::*;
 fn c(n:u64)->ElfSampleCounters{ElfSampleCounters{ticks:Some([n,n*2,n*3]),calls:Some([n as u32;3])}}
 #[test]fn successful_sample_is_exactly_counted_and_closed(){let mut w=ElfSampleCosts::default();let i=w.begin(Some([0x12345678,99])).expect("capture existing sample");assert_eq!(w.pending,Some(i));w.end(i,c(10),c(20),false);let b=w.entries[0].unwrap();assert_eq!(b.site,[0x12345678,99]);assert_eq!((b.attempts,b.failures,b.ticks,b.calls),(1,0,[10,20,30],[10;3]));assert_eq!(b.total_ticks(),Some(60));assert_eq!((w.count,w.failures,w.pending),(1,0,None));}

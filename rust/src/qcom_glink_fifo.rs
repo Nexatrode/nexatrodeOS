@@ -1856,8 +1856,8 @@ self.observe_reuse_ack_head(h);
         #[cfg(feature="sunfish-elf-sample-callers")]
         let capture=if self.elf_reply.as_ref().is_some_and(|w|!w.window.trace.finished){
             let site=SampleSite::caller();
-            let before=elf_samples::ElfSampleCounters::from_native(self.io.elf_io_totals(),self.io.elf_io_calls());
-            self.elf_reply.as_mut().and_then(|w|w.sample_costs.begin(Some([site.file,site.line]))).map(|i|(i,before))
+            let index=self.elf_reply.as_mut().and_then(|w|w.sample_costs.begin(Some([site.file,site.line])));
+            index.map(|i|(i,elf_samples::ElfSampleCounters::from_native(self.io.elf_io_totals(),self.io.elf_io_calls())))
         }else{None};
         let result=self.sample_inner();
         #[cfg(feature="sunfish-elf-sample-callers")]

@@ -2,7 +2,7 @@ from pathlib import Path
 import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='e7d2de62'
-SAMPLE_PATHS={'rust/Cargo.toml','rust/src/qcom_glink_fifo.rs','rust/src/qcom_fifo_elf_receipt.rs','rust/src/qcom_modem_owner.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/qcom_elf_sample_costs.rs','rust/src/pixel_mpss_elf_sample_callers.rs','tests/sunfish_elf_receipt_fifo_cases.rs','tests/sunfish_elf_sample_adapter_cases.rs','tests/sunfish_elf_sample_cost_model_test.rs'}
+SAMPLE_PATHS={'tests/sunfish_glink_fifo_test.rs','rust/Cargo.toml','rust/src/qcom_glink_fifo.rs','rust/src/qcom_fifo_elf_receipt.rs','rust/src/qcom_modem_owner.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/qcom_elf_sample_costs.rs','rust/src/pixel_mpss_elf_sample_callers.rs','tests/sunfish_elf_receipt_fifo_cases.rs','tests/sunfish_elf_sample_adapter_cases.rs','tests/sunfish_elf_sample_cost_model_test.rs'}
 def without_samples(path,s):
  s=re.sub(r'/\* ELF_SAMPLES_BEGIN \*/\n.*?/\* ELF_SAMPLES_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_SAMPLES_BEGIN\n.*?# ELF_SAMPLES_END\n','',s,flags=re.S)

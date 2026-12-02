@@ -19,3 +19,7 @@ Delivery requires model and actual checked Adapter fault/unwind/identity/reset t
 The fixed scope has a2048-byte compile-time storage budget. A private nonzero representation tag lets Option use an existing niche instead of adding a full discriminant word to each slot; it is never transport state or validation authority. Actual native selected-stack verification is still mandatory.
 
 POST PUB RX FIN and the ELF_DONE footer distinguish an ongoing completion scope from a finished one. The earlier FIN and writer counts near the top belong to the inherited prepublication writer journal, not the new caller dictionary.
+
+Review fixed recording order so the attempt begins before either CPU counter getter. A getter or body unwind leaves an explicit pending sample while normal transport quarantine remains in force. Actual checked Adapter fixtures drive known nonzero status/cursor/control counters on success and partial failure, rejecting stale snapshots. The standalone model test imports production code without a private selection flag.
+
+Deferred minor: when individually valid category durations overflow only their combined u64 sum, the duration correctly displays unknown, but the cause flag is not set. This does not change transport behavior; category/accumulator overflow flags remain covered.

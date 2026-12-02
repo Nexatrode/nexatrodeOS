@@ -24,7 +24,7 @@ Main; no device commands; preserve artifacts/workspaces. No new device operation
 - [x] Add failing pure model and actual Adapter scope cases; expected functional assertions fail before implementation.
 - [x] Implement model, watch field/wrapper/getters, feature and physical overlay; expected model/Adapter/renderer RED→GREEN, source inverse exact and functional mutants rejected.
 - [x] Fresh full suites, complete on/off/parent transcripts, source map and native build/stack; expected no transport differences and selected margin≥262144.
-- [ ] One final review and one Important fix pass; expected no openCritical/Important, rulings/minors recorded.
-- [ ] Pack/audit SDK/capabilities, commit/pushmain, clean committed ELF identity, preserve106parentartifacts, seal/independently verify; expected verify-final.pyPASS before manual command.
+- [x] One final review and one Important fix pass; expected no openCritical/Important, rulings/minors recorded.
+- Final delivery gate: pack/audit SDK/capabilities, commit/pushmain, clean committed ELF identity, preserve106parentartifacts, seal/independently verify; expected verify-final.pyPASS before manual command.
 
 Final task-done command: python3 .cache/sunfish-native-wifi/private/native-elf-sample-callers-v1/verify-final.py
