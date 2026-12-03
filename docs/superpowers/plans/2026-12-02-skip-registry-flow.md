@@ -26,5 +26,5 @@ Main/no device commands. Preserve133parent artifacts and workspaces. All79 retai
 
 - [x] Physical fixture RED→GREEN, negative display controls; pure view.
 - [x] Exact source inverse, full host/model suites and16normal/state/parent streams; native/selected stack.
-- [ ] One fresh source review and one Important fix pass if needed.
+- [x] One fresh source review and one Important fix pass if needed.
 - Final gate: package/304capability/SDK, commit+pushmain, clean ELF identity,133parent preservation, seal+independent proof; exact manual command only when all pass.
