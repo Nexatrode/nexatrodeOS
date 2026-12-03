@@ -9,6 +9,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 
 [features]
 # METADATA_WORDS_BEGIN
+# ELF_CHAIN_BEGIN
+sunfish-elf-prerequisite-chain = ["sunfish-registry-metadata-words"]
+# ELF_CHAIN_END
 sunfish-registry-metadata-words = ["sunfish-registry-validation-phases"]
 # METADATA_WORDS_END
 # BURST_COSTS_BEGIN

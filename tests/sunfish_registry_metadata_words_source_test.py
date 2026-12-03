@@ -2,9 +2,11 @@
 from pathlib import Path
 import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
+from sunfish_elf_prerequisite_chain_source_test import CHAIN_PATHS, without_chain
 BASE='d1d8059564fffed1a4d1fe74d91e93f0393a88b9'
-WORD_PATHS={'rust/Cargo.toml','rust/src/sunfish_mpss_linux_smem.rs','rust/src/pixel_mpss_registry_validation_phases.rs','tests/sunfish_mpss_linux_transport_test.rs','tests/sunfish_metadata_word_cases.rs','tests/sunfish_metadata_words_test.rs'}
+WORD_PATHS={'rust/Cargo.toml','rust/src/sunfish_mpss_linux_smem.rs','rust/src/pixel_mpss_registry_validation_phases.rs','tests/sunfish_mpss_linux_transport_test.rs','tests/sunfish_metadata_word_cases.rs','tests/sunfish_metadata_words_test.rs'} | CHAIN_PATHS
 def without_words(s):
+ s=without_chain(s)
  s=re.sub(r'/\* METADATA_WORDS_BEGIN \*/\n.*?/\* METADATA_WORDS_END \*/\n','',s,flags=re.S)
  return re.sub(r'# METADATA_WORDS_BEGIN\n.*?# METADATA_WORDS_END\n','',s,flags=re.S)
 class Contract(unittest.TestCase):

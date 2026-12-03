@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ELF_CHAIN_BEGIN */
+#[cfg(feature="sunfish-elf-prerequisite-chain")]
+#[path="pixel_mpss_elf_prerequisite_chain.rs"]mod prerequisite_chain;
+/* ELF_CHAIN_END */
 /* REGISTRY_PHASES_BEGIN */
 #[cfg(feature="sunfish-registry-validation-phases")]
 #[path="pixel_mpss_registry_validation_phases.rs"]mod registry_phases;
@@ -104,6 +108,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_CHAIN_BEGIN */
+        #[cfg(feature="sunfish-elf-prerequisite-chain")]
+        {self.show_elf_prerequisite_chain(d,owner);return;}
+/* ELF_CHAIN_END */
 /* REGISTRY_PHASES_BEGIN */
         #[cfg(feature="sunfish-registry-validation-phases")]
         {self.show_registry_validation_phases(d,owner);return;}

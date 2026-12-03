@@ -1,0 +1,7 @@
+# ELF prerequisite chain after IMG_9905
+
+IMG_9905 has five same-peer ELF admission waits and no capacity/credit waits. ELF received0x01043AFA, queued0x01292D49; transaction4 published0x0128A39E, only35.243ms before ELF queued. Transaction3 completed0x01268E91. These clocks locate a dependency, not every intermediate failed owner condition.
+
+Preserve the delivered metadata-word optimization and every protocol producer/check. The next image reuses the existing eight admission snapshots, exact owner flags and receipts, transaction3 FIFO timing and transaction4 grant/priority counters on one ELF PREREQUISITE CHAIN panel. No new clock, MMIO, buffer, scheduler exception, state or retirement rule. Missing data remains unknown; omissions are explicit; transaction4 joins require original3/4 node0/port9 pair. EFS joins retain opaque reservation checks. The screen will distinguish unpublished predecessor, returned-but-credit-owned predecessor and capacity alternatives without another capture hook.
+
+Offline replay the actual Core admission gates and full streams. Verify source inverse, physical widths/two buffers/identity/missing clocks and functional mutants. Rebuild native, audit selected stack>=262144 (existing exclusions),304capability negatives and SDK actual8NC reproduction, clean committed ELF identity, parent preservation and final hashes. Stop before any device action. Main/push and question opt-out persist. One fresh final reviewer and one combined Important fix pass.
