@@ -10,6 +10,11 @@ impl RegistryDomainCosts {
  pub fn finish(&mut self){if self.seen{self.finished=true;}}
  pub fn valid(&self)->bool{self.seen&&self.finished&&self.operations>0&&!self.bad&&!self.faults}
  pub fn note_fault(&mut self){if self.active(){self.faults=true;}}
+ /// Invalidate diagnostics outside the measured operation; preserve its result.
+ pub fn close_outer<T>(&mut self,result:T,outer:[Option<u64>;2],inner:[Option<u64>;2])->T{
+  if self.active(){let contained=match(outer,inner){([Some(a),Some(b)],[Some(c),Some(d)])=>a<=c&&c<=d&&d<=b,_=>false};if !contained{self.bad=true;}}
+  result
+ }
  pub fn record(&mut self,bounds:[Option<u64>;4],parts:[Option<[u64;7]>;2]){
   if !self.active(){return;}
   let Some(n)=self.operations.checked_add(1)else{self.bad=true;return;};self.operations=n;
@@ -40,6 +45,15 @@ impl RegistryDomainCosts {
  }
  #[test]fn registry_phases_fault_is_sticky_and_clockless_empty_is_unknown(){let mut c=RegistryDomainCosts::default();c.begin();c.note_fault();c.record(bounds(),parts());c.finish();assert!(!c.valid());assert!(c.faults);c.begin();c.finish();assert!(!c.valid());c.begin();c.record([None;4],[None;2]);c.finish();assert!(!c.valid());}
  #[test]fn registry_phases_overflow_never_wraps_to_valid(){let mut c=RegistryDomainCosts::default();c.begin();c.phases[0]=u64::MAX;c.record(bounds(),parts());c.finish();assert!(!c.valid());c.begin();c.spans[2]=u64::MAX;c.record(bounds(),parts());c.finish();assert!(!c.valid());c.begin();c.operations=u32::MAX;c.record(bounds(),parts());c.finish();assert!(!c.valid());}
+ #[test]fn registry_phases_outer_regression_invalidates_but_preserves_result_and_wrq(){
+  let wrq=[Some(110),Some(120),Some(130),Some(140)];let edges=[Some([111,112,113,114,115,116,119]),Some([131,132,133,134,135,136,139])];
+  for outer in [[Some(100),Some(105)],[Some(115),Some(150)],[Some(150),Some(100)],[None,Some(150)],[Some(100),None]]{
+   let mut c=RegistryDomainCosts::default();c.begin();c.record(wrq,edges);
+   let (result,kept_wrq)=c.close_outer((Ok::<_,u8>(37),wrq),outer,[wrq[0],wrq[3]]);c.finish();
+   assert_eq!(result,Ok(37));assert_eq!(kept_wrq,wrq);assert!(!c.valid(),"outer{outer:?} must invalidate earlier accepted phases");
+  }
+  let mut c=RegistryDomainCosts::default();c.begin();c.record(wrq,edges);let result=c.close_outer(Err::<u32,_>(7u8),[Some(100),Some(150)],[wrq[0],wrq[3]]);assert_eq!(result,Err(7));c.finish();assert!(c.valid());
+ }
  #[test]fn registry_phases_zero_duration_is_known_when_complete(){let mut c=RegistryDomainCosts::default();c.begin();c.record([Some(1);4],[Some([1;7]);2]);c.finish();assert!(c.valid());assert_eq!(c.phases,[0;6]);assert_eq!(c.spans,[0;3]);}
 }
 

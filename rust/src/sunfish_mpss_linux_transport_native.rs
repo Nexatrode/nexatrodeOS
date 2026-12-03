@@ -139,16 +139,33 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         let _ = detail;
         #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
         let domain_clock = if detail == Some(4) && self.timing.enabled() { started.map(|(clock, _)| clock) } else { None };
+/* REGISTRY_PHASES_BEGIN */
+        #[cfg(feature="sunfish-registry-validation-phases")]
+        let mut registry_bounds=[None;2];
+/* REGISTRY_PHASES_END */
         let result = self.run(action,
             #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
             domain_clock,
+/* REGISTRY_PHASES_BEGIN */
+            #[cfg(feature="sunfish-registry-validation-phases")]
+            &mut registry_bounds,
+/* REGISTRY_PHASES_END */
         );
+/* REGISTRY_PHASES_BEGIN */
+        #[cfg(feature="sunfish-registry-validation-phases")]
+        let mut result=result;
+/* REGISTRY_PHASES_END */
 /* REGISTRY_PHASES_BEGIN */
         #[cfg(feature="sunfish-registry-validation-phases")]
         if result.is_err(){self.prearm_domain.note_fault();}
 /* REGISTRY_PHASES_END */
         #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
         if let Some((clock, started)) = started {
+/* REGISTRY_PHASES_BEGIN */
+            #[cfg(feature="sunfish-registry-validation-phases")]
+            let elapsed={let ended=clock();result=self.prearm_domain.close_outer(result,[Some(started),Some(ended)],registry_bounds);ended.wrapping_sub(started)};
+            #[cfg(not(feature="sunfish-registry-validation-phases"))]
+/* REGISTRY_PHASES_END */
             let elapsed = clock().wrapping_sub(started);
             self.timing.record(category, elapsed);
             #[cfg(feature="sunfish-registry-prearm-io-trace")]
@@ -169,6 +186,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         action: impl FnOnce(&mut Owner<'m>) -> Result<T, smp::GlinkError>,
         #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
         domain_clock: Option<fn() -> u64>,
+/* REGISTRY_PHASES_BEGIN */
+        #[cfg(feature="sunfish-registry-validation-phases")]
+        registry_bounds:&mut[Option<u64>;2],
+/* REGISTRY_PHASES_END */
     ) -> Result<T, fifo::Fault> {
         if self.failed {
             return Err(fifo::Fault);
@@ -236,7 +257,7 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         #[cfg(feature="sunfish-registry-validation-phases")]
         if self.prearm_domain.active(){
             let compatible=registry_clocks_match(registry_phase_clock,validation_clock);
-            if compatible{self.prearm_domain.record(validation_samples,parts.map(|p|p.complete()));}
+            if compatible{*registry_bounds=[validation_samples[0],validation_samples[3]];self.prearm_domain.record(validation_samples,parts.map(|p|p.complete()));}
             else{self.prearm_domain.record([None;4],[None;2]);}
         }
 /* REGISTRY_PHASES_END */
@@ -291,6 +312,10 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::BootIo for Retained<'_,
         self.run(|c| c.claim_glink(ManuallyDrop::into_inner(auth)),
             #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
             None,
+/* REGISTRY_PHASES_BEGIN */
+            #[cfg(feature="sunfish-registry-validation-phases")]
+            &mut[None;2],
+/* REGISTRY_PHASES_END */
         )
     }
 }
