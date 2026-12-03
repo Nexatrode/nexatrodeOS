@@ -20,6 +20,6 @@ class Contract(unittest.TestCase):
   s=(ROOT/'rust/src/qcom_tx4_credit_ack_turn.rs').read_text()
   for bad in ['unsafe','clock(','registry_window','first_server_check_clock','registry_publication.mask &']:self.assertNotIn(bad,s)
   self.assertLess(s.index('registry_grant_turn_used = true'),s.index('registry_publication.mask |='))
-  s=(ROOT/'rust/src/qcom_glink_fifo.rs').read_text();a=s.index('/* TX4_CREDIT_ACK_BEGIN */');b=s.index('/* TX4_CREDIT_ACK_END */',a);scope=s[a:b]
+  s=(ROOT/'rust/src/qcom_glink_fifo.rs').read_text();a=s.index('/* TX4_CREDIT_ACK_BEGIN */',s.index('fn publish_first_grant_turn'));b=s.index('/* TX4_CREDIT_ACK_END */',a);scope=s[a:b]
   for required in ['granted: true','self.tftp_rx_snapshot() == Some((0, 0))','self.session.take_tx4_credit_ack_turn()','let followup = self.publish_tx4_credit_ack_guarded(generation)?']:self.assertIn(required,scope)
 if __name__=='__main__':unittest.main()

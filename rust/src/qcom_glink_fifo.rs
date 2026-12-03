@@ -2472,6 +2472,21 @@ self.registry_wire.as_mut().unwrap().record(h,false);
         Ok(true)
     }
 
+/* TX4_CREDIT_ACK_BEGIN */
+    #[cfg(feature="sunfish-tx4-credit-ack-turn")]
+    fn blocked_notice_empty_rx(&mut self) -> Result<bool, Error> {
+        if self.read_notification_end.is_some() { return Ok(false); }
+        match self.write_checked(&[13, 0, 0, 0, 0, 0, 0, 0], FULL_RESERVE, true) {
+            Ok(true) => {
+                self.read_notification_end = Some(self.words[1]);
+                Ok(true)
+            }
+            Ok(false) | Err(Error::WouldBlock) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+/* TX4_CREDIT_ACK_END */
     fn blocked_notice(&mut self) -> Result<bool, Error> {
         if self.read_notification_end.is_some() {
             return Ok(false);
@@ -4837,6 +4852,12 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
                 if first_grant { self.record_grant_yield(self.tftp_rx_snapshot().ok_or(Error::NotReady)?.0); }
                 Transmit::Idle
             }
+/* TX4_CREDIT_ACK_BEGIN */
+            #[cfg(feature="sunfish-tx4-credit-ack-turn")]
+            Err(core::Error::WouldBlock) if empty_rx => Transmit::Blocked {
+                read_notification_sent: self.ring.blocked_notice_empty_rx()?,
+            },
+/* TX4_CREDIT_ACK_END */
             Err(core::Error::WouldBlock) => Transmit::Blocked {
                 read_notification_sent: self.ring.blocked_notice()?,
             },

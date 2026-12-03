@@ -75,3 +75,82 @@ fn tx4_credit_ack_keeps_earlier_control_and_qrtr_credit_before_reply_through_idl
 fn tx4_credit_ack_ready_tftp_preserves_protected_turn_and_does_not_spend_loan(){
  let(mut s,three,four,id3)=credit_ack_prefix(false);s.queue_tftp_response(1,core::TftpReplyRoute{source:crate::qcom_qmi_router::Address{node:1,port:0x5001},destination:crate::qcom_qmi_router::Address{node:0,port:0x70}},&[0,4,0,1]).unwrap();let(mut a,p)=attach(s,0);assert_eq!(a.publish_first_grant_turn(1),Ok((Transmit::Session(Published::IntentRequestAck{granted:true}),0)));assert_eq!(p.take_tx(),[8,0,1,0,1,0,0,0]);assert_eq!(a.session.registry_window_trace().target.unwrap().publication.unwrap().mask&(1<<23),0);assert!(!a.session.take_tx4_credit_ack_turn(),"protected TFTP retains priority");let Transmit::Session(Published::Data{remote_intent:tftp,..})=a.publish_next(1).unwrap()else{panic!("TFTP")};let b=p.take_tx();assert_eq!(word(&b,44),0x70);assert_eq!(&b[48..52],&[0,4,0,1]);assert!(a.session.unpublished_registry_reply(&four));p.push(&crate::control(14,2,tftp));assert!(a.poll_receive(1).is_ok());let Transmit::Session(Published::Data{remote_intent:id4,..})=a.publish_next(1).unwrap()else{panic!("TX4")};let b=p.take_tx();assert_eq!(&b[49..51],&4u16.to_le_bytes());credit_ack_complete(&mut a,&p,three,four,id3,id4);
 }
+
+#[test]
+fn tx4_credit_ack_backpressure_notice_retains_empty_rx_guard_and_fallback(){
+ fn during_notice(m:&mut crate::Memory,o:&Op){
+  if matches!(o,Op::Write(_,b)if b.first()==Some(&13)){
+   let at=m.words[3]as usize;
+   for(i,b)in crate::control(13,0,0).into_iter().enumerate(){m.rx[(at+i)%FIFO_BYTES]=b;}
+   m.words[3]=((at+8)%FIFO_BYTES)as u32;
+   m.sample_counter_hook=None;
+  }
+ }
+ for wrap in [0,0x3ff8]{for late in [false,true]{
+  let(mut e,_,_,_)=credit_ack_prefix(false);
+  let _=publish(&mut e);
+  let reply=publish(&mut e).unwrap();
+  let(s,three,four,id3)=credit_ack_prefix(false);
+  let(mut a,p)=attach(s,wrap);
+  let mut n=FIFO_BYTES-(TX_RESERVE+8);
+  while n!=0{let k=n.min(core::MAX_TX_RECORD_BYTES)/8*8;assert_eq!(a.ring.write_checked(&vec![0;k],0,false),Ok(true));n-=k;}
+  p.clear();
+  if late{p.0.borrow_mut().sample_counter_hook=Some(during_notice);}
+  let(first,extra)=a.publish_first_grant_turn(1).unwrap();
+  assert_eq!(first,Transmit::Session(Published::IntentRequestAck{granted:true}));
+  assert_eq!(extra,u32::from(!late),"late RX must veto the borrowed notification head");
+  assert_eq!(p.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),1+usize::from(!late));
+  assert_eq!(a.ring.read_notification_end.is_some(),!late,"notification ownership only follows a committed head");
+  assert!(a.session.unpublished_registry_reply(&four));
+  assert_eq!(a.session.credit_ack_test_loans(&four,false),(true,true));
+  if late{assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));}
+  {let mut m=p.0.borrow_mut();m.words[0]=m.words[1];}
+  p.clear();
+  assert_eq!(a.publish_next(1),Ok(Transmit::Session(reply.0)));
+  assert_eq!(p.take_tx(),reply.1);
+  let Published::Data{remote_intent:id4,..}=reply.0 else{panic!()};
+  credit_ack_complete(&mut a,&p,three,four,id3,id4);
+ }}
+}
+
+#[test]
+fn tx4_credit_ack_rejects_unspent_credit_other_transaction_and_published_reply(){
+ for case in 0..3{
+  let txn:u16=if case==1{7}else{4};
+  let(mut s,three,four,id3)=credit_ack_prefix(false);
+  if case==1{s.credit_ack_test_transaction(&four,u16::from(txn));}
+  if case==0{assert_eq!(s.credit_ack_test_loans(&four,true),(false,false));}
+  let mut expected_reply=None;
+  if case==2{
+   assert_eq!(publish(&mut s).unwrap().0,Published::IntentRequestAck{granted:true});
+   let reply=publish(&mut s).unwrap();
+   assert!(s.reply_fully_published(&four));
+   expected_reply=Some(reply);
+   let id=s.grant_available_ids().into_iter().flatten().next().unwrap();
+   let mut resume=Vec::new();for value in [7u32,0,0xdead0000,0,0]{resume.extend(value.to_le_bytes());}
+   assert_eq!(s.ingest(1,&crate::data(id,&packet(7,0xdead0000,0x4000,false,&resume))),Ok(Event::CreditReceived));
+   assert_eq!(s.ingest(1,&crate::control(7,2,108)),Ok(Event::ReceiveIntentRequest{granted:false}));
+   assert_eq!(publish(&mut s).unwrap().0,Published::ReceiveDone(id));
+  }
+  let(mut a,p)=attach(s,0);
+  let mut ack=false;
+  for _ in 0..8{
+   let(first,extra)=a.publish_first_grant_turn(1).unwrap();
+   assert_eq!(extra,0,"ineligible registry reply cannot borrow at the ordinary ACK entry");
+   let wire=p.take_tx();
+   assert_eq!(a.session.credit_ack_test_loans(&four,false).1,false,"registry loan remains unspent");
+   if first==Transmit::Session(Published::IntentRequestAck{granted:true}){assert_eq!(wire,[8,0,1,0,1,0,0,0]);ack=true;break;}
+   assert!(matches!(first,Transmit::Session(Published::ReceiveIntent(_))));
+  }
+  assert!(ack);
+  if expected_reply.is_none(){
+   let first=a.publish_next(1).unwrap();
+   let wire=p.take_tx();
+   let Transmit::Session(Published::Data{remote_intent,..})=first else{panic!("ordinary fallback")};
+   assert_eq!(u16::from_le_bytes([wire[49],wire[50]]),u16::from(txn));
+   expected_reply=Some((Published::Data{remote_intent,last_fragment:true},wire));
+  }
+  let Published::Data{remote_intent:id4,..}=expected_reply.unwrap().0 else{panic!()};
+  credit_ack_complete(&mut a,&p,three,four,id3,id4);
+ }
+}

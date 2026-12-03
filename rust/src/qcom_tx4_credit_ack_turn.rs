@@ -29,3 +29,30 @@ impl Session {
         true
     }
 }
+
+// Test-only witness for the existing per-reply policy latches. Clearing the
+// credit latch isolates its admission boundary without changing wire state.
+#[cfg(test)]
+impl Session {
+    pub(crate) fn credit_ack_test_loans(&mut self, handle: &RequestHandle, clear_credit: bool) -> (bool, bool) {
+        assert_eq!(handle.owner, self.owner);
+        self.check(handle.generation).unwrap();
+        let receive = self.receive.iter().position(|rx| rx.id == handle.intent && rx.state == RxState::ReplyQueued).unwrap();
+        let tx = self.transmit.iter_mut().find(|tx| matches!(tx.kind, TxKind::Reply { receive: r, .. } if r == receive)).unwrap();
+        if clear_credit { tx.registry_credit_turn_used = false; }
+        (tx.registry_credit_turn_used, tx.registry_grant_turn_used)
+    }
+}
+
+#[cfg(test)]
+impl Session {
+    pub(crate) fn credit_ack_test_transaction(&mut self, handle: &RequestHandle, transaction: u16) {
+        assert_eq!(handle.owner, self.owner);
+        self.check(handle.generation).unwrap();
+        let receive = self.receive.iter().position(|rx| rx.id == handle.intent && rx.state == RxState::ReplyQueued).unwrap();
+        let tx = self.transmit.iter_mut().find(|tx| matches!(tx.kind, TxKind::Reply { receive: r, .. } if r == receive)).unwrap();
+        let TxKind::Reply { route, .. } = &mut tx.kind else { unreachable!() };
+        route.transaction = transaction;
+        tx.bytes[33..35].copy_from_slice(&transaction.to_le_bytes());
+    }
+}
