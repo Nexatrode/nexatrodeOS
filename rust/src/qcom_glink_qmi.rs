@@ -15,6 +15,10 @@
 //! drivers/rpmsg/qcom_glink_native.c and net/qrtr/qrtr.c. This deliberately
 //! supports a narrower profile than the complete Linux transports.
 #![forbid(unsafe_code)]
+/* TX4_CREDIT_ACK_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-ack-turn")]
+#[path="qcom_tx4_credit_ack_turn.rs"]mod tx4_credit_ack_turn;
+/* TX4_CREDIT_ACK_END */
 /* ELF_BOUNDED_RESERVE_BEGIN */
 #[cfg(feature="sunfish-elf-bounded-reserve")]
 #[path="qcom_elf_bounded_reserve.rs"]

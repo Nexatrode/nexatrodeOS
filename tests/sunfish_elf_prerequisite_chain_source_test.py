@@ -2,9 +2,11 @@
 from pathlib import Path
 import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
+from sunfish_tx4_credit_ack_source_test import ACK_PATHS, without_credit_ack
 BASE='ca312ed6f0206decf7f05cb8bd736323c8d8c5c1'
-CHAIN_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_prerequisite_chain.rs'}
+CHAIN_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_prerequisite_chain.rs'} | ACK_PATHS
 def without_chain(s):
+ s=without_credit_ack(s)
  s=re.sub(r'/\* ELF_CHAIN_BEGIN \*/\n.*?/\* ELF_CHAIN_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ELF_CHAIN_BEGIN\n.*?# ELF_CHAIN_END\n','',s,flags=re.S)
 class Contract(unittest.TestCase):

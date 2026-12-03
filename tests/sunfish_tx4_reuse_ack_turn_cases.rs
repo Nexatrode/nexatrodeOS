@@ -93,3 +93,7 @@ fn elf_state_each_predicate_freeze_and_reset(){core::Session::test_elf_state_pre
 #[cfg(feature="sunfish-elf-normal-announcement")]
 include!("sunfish_elf_normal_announcement_cases.rs");
 /* ELF_NORMAL_END */
+/* TX4_CREDIT_ACK_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-ack-turn")]
+include!("sunfish_tx4_credit_ack_cases.rs");
+/* TX4_CREDIT_ACK_END */

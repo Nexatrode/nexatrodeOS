@@ -2,7 +2,12 @@
 use super::*;
 impl RuntimeDomain{
  pub(super) fn show_elf_prerequisite_chain(&self,d:&Display,owner:&ModemOwner){
-  for n in 2..=28{d.replace_line(n,"");}d.replace_line(1,"ELF PREREQUISITE CHAIN");
+  for n in 2..=28{d.replace_line(n,"");}/* TX4_CREDIT_ACK_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-ack-turn")]
+d.replace_line(1,"TX4 CREDIT ACK TURN");
+#[cfg(not(feature="sunfish-tx4-credit-ack-turn"))]
+/* TX4_CREDIT_ACK_END */
+d.replace_line(1,"ELF PREREQUISITE CHAIN");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);let span=|t|self.time_from_us(Some(0),t);let delta=|a,b|self.time_from_us(a,b);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
   let s=owner.service_registry_trace();let e=s.elf;let w=owner.elf_window_trace();let c=owner.elf_tx_slots();let free=c.and_then(|c|c.first_free);

@@ -4315,6 +4315,20 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         #[cfg(feature = "sunfish-first-wrq-return-oack")]
         let wrq_done_before = self.session.server_check_oacks()[0].and_then(|first| first.wrq_done_at);
         let ordinary = self.publish_next(generation)?;
+/* TX4_CREDIT_ACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-credit-ack-turn")]
+        if ordinary == Transmit::Session(Published::IntentRequestAck { granted: true })
+            && self.tftp_rx_snapshot() == Some((0, 0))
+            && self.session.take_tx4_credit_ack_turn()
+        {
+            // Ordinary Owner entry only. Preserve normal credit/control
+            // selection and every fresh sample, readback and head-store check.
+            let followup = self.publish_tx4_credit_ack_guarded(generation)?;
+            let extra = u32::from(matches!(followup, Transmit::Session(_)
+                | Transmit::Blocked { read_notification_sent: true }));
+            return Ok((ordinary, extra));
+        }
+/* TX4_CREDIT_ACK_END */
 /* TX4_REUSE_ACK_BEGIN */
         #[cfg(feature="sunfish-tx4-reuse-ack-turn")]
         if let Transmit::Session(Published::ReceiveDone(id)) = ordinary
@@ -4510,12 +4524,26 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     {
         self.publish_inner(generation, Some(stage))
     }
+/* TX4_CREDIT_ACK_BEGIN */
+    #[cfg(feature="sunfish-tx4-credit-ack-turn")]
+    #[inline(never)]
+    fn publish_tx4_credit_ack_guarded(&mut self,generation:u64)->Result<Transmit,Error>{
+        self.check(generation)?;
+        self.sync_between(false);
+        let result=self.publish_between_body(generation,None,true);
+        self.sync_between(result.is_err());
+        result
+    }
+/* TX4_CREDIT_ACK_END */
 /* ELF_BETWEEN_BEGIN */
     #[cfg(feature="sunfish-elf-between-writers")]
     fn publish_inner(&mut self,generation:u64,followup:Option<core::OackFollowup>)->Result<Transmit,Error>{
         self.check(generation)?;
         self.sync_between(false);
-        let result=self.publish_between_body(generation,followup);
+        let result=self.publish_between_body(generation,followup/* TX4_CREDIT_ACK_BEGIN */
+, #[cfg(feature="sunfish-tx4-credit-ack-turn")] false
+/* TX4_CREDIT_ACK_END */
+);
         self.sync_between(result.is_err());
         result
     }
@@ -4524,11 +4552,17 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     #[cfg(not(feature="sunfish-elf-between-writers"))]
     fn publish_inner(&mut self,generation:u64,
         #[cfg(feature="sunfish-tftp-oack-followup")] followup:Option<core::OackFollowup>)->Result<Transmit,Error>{
-        self.publish_between_body(generation,#[cfg(feature="sunfish-tftp-oack-followup")] followup)
+        self.publish_between_body(generation,#[cfg(feature="sunfish-tftp-oack-followup")] followup/* TX4_CREDIT_ACK_BEGIN */
+, #[cfg(feature="sunfish-tx4-credit-ack-turn")] false
+/* TX4_CREDIT_ACK_END */
+)
     }
 /* ELF_BETWEEN_END */
     fn publish_between_body(&mut self, generation: u64,
         #[cfg(feature = "sunfish-tftp-oack-followup")] followup: Option<core::OackFollowup>,
+/* TX4_CREDIT_ACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-credit-ack-turn")] empty_rx:bool,
+/* TX4_CREDIT_ACK_END */
     ) -> Result<Transmit, Error> {
 /* ELF_BETWEEN_BEGIN */
         #[cfg(not(feature="sunfish-elf-between-writers"))]
@@ -4543,6 +4577,13 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         }
         self.quarantined = true;
         self.ring.sample()?;
+/* TX4_CREDIT_ACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-credit-ack-turn")]
+        if empty_rx && self.tftp_rx_snapshot().ok_or(Error::NotReady)? != (0,0) {
+            self.quarantined=false;
+            return Ok(Transmit::Idle);
+        }
+/* TX4_CREDIT_ACK_END */
 /* MCFG_QUEUED_TURN_BEGIN */
         #[cfg(feature="sunfish-mcfg-queued-turn")]
         if self.mcfg_guard && self.tftp_rx_snapshot().ok_or(Error::NotReady)? != (0,0) {
@@ -4654,6 +4695,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
             #[cfg(feature="sunfish-mcfg-queued-turn")]
             let yield_to_rx=yield_to_rx||mcfg_guard;
 /* MCFG_QUEUED_TURN_END */
+/* TX4_CREDIT_ACK_BEGIN */
+            #[cfg(feature="sunfish-tx4-credit-ack-turn")]
+            let yield_to_rx=yield_to_rx||empty_rx;
+/* TX4_CREDIT_ACK_END */
             #[cfg(feature = "sunfish-tftp-reserved-writer-io")]
             let before = watch_reserved.then(|| self.ring.io.reserved_io_totals()).flatten();
             #[cfg(feature = "sunfish-wrq-prefix-close")]
