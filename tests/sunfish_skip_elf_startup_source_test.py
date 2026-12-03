@@ -4,7 +4,10 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='8edc0ef6'
 STARTUP_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_skip_elf_startup.rs'}
+from sunfish_skip_registry_flow_source_test import FLOW_PATHS,without_registry_flow
+STARTUP_PATHS |= FLOW_PATHS
 def without_skip_startup(s):
+ s=without_registry_flow(s)
  s=re.sub(r'/\* SKIP_STARTUP_BEGIN \*/\n.*?/\* SKIP_STARTUP_END \*/\n','',s,flags=re.S)
  return re.sub(r'# SKIP_STARTUP_BEGIN\n.*?# SKIP_STARTUP_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

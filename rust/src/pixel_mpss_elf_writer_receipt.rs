@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* REGISTRY_FLOW_BEGIN */
+#[cfg(feature="sunfish-skip-registry-flow")]
+#[path="pixel_mpss_skip_registry_flow.rs"]mod registry_flow;
+/* REGISTRY_FLOW_END */
 /* SKIP_STARTUP_BEGIN */
 #[cfg(feature="sunfish-skip-elf-startup")]
 #[path="pixel_mpss_skip_elf_startup.rs"]mod skip_startup;
@@ -92,6 +96,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* REGISTRY_FLOW_BEGIN */
+        #[cfg(feature="sunfish-skip-registry-flow")]
+        {self.show_skip_registry_flow(d,owner);return;}
+/* REGISTRY_FLOW_END */
 /* SKIP_STARTUP_BEGIN */
         #[cfg(feature="sunfish-skip-elf-startup")]
         {self.show_skip_elf_startup(d,owner);return;}
