@@ -36,6 +36,10 @@ pub struct Retained<'memory, F: FnMut(usize) -> Result<(), domain::Error>> {
     timing: IoTiming,
     #[cfg(all(feature="sunfish-registry-prearm-io-trace",feature="sunfish-native-startup-mpss-runtime"))]
     prearm_timing: io_timing::WindowTiming,
+/* REGISTRY_PHASES_BEGIN */
+    #[cfg(feature="sunfish-registry-validation-phases")]
+    prearm_domain:fifo::RegistryDomainCosts,
+/* REGISTRY_PHASES_END */
     #[cfg(feature = "sunfish-wrq-validation-path")]
     validation_clock: Option<fn()->u64>,
     #[cfg(feature = "sunfish-wrq-validation-path")]
@@ -68,6 +72,10 @@ pub fn start_live<'m, F: FnMut(usize) -> Result<(), domain::Error>>(
             timing: IoTiming::default(),
             #[cfg(all(feature="sunfish-registry-prearm-io-trace",feature="sunfish-native-startup-mpss-runtime"))]
             prearm_timing: io_timing::WindowTiming::default(),
+/* REGISTRY_PHASES_BEGIN */
+            #[cfg(feature="sunfish-registry-validation-phases")]
+            prearm_domain:fifo::RegistryDomainCosts::default(),
+/* REGISTRY_PHASES_END */
             #[cfg(feature = "sunfish-wrq-validation-path")] validation_clock:None,
             #[cfg(feature = "sunfish-wrq-validation-path")] validation_samples:[[None;4];3],
             #[cfg(feature = "sunfish-wrq-validation-path")] validation_count:0,
@@ -135,6 +143,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
             domain_clock,
         );
+/* REGISTRY_PHASES_BEGIN */
+        #[cfg(feature="sunfish-registry-validation-phases")]
+        if result.is_err(){self.prearm_domain.note_fault();}
+/* REGISTRY_PHASES_END */
         #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
         if let Some((clock, started)) = started {
             let elapsed = clock().wrapping_sub(started);
@@ -169,6 +181,12 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         let mut samples = [None; 4];
         #[cfg(feature = "sunfish-wrq-validation-path")]
         let validation_clock=self.validation_clock;
+/* REGISTRY_PHASES_BEGIN */
+        #[cfg(feature="sunfish-registry-validation-phases")]
+        let registry_phase_clock=self.clock.filter(|_|self.prearm_domain.active());
+        #[cfg(feature="sunfish-registry-validation-phases")]
+        let validation_clock=validation_clock.or(registry_phase_clock);
+/* REGISTRY_PHASES_END */
         #[cfg(feature = "sunfish-wrq-validation-path")]
         let mut validation_samples=[None;4];
         #[cfg(feature="sunfish-wrq-domain-costs")]
@@ -214,6 +232,14 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             }
             native.with_glink(action)
         });
+/* REGISTRY_PHASES_BEGIN */
+        #[cfg(feature="sunfish-registry-validation-phases")]
+        if self.prearm_domain.active(){
+            let compatible=registry_clocks_match(registry_phase_clock,validation_clock);
+            if compatible{self.prearm_domain.record(validation_samples,parts.map(|p|p.complete()));}
+            else{self.prearm_domain.record([None;4],[None;2]);}
+        }
+/* REGISTRY_PHASES_END */
         #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
         self.timing.record_barrier_domains(samples);
         #[cfg(feature = "sunfish-wrq-validation-path")]
@@ -295,12 +321,20 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> 
         ])
     }
     #[cfg(all(feature="sunfish-registry-prearm-io-trace",feature="sunfish-native-startup-mpss-runtime"))]
-    fn registry_prearm_timing(&mut self,enabled:bool){if enabled{self.prearm_timing.begin();}else{self.prearm_timing.finish();}}
+    fn registry_prearm_timing(&mut self,enabled:bool){/* REGISTRY_PHASES_BEGIN */
+#[cfg(feature="sunfish-registry-validation-phases")]
+if enabled{self.prearm_domain.begin();}else{self.prearm_domain.finish();}
+/* REGISTRY_PHASES_END */
+if enabled{self.prearm_timing.begin();}else{self.prearm_timing.finish();}}
     #[cfg(all(feature="sunfish-registry-prearm-io-trace",feature="sunfish-native-startup-mpss-runtime"))]
     fn registry_prearm_totals(&self)->Option<[u64;12]>{self.clock.and(self.prearm_timing.snapshot())}
 /* TX4_PREARM_OPS_BEGIN */
     #[cfg(feature="sunfish-tx4-prearm-ops")]
     fn registry_prearm_operations(&self)->Option<[u32;11]>{self.clock.and(self.prearm_timing.completed_operation_calls())}
+/* REGISTRY_PHASES_BEGIN */
+    #[cfg(feature="sunfish-registry-validation-phases")]
+    fn registry_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.prearm_domain.seen.then_some(self.prearm_domain)}
+/* REGISTRY_PHASES_END */
 /* TX4_PREARM_OPS_END */
     #[cfg(feature = "sunfish-tftp-reserved-writer-io")]
     fn reserved_io_totals(&self) -> Option<[u64; 12]> {
@@ -418,3 +452,10 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> 
         self.run_profiled(3, Some(5), |c| c.glink_notify())
     }
 }
+/* REGISTRY_PHASES_BEGIN */
+#[cfg(feature="sunfish-registry-validation-phases")]
+fn registry_clocks_match(a:Option<fn()->u64>,b:Option<fn()->u64>)->bool{a.zip(b).is_some_and(|(a,b)|core::ptr::fn_addr_eq(a,b))}
+#[cfg(feature="sunfish-registry-validation-phases")]
+#[cfg(test)]
+#[test]fn registry_phase_clocks_never_mix_distinct_functions(){fn a()->u64{1}fn b()->u64{2}assert!(registry_clocks_match(Some(a),Some(a)));assert!(!registry_clocks_match(Some(a),Some(b)));assert!(!registry_clocks_match(None,Some(a)));assert!(!registry_clocks_match(Some(a),None));}
+/* REGISTRY_PHASES_END */

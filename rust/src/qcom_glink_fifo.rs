@@ -243,6 +243,10 @@ pub trait Io {
     /// CPU-only counts for the completed matching pre-arm window; no hardware observation.
     #[cfg(feature="sunfish-tx4-prearm-ops")]
     fn registry_prearm_operations(&self)->Option<[u32;11]>{None}
+/* REGISTRY_PHASES_BEGIN */
+    #[cfg(feature="sunfish-registry-validation-phases")]
+    fn registry_domain_costs(&self)->Option<RegistryDomainCosts>{None}
+/* REGISTRY_PHASES_END */
 /* TX4_PREARM_OPS_END */
     /// Only return counters when the native profiler is enabled for this call.
     #[cfg(feature = "sunfish-tftp-reserved-writer-io")]
@@ -1246,6 +1250,13 @@ fn registration_header_capture_decodes_data_and_preserves_both_ends() {
     assert_eq!(retained, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
 }
 
+/* REGISTRY_PHASES_BEGIN */
+#[cfg(feature="sunfish-registry-validation-phases")]
+#[path="qcom_registry_domain_costs.rs"]
+mod registry_domain_costs;
+#[cfg(feature="sunfish-registry-validation-phases")]
+pub use registry_domain_costs::RegistryDomainCosts;
+/* REGISTRY_PHASES_END */
 /// Counter-only snapshots around queueing and first writer/arming. No device reads.
 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -2902,6 +2913,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* TX4_PREARM_OPS_BEGIN */
     #[cfg(feature="sunfish-tx4-prearm-ops")]
     pub fn registry_prearm_operations(&self)->Option<[u32;11]>{self.ring.prearm_io.as_ref()?.arm?;self.ring.io.registry_prearm_operations()}
+/* REGISTRY_PHASES_BEGIN */
+    #[cfg(feature="sunfish-registry-validation-phases")]
+    pub fn registry_domain_costs(&self)->Option<RegistryDomainCosts>{self.ring.prearm_io.as_ref()?.arm?;self.ring.io.registry_domain_costs()}
+/* REGISTRY_PHASES_END */
 /* TX4_PREARM_OPS_END */
 
     #[cfg(feature = "sunfish-wlan-elf-queue-trace")]

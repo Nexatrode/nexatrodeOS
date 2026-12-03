@@ -2,9 +2,11 @@
 from pathlib import Path
 import io,re,subprocess,tarfile,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1]
+from sunfish_registry_validation_phases_source_test import PHASE_PATHS, without_phases
 BASE='6322ed0a84147a34d230cc2fbf75cd9d9d57f485'
-TABLE_PATHS={'rust/Cargo.toml','rust/src/sunfish_smmu_native.rs','rust/src/sunfish_smmu_table_bursts.rs','rust/src/pixel_mpss_registry_burst_costs.rs'}
+TABLE_PATHS={'rust/Cargo.toml','rust/src/sunfish_smmu_native.rs','rust/src/sunfish_smmu_table_bursts.rs','rust/src/pixel_mpss_registry_burst_costs.rs'} | PHASE_PATHS
 def without_tables(s):
+ s=without_phases(s)
  s=re.sub(r'/\* TABLE_BURSTS_BEGIN \*/\n.*?/\* TABLE_BURSTS_END \*/\n','',s,flags=re.S)
  return re.sub(r'# TABLE_BURSTS_BEGIN\n.*?# TABLE_BURSTS_END\n','',s,flags=re.S)
 class Contract(unittest.TestCase):

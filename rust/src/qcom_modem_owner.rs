@@ -2309,6 +2309,10 @@ impl<I: Io> Owner<I> {
 /* TX4_CONTROL_WORK_BEGIN */
     #[cfg(feature="sunfish-tx4-control-work")]
     pub fn registry_control_work(&self)->Option<&fifo::RegistryControlWork>{self.adapter.registry_control_work()}
+/* REGISTRY_PHASES_BEGIN */
+    #[cfg(feature="sunfish-registry-validation-phases")]
+    pub fn registry_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.adapter.registry_domain_costs()}
+/* REGISTRY_PHASES_END */
 /* ORDINARY_RX_BEGIN */
 #[cfg(feature="sunfish-ordinary-rx-return")]
     pub fn ordinary_rx_trace(&self)->&fifo::OrdinaryRx{self.adapter.ordinary_rx_trace()}

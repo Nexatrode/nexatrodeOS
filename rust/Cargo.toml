@@ -9,6 +9,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 
 [features]
 # BURST_COSTS_BEGIN
+# REGISTRY_PHASES_BEGIN
+sunfish-registry-validation-phases = ["sunfish-registry-table-bursts"]
+# REGISTRY_PHASES_END
 # TABLE_BURSTS_BEGIN
 sunfish-registry-table-bursts = ["sunfish-registry-burst-costs", "sunfish-smmu-normal-nc-table-bursts"]
 sunfish-smmu-normal-nc-table-bursts = ["sunfish-smmu-normal-nc-table-pairs"]
