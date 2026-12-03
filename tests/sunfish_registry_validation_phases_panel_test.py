@@ -4,6 +4,7 @@ import os,subprocess,unittest,json
 from unittest.mock import patch
 import sunfish_registry_table_bursts_panel_test as base
 import sunfish_skip_registry_flow_panel_test as common
+from sunfish_panel_compile_capture import capture_final
 ROOT=Path(__file__).resolve().parents[1]
 class Panel(unittest.TestCase):
  def test_registry_phases(self):
@@ -29,6 +30,7 @@ class Panel(unittest.TestCase):
  PHASE.with(|p|*p.borrow_mut()=None);o.work=None;draw(&r,&o);assert_eq!(wire(10,2),[u32::MAX;8]);let before=pixels.to_vec();pixels.fill(0);draw(&r,&o);assert_eq!(before,pixels,"missing costs clear stale pixels");assert_eq!(&pixels[..n],&pixels[n..]);}
 '''
     code=common.base.insert_startup_checks(code,extra);path.write_text(code)
+   capture_final(args)
    return original(args,*a,**kw)
   with patch.object(base.subprocess,'run',side_effect=compile_child):base.Panel('test_table_bursts_panel').test_table_bursts_panel()
 if __name__=='__main__':unittest.main()
