@@ -2,7 +2,12 @@
 use super::*;
 impl RuntimeDomain {
  pub(super) fn show_registry_validation_phases(&self,d:&Display,owner:&ModemOwner) {
-  for row in 2..=28{d.replace_line(row,"");}d.replace_line(1,"REGISTRY DOMAIN PHASES");
+  for row in 2..=28{d.replace_line(row,"");}/* METADATA_WORDS_BEGIN */
+#[cfg(feature="sunfish-registry-metadata-words")]
+d.replace_line(1,"REGISTRY METADATA WORDS");
+#[cfg(not(feature="sunfish-registry-metadata-words"))]
+/* METADATA_WORDS_END */
+d.replace_line(1,"REGISTRY DOMAIN PHASES");
 
   let age=|t|self.time_from_us(Some(self.runtime_started),t);let span=|t|self.time_from_us(Some(0),t);
   let wire=|row,lane,v:&[u32]|{let mut fields=[(0,8);8];for(i,n)in v.iter().enumerate(){fields[i]=(*n,8);}d.wire_row(row,lane,&fields[..v.len()]);};

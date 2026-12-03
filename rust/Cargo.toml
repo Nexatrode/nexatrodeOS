@@ -8,6 +8,9 @@ publish = false
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(mpss_glink_tests)', 'cfg(mpss_glink_transport_tests)'] }
 
 [features]
+# METADATA_WORDS_BEGIN
+sunfish-registry-metadata-words = ["sunfish-registry-validation-phases"]
+# METADATA_WORDS_END
 # BURST_COSTS_BEGIN
 # REGISTRY_PHASES_BEGIN
 sunfish-registry-validation-phases = ["sunfish-registry-table-bursts"]

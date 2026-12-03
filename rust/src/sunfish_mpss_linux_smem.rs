@@ -129,7 +129,15 @@ pub struct Extension<I: ipa::Io, P: Payload> {
 fn u16_at(m: &impl Read, at: usize) -> u16 {
     u16::from_le_bytes([m.read8(at), m.read8(at + 1)])
 }
+/* METADATA_WORDS_BEGIN */
+#[cfg_attr(feature="sunfish-registry-metadata-words",inline(never))]
+/* METADATA_WORDS_END */
 fn u32_at(m: &impl Read, at: usize) -> u32 {
+/* METADATA_WORDS_BEGIN */
+    #[cfg(feature="sunfish-registry-metadata-words")]
+    { m.read_le32(at) }
+    #[cfg(not(feature="sunfish-registry-metadata-words"))]
+/* METADATA_WORDS_END */
     u32::from_le_bytes(core::array::from_fn(|n| m.read8(at + n)))
 }
 impl<I: ipa::Io, P: Payload> Extension<I, P> {
@@ -466,3 +474,7 @@ impl<I: ipa::Io, P: Payload> Extension<I, P> {
         Ok((io, &mut self.payload))
     }
 }
+/* METADATA_WORDS_BEGIN */
+#[cfg(all(test,feature="sunfish-registry-metadata-words"))]
+pub(crate) fn metadata_test_read_u32(m:&impl Read,at:usize)->u32{u32_at(m,at)}
+/* METADATA_WORDS_END */

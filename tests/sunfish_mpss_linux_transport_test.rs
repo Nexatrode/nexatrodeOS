@@ -78,3 +78,7 @@ pub mod sunfish_smmu_snapshot;
 pub mod sunfish_wlan_dma;
 #[path = "sunfish_mpss_linux_transport_cases.rs"]
 mod transport;
+/* METADATA_WORDS_BEGIN */
+#[cfg(feature="sunfish-registry-metadata-words")]
+#[path="sunfish_metadata_word_cases.rs"]mod metadata_words;
+/* METADATA_WORDS_END */
