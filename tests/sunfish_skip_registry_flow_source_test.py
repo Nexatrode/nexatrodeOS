@@ -4,7 +4,10 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='6d0a7fc7'
 FLOW_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_skip_registry_flow.rs'}
+from sunfish_registry_burst_costs_source_test import BURST_PATHS,without_burst
+FLOW_PATHS |= BURST_PATHS
 def without_registry_flow(s):
+ s=without_burst(s)
  s=re.sub(r'/\* REGISTRY_FLOW_BEGIN \*/\n.*?/\* REGISTRY_FLOW_END \*/\n','',s,flags=re.S)
  return re.sub(r'# REGISTRY_FLOW_BEGIN\n.*?# REGISTRY_FLOW_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

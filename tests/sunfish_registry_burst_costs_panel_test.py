@@ -1,0 +1,41 @@
+"""Existing prearm IO/gates and all40 work records on real framebuffers."""
+from pathlib import Path
+import json,os,re,shutil,subprocess,unittest
+from unittest.mock import patch
+import sunfish_skip_registry_flow_panel_test as base
+ROOT=Path(__file__).resolve().parents[1]
+class Panel(unittest.TestCase):
+ def test_burst_costs(self):
+  original=subprocess.run
+  def compile_child(args,*a,**kw):
+   if args[0]=='rustc':
+    path=next(Path(x)for x in args if str(x).endswith('/panel.rs'));code=path.read_text();source=Path(os.getenv('SUNFISH_BURST_VIEW',str(ROOT/'rust/src/pixel_mpss_registry_burst_costs.rs')))
+    code=code.replace('struct RuntimeDomain{','struct Paint{deferred:u32,ticks:Option<u64>}impl Paint{fn ticks(&self)->Option<u64>{self.ticks}}\nstruct RuntimeDomain{registry_paint:Paint,').replace('let mut r=RuntimeDomain{','let mut r=RuntimeDomain{registry_paint:Paint{deferred:7,ticks:Some(33)},')
+    code=code.replace('fn operation_delta(&self)->Option<[u64;7]>{Some([1,2,3,4,5,6,23])}','fn operation_delta(&self)->Option<[u64;7]>{BURST_OPS.with(|v|v.get())}')
+    code=code.replace('fn main(){','std::thread_local!{static BURST_OPS:std::cell::Cell<Option<[u64;7]>>=const{std::cell::Cell::new(Some([1,2,3,4,5,6,23]))};}\nfn main(){')
+    defs=('#[path='+json.dumps(str(source.resolve()))+']mod burst_view;\n')if source.exists()else'impl RuntimeDomain{fn show_registry_burst_costs(&self,d:&Display,_:&ModemOwner){for i in 2..=28{d.replace_line(i,"");}}}\n'
+    code=code.replace('fn main(){',defs+'fn main(){')
+    if source.exists():
+     for label in re.findall(r'header_label\(\d+,"([^\"]+)"',source.read_text()):self.assertLessEqual(len(label),40,label)
+    extra=r'''
+ {o.trace=startup_trace;o.old=startup_old;o.ops_calls=Some(std::array::from_fn(|i|0xabcdef00+i as u32));let p=o.old.target.as_mut().unwrap();p.older_transaction=3;p.newer_transaction=4;p.peer=Address{node:0,port:9};p.publication_frozen=true;p.publication=Some(Pub{transaction:4,bytes:88,calls:19,mask:0xabcdef12,turn_gates:std::array::from_fn(|i|i as u32+10),grant_gates:std::array::from_fn(|i|i as u32+20),ack:PubAck{sent:1,blocked:2,done_ahead:3,ads_ahead:4,max_age:Some(50)}});o.prearmio=Some(IoTrace{queued_at:Some(180),first_enter_at:Some(190),first_end_at:Some(210),arm_at:Some(230),first_parts:Some([1,2,3,4]),arm_parts:Some([11,12,13,14])});
+ let h=WorkHeader{at:Some(200),tx:false,command:9,channel:0x8123,parameter:0xf2345678,bytes:128,qrtr:Some([1,0x89ab0049,0xfedc5000]),qmi:None,del_client:None,tftp:Some([0x0001ffff,0x02000049])};let mut w=Work{peer:Address{node:0,port:9},start:Some(180),end:Some(280),finished:true,headers:[None;40],rx:20,tx:20,omitted:5,unparsed:2,unknown_times:4,other_commands:3,rx_commands:[0;16],tx_commands:[0;16]};w.rx_commands=std::array::from_fn(|i|0xabcdef00+i as u32);w.tx_commands=std::array::from_fn(|i|0xfedcba00+i as u32);for i in 0..40{w.headers[i]=Some(WorkHeader{parameter:i as u32,tx:i%2==1,..h});}w.headers[1]=Some(WorkHeader{parameter:1,tx:true,qmi:Some((2,3,0x21)),tftp:None,..h});w.headers[15]=Some(WorkHeader{parameter:15,tx:true,del_client:Some([0x80000000,0x89abcdef]),..h});w.headers[16]=Some(WorkHeader{parameter:16,qmi:Some((1,9,10)),..h});o.work=Some(w);
+ let burst_draw=|r:&RuntimeDomain,o:&ModemOwner|{d.rows.borrow_mut().clear();d.wires.borrow_mut().clear();r.show_registry_burst_costs(&d,o);};burst_draw(&r,&o);
+ assert_eq!(wire(2,2),[0,1,1,20,20,5,2],"raw work and IO presence");assert_eq!(wire(6,2),[80,90,110,130]);assert_eq!(wire(6,3),(0xabcdef00..0xabcdef04).collect::<Vec<_>>(),"prearm outer call counts");assert_eq!(wire(10,3),(0xabcdef04..0xabcdef0b).collect::<Vec<_>>(),"prearm detailed call counts");assert_eq!(wire(7,2),[1,2,3,4],"queue-to-first retains its own scope");assert_eq!(wire(7,3),[11,12,13,14],"queue-to-arm retains its own scope");assert_eq!(wire(8,2),[1,2,3,4,5,6,23]);assert_eq!(wire(8,3),[7,33]);assert_eq!(wire(9,2),[19,0xabcdef12,4,88,1]);assert_eq!(wire(9,3),[1,2,3,4,50]);assert_eq!(wire(10,2),(10..18).collect::<Vec<_>>());assert_eq!(wire(11,2),(20..26).collect::<Vec<_>>());assert_eq!(wire(11,3),(26..32).collect::<Vec<_>>());
+ assert_eq!(wire(23,2),(0xabcdef00..0xabcdef08).collect::<Vec<_>>());assert_eq!(wire(23,3),(0xabcdef08..0xabcdef10).collect::<Vec<_>>());assert_eq!(wire(24,2),(0xfedcba00..0xfedcba08).collect::<Vec<_>>());assert_eq!(wire(24,3),(0xfedcba08..0xfedcba10).collect::<Vec<_>>());
+ let actual=pixels.to_vec();for i in 0..40{let(row,lane)=(13+i/4,i%4);let mut expected=vec![100,(i%2)as u32,0x81230009,i as u32,128,1,0x89ab0049,0xfedc5000,2,0x0001ffff,0x02000049];match i{1=>{expected[8]=1;expected[9]=2;expected[10]=0x00030021;},15=>{expected[6]=0x80000000;expected[7]=0x89abcdef;expected[8]=3;expected[9]=u32::MAX;expected[10]=u32::MAX;},_=>{}}assert_eq!(wire(row,lane),expected,"all40 independent retained work slots");let widths=[8,1,8,8,4,8,8,8,1,8,8];d.real.wire_row(row,lane,&expected.iter().zip(widths).map(|(v,w)|(*v,w)).collect::<Vec<_>>());}for b in 0..2{assert!(&actual[b*n..(b+1)*n]==&pixels[b*n..(b+1)*n],"all40 physical work lanes match independently");}burst_draw(&r,&o);
+ for(row,lane)in[(2,2),(6,2),(7,2),(7,3),(8,2),(8,3),(9,2),(9,3),(10,2),(11,2),(11,3)]{let v=wire(row,lane);let y=180+row*72+lane*18;let before=[pixels[y*1080..(y+18)*1080].to_vec(),pixels[n+y*1080..n+(y+18)*1080].to_vec()];d.real.wire_row(row,lane,&v.iter().map(|v|(*v,8)).collect::<Vec<_>>());for b in 0..2{assert!(before[b]==pixels[b*n+y*1080..b*n+(y+18)*1080],"physical IO and gate fields full width");}burst_draw(&r,&o);}
+ for i in 0..4{let saved=o.old.target.unwrap();let p=o.old.target.as_mut().unwrap();match i{0=>p.older_transaction=2,1=>p.newer_transaction=5,2=>p.peer.node=1,_=>p.peer.port=8};burst_draw(&r,&o);assert_eq!(wire(7,2),[u32::MAX;4],"wrong pair cannot label IO");assert_eq!(wire(9,2),[u32::MAX;5]);assert_eq!(wire(10,2),[u32::MAX;8]);assert_eq!(wire(13,0)[3],0,"raw work stays independent");o.old.target=Some(saved);}o.old.target.as_mut().unwrap().publication.as_mut().unwrap().transaction=3;burst_draw(&r,&o);assert_eq!(wire(7,3),[u32::MAX;4]);o.old.target.as_mut().unwrap().publication=None;burst_draw(&r,&o);assert_eq!(wire(7,2),[1,2,3,4],"pending pair still binds prearm IO");assert_eq!(wire(9,2),[u32::MAX,u32::MAX,u32::MAX,u32::MAX,1]);
+ BURST_OPS.with(|v|v.set(Some([1,1u64<<32,u64::MAX,0,5,6,23])));burst_draw(&r,&o);assert_eq!(wire(8,2),[1,u32::MAX,u32::MAX,0,5,6,23],"raw operation duration ticks never truncate");BURST_OPS.with(|v|v.set(None));burst_draw(&r,&o);assert_eq!(wire(8,2),[u32::MAX;7]);BURST_OPS.with(|v|v.set(Some([1,2,3,4,5,6,23])));
+ o.prearmio.as_mut().unwrap().first_parts=Some([0;4]);burst_draw(&r,&o);assert_eq!(wire(7,2),[0;4],"known zero costs remain zero");r.registry_paint.ticks=None;burst_draw(&r,&o);assert_eq!(wire(8,3),[7,u32::MAX]);r.registry_paint.ticks=Some(33);
+ o.prearmio.as_mut().unwrap().first_parts=None;burst_draw(&r,&o);assert_eq!(wire(7,2),[u32::MAX;4]);assert_eq!(wire(7,3),[11,12,13,14]);assert_eq!(wire(26,2),[1,1,0,1,1]);r.hz=0;burst_draw(&r,&o);assert_eq!(wire(7,3),[u32::MAX;4]);assert_eq!(wire(13,0)[0],u32::MAX);assert_eq!(wire(13,0)[6],0x89ab0049);r.hz=1000000;
+ o.work.as_mut().unwrap().headers[15]=None;burst_draw(&r,&o);assert!(!d.wires.borrow().iter().any(|(r,l,_)|(*r,*l)==(16,3)),"work storage holes are not compacted");assert_eq!(wire(17,0)[3],16);o.prearmio=None;o.work=None;o.old.target=None;burst_draw(&r,&o);assert_eq!(wire(2,2),[0,0,u32::MAX,u32::MAX,u32::MAX,u32::MAX,u32::MAX]);assert_eq!(wire(7,2),[u32::MAX;4]);let old=pixels.to_vec();pixels.fill(0);burst_draw(&r,&o);assert!(old==pixels,"missing data clears stale costs and work");assert!(&pixels[..n]==&pixels[n..]);}
+'''
+    code=base.base.insert_startup_checks(code,extra);path.write_text(code)
+    if capture:=os.getenv('SUNFISH_BURST_CAPTURE'):
+     d=Path(capture);d.mkdir(parents=True,exist_ok=True);shutil.copy2(path,d/'panel.rs');args=list(args)+['--emit',f'link,dep-info={d/"panel.d"}']
+   z=original(args,*a,**kw)
+   if args[0]=='rustc'and os.getenv('SUNFISH_BURST_CAPTURE'):shutil.copy2(args[args.index('-o')+1],Path(os.environ['SUNFISH_BURST_CAPTURE'])/'panel')
+   return z
+  with patch.object(base.subprocess,'run',side_effect=compile_child):base.Panel('test_registry_flow').test_registry_flow()
+if __name__=='__main__':unittest.main()

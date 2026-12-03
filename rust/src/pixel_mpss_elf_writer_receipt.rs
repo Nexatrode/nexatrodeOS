@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* BURST_COSTS_BEGIN */
+#[cfg(feature="sunfish-registry-burst-costs")]
+#[path="pixel_mpss_registry_burst_costs.rs"]mod burst_costs;
+/* BURST_COSTS_END */
 /* REGISTRY_FLOW_BEGIN */
 #[cfg(feature="sunfish-skip-registry-flow")]
 #[path="pixel_mpss_skip_registry_flow.rs"]mod registry_flow;
@@ -96,6 +100,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* BURST_COSTS_BEGIN */
+        #[cfg(feature="sunfish-registry-burst-costs")]
+        {self.show_registry_burst_costs(d,owner);return;}
+/* BURST_COSTS_END */
 /* REGISTRY_FLOW_BEGIN */
         #[cfg(feature="sunfish-skip-registry-flow")]
         {self.show_skip_registry_flow(d,owner);return;}
