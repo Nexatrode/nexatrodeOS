@@ -29,6 +29,9 @@ use core::{
 /// `pointer` must retain a readable4KiB page with no concurrent CPU/device
 /// writer. The caller proves Normal-NC mapping and retains the
 /// surrounding full-domain validation and barriers. Each pair stays in-page.
+/* TABLE_BURSTS_BEGIN */
+#[cfg(not(feature = "sunfish-smmu-normal-nc-table-bursts"))]
+/* TABLE_BURSTS_END */
 #[cfg(feature = "sunfish-smmu-normal-nc-table-pairs")]
 #[inline(never)]
 unsafe fn verify_normal_nc_table_pairs(
@@ -49,6 +52,32 @@ unsafe fn verify_normal_nc_table_pairs(
     Ok(())
 }
 
+/* TABLE_BURSTS_BEGIN */
+#[cfg(feature = "sunfish-smmu-normal-nc-table-bursts")]
+#[path = "sunfish_smmu_table_bursts.rs"]
+mod table_bursts;
+
+/// Same retained Normal-NC RAM obligation as the serial pair comparator.
+/// On corruption, up to three further pairs in the current64-byte group may
+/// be read before Error::Tables. No next group or external action follows.
+/// # Safety
+/// The full page must remain readable and Normal-NC with no concurrent
+/// CPU/device writer throughout retention. Never pass an MMIO mapping.
+#[cfg(feature = "sunfish-smmu-normal-nc-table-bursts")]
+#[inline(never)]
+unsafe fn verify_normal_nc_table_pairs(
+    pointer: *const u64,
+    expected: &[u64; LPAE_ENTRIES_PER_TABLE],
+) -> Result<(), Error> {
+    if pointer.is_null() || pointer as usize % 16 != 0 { return Err(Error::Tables); }
+    const { assert!(LPAE_ENTRIES_PER_TABLE == 512); }
+    table_bursts::verify_pairs(expected, |pair| {
+        // SAFETY: guard rejects null/misalignment; kernel reads0..255 once,
+        // ascending and wholly within the retained4KiB stable RAM page.
+        unsafe { pointer.cast::<u128>().add(pair).read_volatile() }
+    }).then_some(()).ok_or(Error::Tables)
+}
+/* TABLE_BURSTS_END */
 pub const PAGE_BYTES: usize = 4096;
 /// The stable cold census observed banks 0..3 retained and bank 4 eligible.
 /// Every boot still verifies no route reference, SCTLR.M=0 and no ASID conflict.

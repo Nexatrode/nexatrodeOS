@@ -2,9 +2,11 @@
 from pathlib import Path
 import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
+from sunfish_registry_table_bursts_source_test import TABLE_PATHS, without_tables
 BASE='90498f79'
-BURST_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_registry_burst_costs.rs'}
+BURST_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_registry_burst_costs.rs'} | TABLE_PATHS
 def without_burst(s):
+ s=without_tables(s)
  s=re.sub(r'/\* BURST_COSTS_BEGIN \*/\n.*?/\* BURST_COSTS_END \*/\n','',s,flags=re.S)
  return re.sub(r'# BURST_COSTS_BEGIN\n.*?# BURST_COSTS_END\n','',s,flags=re.S)
 class Boundary(unittest.TestCase):

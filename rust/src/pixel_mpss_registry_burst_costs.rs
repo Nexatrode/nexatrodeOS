@@ -2,7 +2,12 @@
 use super::*;
 impl RuntimeDomain {
  pub(super) fn show_registry_burst_costs(&self,d:&Display,owner:&ModemOwner) {
-  for row in 2..=28{d.replace_line(row,"");}d.replace_line(1,"REGISTRY BURST COSTS");
+  for row in 2..=28{d.replace_line(row,"");}/* TABLE_BURSTS_BEGIN */
+  #[cfg(feature="sunfish-registry-table-bursts")]
+  d.replace_line(1,"REGISTRY TABLE BURSTS");
+  #[cfg(not(feature="sunfish-registry-table-bursts"))]
+/* TABLE_BURSTS_END */
+d.replace_line(1,"REGISTRY BURST COSTS");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);let span=|t|self.time_from_us(Some(0),t);
   let wire=|row,lane,v:&[u32]|{let mut fields=[(0,8);8];for(i,n)in v.iter().enumerate(){fields[i]=(*n,8);}d.wire_row(row,lane,&fields[..v.len()]);};
   let s=owner.service_registry_trace();let registry=owner.registry_window_trace();let prior=registry.predecessor;let fifo=prior.and(owner.registry_reply_fifo());let receipt=fifo.and_then(|f|f.completion);
