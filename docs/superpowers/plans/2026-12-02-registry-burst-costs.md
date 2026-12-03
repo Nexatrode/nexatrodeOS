@@ -26,5 +26,5 @@ Main/no devices; preserve136parent artifacts/prior workspaces. No clock,IO,captu
 
 - [x] Physical fixture RED→GREEN and negative display controls.
 - [x] Source inverse, full suites/replays, native/frame/selected stack.
-- [ ] One fresh final review and one Important fix pass if required.
+- [x] One fresh final review and one Important fix pass if required.
 - Final gate: package/304capability/SDK,commit+pushmain,clean ELF identity,136parent preservation,seal+independent proof; manual command only after all PASS.
