@@ -4,7 +4,10 @@ import io,re,subprocess,tarfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='c837ad37d7b7c18443de9f4eb7c1d5d24fa08f2c'
 ACK_PATHS={'rust/Cargo.toml','rust/src/qcom_glink_qmi.rs','rust/src/qcom_tx4_credit_ack_turn.rs','rust/src/qcom_glink_fifo.rs','rust/src/pixel_mpss_elf_prerequisite_chain.rs','tests/sunfish_tx4_reuse_ack_turn_cases.rs','tests/sunfish_tx4_credit_ack_cases.rs'}
+from sunfish_fast_startup_outcome_source_test import FAST_PATHS,without_fast
+ACK_PATHS |= FAST_PATHS
 def without_credit_ack(s):
+ s=without_fast(s)
  s=re.sub(r'/\* TX4_CREDIT_ACK_BEGIN \*/\n.*?/\* TX4_CREDIT_ACK_END \*/\n','',s,flags=re.S)
  return re.sub(r'# TX4_CREDIT_ACK_BEGIN\n.*?# TX4_CREDIT_ACK_END\n','',s,flags=re.S)
 class Contract(unittest.TestCase):

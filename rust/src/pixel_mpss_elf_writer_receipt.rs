@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* FAST_OUTCOME_BEGIN */
+#[cfg(feature="sunfish-fast-startup-outcome")]
+#[path="pixel_mpss_fast_startup_outcome.rs"]mod fast_startup_outcome;
+/* FAST_OUTCOME_END */
 /* ELF_CHAIN_BEGIN */
 #[cfg(feature="sunfish-elf-prerequisite-chain")]
 #[path="pixel_mpss_elf_prerequisite_chain.rs"]mod prerequisite_chain;
@@ -108,6 +112,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* FAST_OUTCOME_BEGIN */
+        #[cfg(feature="sunfish-fast-startup-outcome")]
+        {self.show_fast_startup_outcome(d,owner);return;}
+/* FAST_OUTCOME_END */
 /* ELF_CHAIN_BEGIN */
         #[cfg(feature="sunfish-elf-prerequisite-chain")]
         {self.show_elf_prerequisite_chain(d,owner);return;}
