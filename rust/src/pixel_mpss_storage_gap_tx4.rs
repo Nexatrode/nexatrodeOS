@@ -2,6 +2,11 @@
 use super::*;
 impl RuntimeDomain{
  pub(super) fn show_storage_gap_tx4(&self,d:&Display,owner:&ModemOwner){
+/* STORAGE_BEGIN_BEGIN */
+  #[cfg(feature="sunfish-storage-begin-paint")]
+  d.replace_line(1,"STORAGE BEGIN DEFER");
+  #[cfg(not(feature="sunfish-storage-begin-paint"))]
+/* STORAGE_BEGIN_END */
 /* STORAGE_PAINT_BEGIN */
   #[cfg(feature="sunfish-storage-defer-paint")]
   d.replace_line(1,"STORAGE PAINT DEFER");

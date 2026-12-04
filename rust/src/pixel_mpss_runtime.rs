@@ -334,6 +334,11 @@ impl RuntimeDomain {
             // observed edge, after a successful bounded transport step.
             self.step_opening(state, pending & (1 << irq::GLINK_CHANNEL) != 0);
         }
+/* STORAGE_BEGIN_BEGIN */
+        #[cfg(feature="sunfish-storage-begin-paint")]
+        self.request_full_show(display,true);
+        #[cfg(not(feature="sunfish-storage-begin-paint"))]
+/* STORAGE_BEGIN_END */
         self.timed_show(display);
     }
 
@@ -915,6 +920,32 @@ impl RuntimeDomain {
         self.schedule_sample(3);
     }
 
+/* STORAGE_BEGIN_BEGIN */
+    #[cfg(feature="sunfish-storage-begin-paint")]
+    fn request_full_show(&mut self, display: &Display, repaint: bool) {
+/* STORAGE_PAINT_BEGIN */
+        #[cfg(feature="sunfish-storage-defer-paint")]
+        let repaint = self.registry_paint.request_full(repaint);
+/* STORAGE_PAINT_END */
+        #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
+        let repaint = if repaint {
+            let waiting = self.awaiting_first_oack_completion();
+            self.oack_paint_gate.allow(waiting, self.error != 0, counter(), self.hz)
+        } else { false };
+/* STORAGE_PAINT_BEGIN */
+        #[cfg(feature="sunfish-storage-defer-paint")]
+        let repaint = {
+            let busy = self.registry_display_busy();
+            if self.error == 0 && !repaint { false }
+            else { self.registry_paint.full(self.error,busy,repaint) }
+        };
+        #[cfg(not(feature="sunfish-storage-defer-paint"))]
+/* STORAGE_PAINT_END */
+        #[cfg(feature="sunfish-registry-defer-paint")]
+        let repaint = { let busy=self.registry_display_busy(); self.registry_paint.full(self.error,busy,repaint) };
+        if repaint { self.timed_show(display); }
+    }
+/* STORAGE_BEGIN_END */
     fn timed_show(&mut self, display: &Display) {
         #[cfg(feature = "sunfish-ipa-schedule-trace")]
         self.schedule_sample(7);
@@ -1309,6 +1340,12 @@ impl RuntimeDomain {
         };
         let repaint = diagnostic::should_repaint(self.error, badge,
             1 << irq::CONTINUATION_RECEIVE_CHANNEL, report_changed);
+/* STORAGE_BEGIN_BEGIN */
+        #[cfg(feature="sunfish-storage-begin-paint")]
+        self.request_full_show(display,repaint);
+        #[cfg(not(feature="sunfish-storage-begin-paint"))]
+        {
+/* STORAGE_BEGIN_END */
 /* STORAGE_PAINT_BEGIN */
         #[cfg(feature="sunfish-storage-defer-paint")]
         let repaint = self.registry_paint.request_full(repaint);
@@ -1330,6 +1367,9 @@ impl RuntimeDomain {
         #[cfg(feature="sunfish-registry-defer-paint")]
         let repaint = { let busy=self.registry_display_busy(); self.registry_paint.full(self.error,busy,repaint) };
         if repaint { self.timed_show(display); }
+/* STORAGE_BEGIN_BEGIN */
+        }
+/* STORAGE_BEGIN_END */
         #[cfg(feature = "sunfish-wlan-elf-registry-gap")]
         self.registry_gap.end_callback(counter());
         #[cfg(feature = "sunfish-ipa-schedule-trace")]
