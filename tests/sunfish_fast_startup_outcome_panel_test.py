@@ -35,6 +35,35 @@ class Panel(unittest.TestCase):
     code=code.replace('assert_eq!(values(3),[u32::MAX;3]);assert_eq!(&values(21)', 'assert_eq!(values(3),[u32::MAX;3]);assert_eq!(values(7),[u32::MAX,u32::MAX,u32::MAX,u32::MAX,u32::MAX,0]);assert_eq!(&values(21)')
     code=code.replace('assert_eq!(values(5),[u32::MAX;4]);','assert_eq!(values(5),[u32::MAX;4]);assert_eq!(values(7),[u32::MAX;6]);assert_eq!(values(8),[u32::MAX;6]);')
     code=code.replace(' println!("Actual outcome renderer passed:', ' let before=pixels.clone();pixels.fill(0);d.rows.borrow_mut().clear();r.show_fast_startup_outcome(&d,&o);assert_eq!(before,pixels,"missing evidence clears previous pixels");\n println!("Actual fast outcome renderer passed:')
+    # Distinct intervals catch swapped clock endpoints, not just row placement.
+    for old,new in [
+     ('queued:Some(210),published:Some(220),done:Some(230)','queued:Some(211),published:Some(240),done:Some(280)'),
+     ('queued:Some(310),published:Some(320),done:Some(330)','queued:Some(317),published:Some(340),done:Some(371)'),
+     ('assert_eq!(values(4),[100,110,120,130]);','assert_eq!(values(4),[100,111,140,180]);'),
+     ('assert_eq!(values(5),[200,210,220,230]);','assert_eq!(values(5),[200,217,240,271]);'),
+     ('[10,10,10,10,80,0]','[17,23,31,29,60,0]')]:
+     assert old in code,old
+     code=code.replace(old,new)
+    independence=r'''
+ // A prior MCFG observation cannot fabricate a post-completion request.
+ let saved_post=o.trace.elf_exchange.unwrap().first_tftp_request;
+ let saved_cap=o.cap;
+ {let m=o.cap.as_mut().unwrap().mcfg.as_mut().unwrap();m.received=Some(330);m.queued=Some(340);}
+ o.trace.elf_exchange.as_mut().unwrap().first_tftp_request=None;
+ d.rows.borrow_mut().clear();r.show_fast_startup_outcome(&d,&o);
+ assert_eq!(values(9),[1;5]);
+ assert_eq!(values(22),[u32::MAX;4],"no accepted post-ELF request is unknown even with a real MCFG watch");
+ assert_eq!(values(23),[0x4a,0x18f,42,1,6,u32::MAX]);
+ assert_eq!(values(24),[230,240,u32::MAX,u32::MAX,420,430]);
+ // Conversely, a present post request does not manufacture an MCFG watch.
+ o.trace.elf_exchange.as_mut().unwrap().first_tftp_request=saved_post;o.cap=None;
+ d.rows.borrow_mut().clear();r.show_fast_startup_outcome(&d,&o);
+ assert_eq!(values(22),[7,1,0x4a,73]);
+ assert_eq!(values(23),[u32::MAX,0,u32::MAX,u32::MAX,u32::MAX,u32::MAX]);
+ assert_eq!(values(24),[u32::MAX;6]);assert_eq!(values(25),[u32::MAX;5]);o.cap=saved_cap;
+'''
+    assert code.count(' r.hz=0;')==1
+    code=code.replace(' r.hz=0;',independence+' r.hz=0;')
     p=Path(os.getenv('SUNFISH_BURST_CAPTURE',str(source.parent))).resolve();p.mkdir(parents=True,exist_ok=True);final=p/'panel.rs';final.write_text(code)
     args=[str(final)if str(q)==str(source)else q for q in args];out=args.index('-o')+1;args[out]=str(p/'panel');args+=['--emit',f'link,dep-info={p/"panel.d"}'];capture_final(args)
     return original(args,*a,**kw)
