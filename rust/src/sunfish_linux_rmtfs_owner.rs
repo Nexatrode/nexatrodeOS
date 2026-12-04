@@ -100,6 +100,12 @@ impl<I: Io> Owner<I> {
                     return Ok(server::Progress::Idle);
                 };
                 let (context, request) = self.adapter.request(self.generation, &handle)?;
+/* STORAGE_LEDGER_BEGIN */
+                #[cfg(feature="sunfish-storage-startup-ledger")]
+                if let Request::Storage(request)=request {
+                    self.storage_startup.dispatch(handle,s.trace_partition(request),s.trace_chunks(),self.rmtfs_event_clock);
+                }
+/* STORAGE_LEDGER_END */
                 s.begin(handle, context, request)
                     .map_err(Error::LinuxRmtfs)?;
             }
@@ -110,6 +116,10 @@ impl<I: Io> Owner<I> {
         })();
         let progress = match result {
             Ok(p) => {
+/* STORAGE_LEDGER_BEGIN */
+                #[cfg(feature="sunfish-storage-startup-ledger")]
+                if let Some(h)=s.active_handle() {self.storage_startup.progress(h,s.trace_chunks());}
+/* STORAGE_LEDGER_END */
                 self.stopped = false;
                 p
             }
@@ -129,8 +139,16 @@ impl<I: Io> Owner<I> {
                     && report.active_write == Some(false)
                     && report.active_sectors_total == Some(4094);
                 let success = s.response().unwrap().is_success();
+/* STORAGE_LEDGER_BEGIN */
+                #[cfg(feature="sunfish-storage-startup-ledger")]
+                self.storage_startup.ready(handle,s.response().unwrap().reply(),self.rmtfs_event_clock);
+/* STORAGE_LEDGER_END */
                 match self.queue_reply_inner(&handle, s.response().unwrap().reply(), irqs) {
                     Ok(()) => {
+/* STORAGE_LEDGER_BEGIN */
+                        #[cfg(feature="sunfish-storage-startup-ledger")]
+                        self.storage_startup.queued(handle,self.rmtfs_event_clock);
+/* STORAGE_LEDGER_END */
                         if track {
                             self.rmtfs_large_reply = Some(handle);
                             self.rmtfs_large_reply_flags |= 1 | (u32::from(success) << 4);

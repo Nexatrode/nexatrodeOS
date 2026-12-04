@@ -132,6 +132,20 @@ def inspect(elf):
         raise ValueError('selected persistent entry does not call initialization implementation/thunk')
     frames['construct'] = pick(lambda n: n.endswith('pixel_mpss_runtime::construct_runtime'), True)
     frames['begin'] = pick(lambda n: n.endswith('pixel_mpss_runtime::begin_prepared_runtime'), True)
+    frames['storage_prepare'] = pick(lambda n: 'RuntimeDomain>::prepare_storage_startup_stage' in n, True)
+    frames['storage_capture_construct'] = pick(lambda n: 'storage_trace::Capture>::new' in n, True)
+    frames['storage_attach'] = pick(lambda n: 'qcom_modem_owner::Owner<' in n and n.endswith('>::attach_linux_ipa_retained'), True) if frames['storage_prepare'] is not None else None
+    if frames['storage_prepare'] is not None:
+        target = frames['storage_prepare']['address']
+        if not re.search(r'\bbl\s+' + re.escape(target) + r'(?:\s|$)', frames['opening']['disassembly']):
+            raise ValueError('storage promotion helper is not on selected opening caller path')
+        capture, attach = frames['storage_capture_construct'], frames['storage_attach']
+        if attach is None or not re.search(r'\bbl\s+' + re.escape(attach['address']) + r'(?:\s|$)', frames['storage_prepare']['disassembly']):
+            raise ValueError('storage owner constructor is not on selected promotion path')
+        if capture is None or not re.search(r'\bbl\s+' + re.escape(capture['address']) + r'(?:\s|$)', attach['disassembly']):
+            raise ValueError('storage capture constructor is not on selected promotion path')
+    elif frames['storage_capture_construct'] is not None:
+        raise ValueError('storage capture constructor requires measured promotion outline')
     split = frames['construct'] is not None and frames['begin'] is not None
     if (frames['construct'] is None) != (frames['begin'] is None):
         raise ValueError('partial handoff split')
@@ -143,8 +157,14 @@ def inspect(elf):
     else:
         construct = outer + max(get('take'), get('start_live'))
         begin = outer + get('opening') + get('transfer')
+    promotion = 0
+    if frames['storage_prepare'] is not None:
+        if not split:
+            raise ValueError('storage promotion outline requires existing runtime handoff split')
+        promotion = outer + get('begin') + get('opening') + get('storage_prepare') + get('storage_attach') + get('storage_capture_construct')
     return {'frames': frames, 'split': split, 'known_construction_bytes': construct,
-            'known_begin_transfer_bytes': begin, 'known_peak_bytes': max(construct, begin),
+            'known_storage_promotion_bytes': promotion,
+            'known_begin_transfer_bytes': begin, 'known_peak_bytes': max(construct, begin, promotion),
             'scope': 'Selected nested frame regression budget; excludes TLS, indirect calls and other descendants; not whole-program WCS.'}
 
 

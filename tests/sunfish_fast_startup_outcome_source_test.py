@@ -4,7 +4,10 @@ import io,re,subprocess,tarfile,unittest,tomllib
 ROOT=Path(__file__).resolve().parents[1]
 BASE='844e24789d0872c6a245380374dc5c96c4735788'
 FAST_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_fast_startup_outcome.rs'}
+from sunfish_storage_startup_source_test import STORAGE_PATHS,without_storage
+FAST_PATHS |= STORAGE_PATHS
 def without_fast(s):
+ s=without_storage(s)
  s=re.sub(r'/\* FAST_OUTCOME_BEGIN \*/\n.*?/\* FAST_OUTCOME_END \*/\n','',s,flags=re.S)
  return re.sub(r'# FAST_OUTCOME_BEGIN\n.*?# FAST_OUTCOME_END\n','',s,flags=re.S)
 class Contract(unittest.TestCase):

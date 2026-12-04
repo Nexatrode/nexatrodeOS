@@ -10,6 +10,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 [features]
 # METADATA_WORDS_BEGIN
 # ELF_CHAIN_BEGIN
+# STORAGE_LEDGER_BEGIN
+sunfish-storage-startup-ledger = ["sunfish-fast-startup-outcome"]
+# STORAGE_LEDGER_END
 # FAST_OUTCOME_BEGIN
 sunfish-fast-startup-outcome = ["sunfish-tx4-credit-ack-turn"]
 # FAST_OUTCOME_END

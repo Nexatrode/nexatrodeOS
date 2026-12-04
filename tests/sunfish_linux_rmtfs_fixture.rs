@@ -702,4 +702,8 @@ mod linuxrmtfs {
 
     #[cfg(feature = "sunfish-linux-rmtfs")]
     include!("sunfish_linux_rmtfs_server_cases.rs");
+/* STORAGE_LEDGER_BEGIN */
+    #[cfg(feature = "sunfish-storage-startup-ledger")]
+    include!("sunfish_storage_startup_cases.rs");
+/* STORAGE_LEDGER_END */
 }

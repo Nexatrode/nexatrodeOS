@@ -297,6 +297,15 @@ impl<'a, I: Io> Server<'a, I> {
         self.busy = false;
         Ok(())
     }
+/* STORAGE_LEDGER_BEGIN */
+    #[cfg(feature="sunfish-storage-startup-ledger")]
+    pub(crate) fn trace_chunks(&self)->u64 {self.chunks}
+    #[cfg(feature="sunfish-storage-startup-ledger")]
+    pub(crate) fn trace_partition(&self,r:StorageRequest<'_>)->Option<Partition> {
+        match r {StorageRequest::Open(p)=>Some(p),
+            StorageRequest::Close{handle}|StorageRequest::Allocate{handle,..}|StorageRequest::DeviceError{handle}|StorageRequest::ReadWrite{handle,..}=>self.file(handle).and_then(|i|self.files[i].map(|f|f.partition))}
+    }
+/* STORAGE_LEDGER_END */
     pub(crate) fn active_handle(&self) -> Option<RequestHandle> {
         self.job.as_ref().map(|j| j.handle)
     }

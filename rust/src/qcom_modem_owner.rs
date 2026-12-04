@@ -1,6 +1,13 @@
 //! Serialized modem transport owner: bounded work, retained fault state, IRQs.
 //! Native attachment must consume the actual authenticated channel handoff.
 #![forbid(unsafe_code)]
+/* STORAGE_LEDGER_BEGIN */
+#[cfg(feature="sunfish-storage-startup-ledger")]
+#[path="qcom_owner_storage_trace.rs"]
+pub(crate) mod storage_trace;
+#[cfg(feature="sunfish-storage-startup-ledger")]
+pub use storage_trace::{StorageStartupTrace, StorageRecord, StorageVector};
+/* STORAGE_LEDGER_END */
 /* ELF_BOUNDED_RESERVE_BEGIN */
 #[cfg(feature="sunfish-elf-bounded-reserve")]
 #[path="qcom_owner_elf_bounded.rs"]
@@ -1028,6 +1035,10 @@ mod tftp_timing_tests {
 }
 
 pub struct Owner<I> {
+/* STORAGE_LEDGER_BEGIN */
+    #[cfg(feature="sunfish-storage-startup-ledger")]
+    storage_startup: storage_trace::Capture,
+/* STORAGE_LEDGER_END */
     #[cfg(feature = "sunfish-linux-rmtfs")]
     linux_rmtfs_id: Option<u64>,
     #[cfg(feature = "sunfish-linux-rmtfs")]
@@ -1369,6 +1380,10 @@ impl<I: Io> Owner<I> {
             #[cfg(feature = "sunfish-linux-rmtfs")]
             linux_rmtfs_id: None,
             #[cfg(feature = "sunfish-linux-rmtfs")]
+/* STORAGE_LEDGER_BEGIN */
+            #[cfg(feature="sunfish-storage-startup-ledger")]
+            storage_startup: storage_trace::Capture::new(),
+/* STORAGE_LEDGER_END */
             rmtfs_large_reply: None,
             #[cfg(feature = "sunfish-linux-rmtfs")]
             rmtfs_large_reply_flags: 0,
@@ -1606,6 +1621,10 @@ impl<I: Io> Owner<I> {
     /// Bits: queued, fully published, GLINK RX_DONE, QRTR RESUME_TX, success.
     /// These are observational milestones, not proof of EFS interpretation.
     #[cfg(feature = "sunfish-linux-rmtfs")]
+/* STORAGE_LEDGER_BEGIN */
+    #[cfg(feature="sunfish-storage-startup-ledger")]
+    pub fn storage_startup_trace(&self)->&StorageStartupTrace {self.storage_startup.trace()}
+/* STORAGE_LEDGER_END */
     pub fn rmtfs_large_reply_flags(&self) -> u32 {
         self.rmtfs_large_reply_flags
     }
@@ -4003,6 +4022,10 @@ impl<I: Io> Owner<I> {
             }
             if let Receive::Session(Event::Request(handle)) = rx {
                 let (context, request) = self.adapter.request(self.generation, &handle)?;
+/* STORAGE_LEDGER_BEGIN */
+                #[cfg(feature="sunfish-storage-startup-ledger")]
+                if let Request::Storage(request)=request {self.storage_startup.accept(handle,context,request,self.rmtfs_event_clock);}
+/* STORAGE_LEDGER_END */
                 #[cfg(feature = "sunfish-linux-ipa-qmi")]
                 let ipa_request = (context.service == Service::IpaServer).then_some(context.message_id);
                 if context.service == Service::ServiceRegistry {
@@ -4071,6 +4094,10 @@ impl<I: Io> Owner<I> {
                 progress.requests += 1;
             }
             if let Receive::Session(Event::ReplyRxDone(handle)) = rx {
+/* STORAGE_LEDGER_BEGIN */
+                #[cfg(feature="sunfish-storage-startup-ledger")]
+                self.storage_startup.completed(handle,self.rmtfs_event_clock);
+/* STORAGE_LEDGER_END */
                 #[cfg(feature = "sunfish-wlan-elf-blocker-timing")]
                 if let Some(blocker) = self.service_registry_trace.elf.as_mut().and_then(|elf| elf.blocker.as_mut())
                     && blocker.handle == handle
@@ -4291,6 +4318,12 @@ impl<I: Io> Owner<I> {
                 { new_tftp_request = true; }
                 }
             }
+/* STORAGE_LEDGER_BEGIN */
+            #[cfg(feature="sunfish-storage-startup-ledger")]
+            if let Receive::Session(Event::QrtrControl(crate::qcom_qrtr_control::Event::ClientRemoved(port)))=rx {
+                self.storage_startup.closed(self.adapter.configuration().peer_node,port,self.rmtfs_event_clock);
+            }
+/* STORAGE_LEDGER_END */
             if matches!(rx, Receive::Session(Event::QrtrControl(_))) {
                 progress.controls += 1;
             }
@@ -4472,6 +4505,12 @@ impl<I: Io> Owner<I> {
                 self.rmtfs_large_reply_flags |= 2;
                 self.mark_rmtfs_event(1);
             }
+/* STORAGE_LEDGER_BEGIN */
+            #[cfg(feature="sunfish-storage-startup-ledger")]
+            for h in self.storage_startup.publication_candidates().into_iter().flatten() {
+                if self.adapter.reply_fully_published(&h) {self.storage_startup.published(h,self.rmtfs_event_clock);}
+            }
+/* STORAGE_LEDGER_END */
             let tx_progress = matches!(
                 tx,
                 Transmit::Session(_)

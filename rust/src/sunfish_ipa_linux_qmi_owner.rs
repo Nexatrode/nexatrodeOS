@@ -791,6 +791,10 @@ impl<I: Io> Owner<I> {
             return Err((error.into(), adapter));
         }
         Ok(Self {
+/* STORAGE_LEDGER_BEGIN */
+            #[cfg(feature="sunfish-storage-startup-ledger")]
+            storage_startup: super::storage_trace::Capture::new(),
+/* STORAGE_LEDGER_END */
 /* MCFG_QUEUED_TURN_BEGIN */
             #[cfg(feature="sunfish-mcfg-queued-turn")]
             mcfg_queued_enabled: false,

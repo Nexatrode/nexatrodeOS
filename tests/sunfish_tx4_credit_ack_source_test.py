@@ -19,7 +19,7 @@ class Contract(unittest.TestCase):
   base=set(subprocess.check_output(['git','ls-tree','-r','--name-only',BASE],text=True).splitlines());current=set(subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard'],text=True).splitlines());is_rust=lambda f:f.endswith('.rs')or Path(f).name=='Cargo.toml';changed={f for f in subprocess.check_output(['git','diff','--name-only',BASE],text=True).splitlines()if is_rust(f)}|{f for f in current-base if is_rust(f)};self.assertEqual(changed,ACK_PATHS);self.assertFalse({f for f in base-current if is_rust(f)})
  def test_no_new_state_or_check_changes(self):
   for n in ['rust/src/sunfish_ipa_smem_native.rs','rust/src/sunfish_smmu_native.rs','rust/src/sunfish_mpss_linux_glink.rs','rust/src/sunfish_mpss_linux_transport_native.rs','rust/src/qcom_modem_owner.rs']:
-   self.assertEqual((ROOT/n).read_bytes(),subprocess.check_output(['git','show',BASE+':'+n]),n)
+   self.assertEqual(without_fast((ROOT/n).read_text()).encode(),subprocess.check_output(['git','show',BASE+':'+n]),n)
   s=(ROOT/'rust/src/qcom_tx4_credit_ack_turn.rs').read_text()
   for bad in ['unsafe','clock(','registry_window','first_server_check_clock','registry_publication.mask &']:self.assertNotIn(bad,s)
   self.assertLess(s.index('registry_grant_turn_used = true'),s.index('registry_publication.mask |='))

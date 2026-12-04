@@ -1,6 +1,11 @@
 //! Same-boot post-auth GLINK/QRTR runtime. This stage stops at bounded service
 //! discovery; it never publishes or serves WLAN firmware.
 use super::*;
+/* STORAGE_LEDGER_BEGIN */
+#[cfg(feature="sunfish-storage-startup-ledger")]
+#[path="pixel_mpss_storage_stage.rs"]
+mod storage_stage;
+/* STORAGE_LEDGER_END */
 use core::mem::ManuallyDrop;
 use personal_os_rust_server::qcom_glink_fifo::{BootDrive, BootIo, BootPhase, BootTransport};
 use personal_os_rust_server::{
@@ -394,6 +399,15 @@ impl RuntimeDomain {
     }
 
     fn promote(&mut self, state: &mut Startup) -> Result<(), u32> {
+/* STORAGE_LEDGER_BEGIN */
+        #[cfg(feature="sunfish-storage-startup-ledger")]
+        {
+            self.prepare_storage_startup_stage()?;
+            self.activate_services(state)?;
+            self.service_owner(state)?;
+            return Ok(());
+        }
+/* STORAGE_LEDGER_END */
         let Some(Stage::Opening(opening)) = self.stage.take() else {
             return Err(0x30);
         };
