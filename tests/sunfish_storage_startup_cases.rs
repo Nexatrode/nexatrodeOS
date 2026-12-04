@@ -169,3 +169,42 @@ fn storage_ledger_queue_backpressure_retains_ready_result_without_replay() {
     r.success(second);
     assert_eq!((r.s.report().requests,r.s.report().chunks),counts);
 }
+
+#[test]
+fn storage_ledger_post_copy_validation_fault_retains_successful_chunks() {
+    let mut observed_completed_copy=false;
+    for after in 1..=5 {
+        let sim=Sim::new();let(c,src,mut dst)=shadows();let mut r=SrRig::new(&sim,c,&src,&mut dst);
+        let h=r.open(b"/boot/modem_fs1");
+        {let mut state=sim.0.borrow_mut();state.observe_after_write=Some(after);state.wrote=false;}
+        let mut v=vec![1];for n in [0,r::BUFFER_PA as u32,1]{v.extend(n.to_le_bytes());}
+        r.t.enqueue(&lo_packet(1,20,0x4000,true,&lo_message(0,3,123,
+            &[(1,&h.to_le_bytes()),(2,&[0]),(3,&v),(4,&[0])])));
+        assert!(r.drive().is_err());
+        let report=r.s.report();let e=r.t.owner.storage_startup_trace().records[1].unwrap();
+        assert_eq!(e.chunks,report.chunks,"successful counter must survive final validation failure at {after}");
+        observed_completed_copy |= report.chunks==1;
+        assert_eq!(e.flags,3);assert_eq!((e.result,e.queued,e.published,e.done),(None,None,None,None));
+        assert!(report.failed);assert_eq!(sim.count("write"),1);
+    }
+    assert!(observed_completed_copy,"must reach a fault after a known successful copy");
+}
+
+#[test]
+fn storage_ledger_queue_commit_survives_schedule_failure_without_fake_publication() {
+    let sim=Sim::new();let(c,src,mut dst)=shadows();let mut r=SrRig::new(&sim,c,&src,&mut dst);
+    let h=r.open(b"/boot/modem_fs1");
+    let mut v=vec![1];for n in [0,r::BUFFER_PA as u32,1]{v.extend(n.to_le_bytes());}
+    r.t.enqueue(&lo_packet(1,20,0x4000,true,&lo_message(0,3,123,
+        &[(1,&h.to_le_bytes()),(2,&[0]),(3,&v),(4,&[0])])));
+    r.t.owner.notified(8,&mut r.t.irqs).unwrap();
+    assert_eq!(r.t.owner.dispatch_linux_rmtfs_step(&mut r.s,&mut r.t.irqs).unwrap(),SP::Progress);
+    assert_eq!(r.s.step().unwrap(),server::Progress::ReplyReady);
+    r.t.owner.test_clear_queue_schedule();r.t.irqs.fail_schedule=true;
+    assert_eq!(r.t.owner.dispatch_linux_rmtfs_step(&mut r.s,&mut r.t.irqs),Err(OwnerError::Schedule));
+    let e=r.t.owner.storage_startup_trace().records[1].unwrap();
+    assert_eq!(e.flags,15,"successful adapter queue is independent of later scheduling");
+    assert_eq!((e.result,e.error,e.chunks),(Some(0),Some(0),1));
+    assert_eq!((e.published,e.done),(None,None));assert!(r.s.report().failed);
+    assert!(r.t.owner.pending_request().is_none());
+}

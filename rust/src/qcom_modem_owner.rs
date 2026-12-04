@@ -1379,11 +1379,11 @@ impl<I: Io> Owner<I> {
             adapter,
             #[cfg(feature = "sunfish-linux-rmtfs")]
             linux_rmtfs_id: None,
-            #[cfg(feature = "sunfish-linux-rmtfs")]
 /* STORAGE_LEDGER_BEGIN */
             #[cfg(feature="sunfish-storage-startup-ledger")]
             storage_startup: storage_trace::Capture::new(),
 /* STORAGE_LEDGER_END */
+            #[cfg(feature = "sunfish-linux-rmtfs")]
             rmtfs_large_reply: None,
             #[cfg(feature = "sunfish-linux-rmtfs")]
             rmtfs_large_reply_flags: 0,
@@ -1618,13 +1618,13 @@ impl<I: Io> Owner<I> {
     pub fn in_flight(&self) -> usize {
         self.adapter.in_flight()
     }
-    /// Bits: queued, fully published, GLINK RX_DONE, QRTR RESUME_TX, success.
-    /// These are observational milestones, not proof of EFS interpretation.
-    #[cfg(feature = "sunfish-linux-rmtfs")]
 /* STORAGE_LEDGER_BEGIN */
     #[cfg(feature="sunfish-storage-startup-ledger")]
     pub fn storage_startup_trace(&self)->&StorageStartupTrace {self.storage_startup.trace()}
 /* STORAGE_LEDGER_END */
+    /// Bits: queued, fully published, GLINK RX_DONE, QRTR RESUME_TX, success.
+    /// These are observational milestones, not proof of EFS interpretation.
+    #[cfg(feature = "sunfish-linux-rmtfs")]
     pub fn rmtfs_large_reply_flags(&self) -> u32 {
         self.rmtfs_large_reply_flags
     }
@@ -3754,6 +3754,10 @@ impl<I: Io> Owner<I> {
             ) => return Err(error.into()),
             Err(error) => return Err(self.stop(error.into())),
         }
+/* STORAGE_LEDGER_BEGIN */
+        #[cfg(feature="sunfish-storage-startup-ledger")]
+        self.storage_startup.queued(*handle,self.rmtfs_event_clock);
+/* STORAGE_LEDGER_END */
         for slot in &mut self.requests {
             if slot.as_ref() == Some(handle) {
                 *slot = None;

@@ -37,6 +37,12 @@ mod linuxrmtfs {
         bytes: Vec<u8>,
         calls: Vec<(&'static str, usize, usize)>,
         reply: [u64; 8],
+/* STORAGE_LEDGER_BEGIN */
+        #[cfg(feature="sunfish-storage-startup-ledger")]
+        observe_after_write: Option<usize>,
+        #[cfg(feature="sunfish-storage-startup-ledger")]
+        wrote: bool,
+/* STORAGE_LEDGER_END */
         fail: Option<&'static str>,
         panic: Option<&'static str>,
         revoke: Option<&'static str>,
@@ -50,6 +56,12 @@ mod linuxrmtfs {
                 bytes: vec![0xa5; r::BUFFER_BYTES as usize],
                 calls: vec![],
                 reply: [0; 8],
+/* STORAGE_LEDGER_BEGIN */
+                #[cfg(feature="sunfish-storage-startup-ledger")]
+                observe_after_write: None,
+                #[cfg(feature="sunfish-storage-startup-ledger")]
+                wrote: false,
+/* STORAGE_LEDGER_END */
                 fail: None,
                 panic: None,
                 revoke: None,
@@ -77,6 +89,10 @@ mod linuxrmtfs {
     impl Io for Sim {
         fn observe(&mut self) -> Result<r::Observation, Fault> {
             self.effect("observe", 0, 0)?;
+/* STORAGE_LEDGER_BEGIN */
+            #[cfg(feature="sunfish-storage-startup-ledger")]
+            {let mut state=self.0.borrow_mut();if state.wrote {if let Some(n)=state.observe_after_write.as_mut(){*n-=1;if *n==0{return Err(Fault::Uncertain);}}}}
+/* STORAGE_LEDGER_END */
             Ok(self.0.borrow().observation)
         }
         fn zero(&mut self, at: u32, n: usize) -> Result<(), Fault> {
@@ -100,6 +116,10 @@ mod linuxrmtfs {
         }
         fn write(&mut self, at: u32, b: &[u8]) -> Result<(), Fault> {
             self.0.borrow_mut().bytes[at as usize..at as usize + b.len()].copy_from_slice(b);
+/* STORAGE_LEDGER_BEGIN */
+            #[cfg(feature="sunfish-storage-startup-ledger")]
+            {self.0.borrow_mut().wrote=true;}
+/* STORAGE_LEDGER_END */
             self.effect("write", at as usize, b.len())
         }
     }

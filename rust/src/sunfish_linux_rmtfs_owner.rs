@@ -114,12 +114,12 @@ impl<I: Io> Owner<I> {
             }
             s.step().map_err(Error::LinuxRmtfs)
         })();
-        let progress = match result {
-            Ok(p) => {
 /* STORAGE_LEDGER_BEGIN */
                 #[cfg(feature="sunfish-storage-startup-ledger")]
                 if let Some(h)=s.active_handle() {self.storage_startup.progress(h,s.trace_chunks());}
 /* STORAGE_LEDGER_END */
+        let progress = match result {
+            Ok(p) => {
                 self.stopped = false;
                 p
             }
@@ -145,10 +145,6 @@ impl<I: Io> Owner<I> {
 /* STORAGE_LEDGER_END */
                 match self.queue_reply_inner(&handle, s.response().unwrap().reply(), irqs) {
                     Ok(()) => {
-/* STORAGE_LEDGER_BEGIN */
-                        #[cfg(feature="sunfish-storage-startup-ledger")]
-                        self.storage_startup.queued(handle,self.rmtfs_event_clock);
-/* STORAGE_LEDGER_END */
                         if track {
                             self.rmtfs_large_reply = Some(handle);
                             self.rmtfs_large_reply_flags |= 1 | (u32::from(success) << 4);

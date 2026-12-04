@@ -25,11 +25,11 @@ No device commands. Work on main as explicitly requested; preserve all previous 
 
 **Interfaces:** Owner::storage_startup_trace()->&StorageStartupTrace; private Capture accepts an existing RequestHandle/Context/StorageRequest, resolved partition, existing Reply and successful queue/publication/receipt/close events. Server::trace_partition(StorageRequest)->Option<Partition> is pure. RuntimeDomain::show_storage_startup_ledger(&self,&Display,&ModemOwner) consumes only retained observations.
 
-- [ ] Write Owner integration cases and actual renderer expectations first; observe missing-capture behavior fail before implementation.
-- [ ] Implement bounded capture and tagged hooks, with phase/result/overflow/reuse/fault/unknown coverage GREEN and parent production inverse checks.
-- [ ] Run complete enabled Owner/IRQ/Core/off/model suites; same complete parent/enabled/off streams; functional hook/identity/display negative controls; actual private-data startup replay.
-- [ ] Build native ELF; measure actual allocation/construction/display and selected stack budget; produce independent read-only compiler/source proofs and preserve parent image.
-- [ ] One fresh whole-task final review; one combined Important RED→GREEN fix pass; ledger all rulings/deferred minors.
+- [x] Write Owner integration cases and actual renderer expectations first; observe missing-capture behavior fail before implementation.
+- [x] Implement bounded capture and tagged hooks, with phase/result/overflow/reuse/fault/unknown coverage GREEN and parent production inverse checks.
+- [x] Run complete enabled Owner/IRQ/Core/off/model suites; same complete parent/enabled/off streams; functional hook/identity/display negative controls; actual private-data startup replay.
+- [x] Build native ELF; measure actual allocation/construction/display and selected stack budget; produce independent read-only compiler/source proofs and preserve parent image.
+- [x] One fresh whole-task final review; one combined Important RED→GREEN fix pass; ledger all rulings/deferred minors.
 - [ ] Commit/push main; clean committed ELF rebuild identity; fresh pack/304capability/SDK/boot verification; immutable seal and independent final check.
 
 Expected: new profile native-storage-startup-ledger-v1/verify-final.py returns all_checks_passed true with no device actions and verified image SHA. Then provide the user the serial-scoped temporary fastboot boot command and settled panel title.
