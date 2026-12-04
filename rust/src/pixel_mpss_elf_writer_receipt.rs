@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+#[path="pixel_mpss_storage_gap_tx4.rs"]mod storage_gap_tx4;
+/* STORAGE_GAP_END */
 /* STARTUP_COSTS_BEGIN */
 #[cfg(feature="sunfish-startup-storage-costs")]
 #[path="pixel_mpss_storage_costs.rs"]mod storage_costs;
@@ -120,6 +124,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* STORAGE_GAP_BEGIN */
+        #[cfg(feature="sunfish-storage-interburst-work")]
+        {self.show_storage_gap_tx4(d,owner);return;}
+/* STORAGE_GAP_END */
 /* STARTUP_COSTS_BEGIN */
         #[cfg(feature="sunfish-startup-storage-costs")]
         {self.show_storage_costs(d,owner);return;}

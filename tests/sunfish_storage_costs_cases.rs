@@ -72,6 +72,10 @@ fn startup_costs_begin_failure_retains_only_the_validated_selected_handle(){
  let(mut config,src,mut dst)=shadows();config.generation=1;let[a,b,c,d]=&mut dst;let ram=RamShadow::new(config,src.each_ref().map(|v|v.as_slice()),[a,b,c,d].map(|v|v.as_mut_slice())).unwrap();let mut s=server::Server::attach(server::Configuration{generation:1,local:super::qcom_qmi_router::Address{node:1,port:0x4000},peer_node:0},r::Resources::attach(pool,ram.into_storage().unwrap()));let mut t=sr_transport();t.recycle_intents=true;t.owner.activate_linux_rmtfs(&mut s,&mut t.irqs).unwrap();
  for _ in 0..256{let p=t.owner.notified(8,&mut t.irqs).unwrap();let q=t.owner.dispatch_linux_rmtfs_step(&mut s,&mut t.irqs).unwrap();let output=t.drain();if p.received==0&&p.published==0&&!matches!(q,SP::Progress|SP::ReplyQueued)&&!output{break;}}
  t.enqueue(&lo_packet(1,9,0x4000,true,&lo_message(0,1,100,&[(1,b"/boot/modem_fs1")])));t.owner.notified(8,&mut t.irqs).unwrap();left.set(fail_at);assert!(t.owner.dispatch_linux_rmtfs_step(&mut s,&mut t.irqs).is_err());let e=t.owner.storage_startup_trace().records[0].unwrap();
+/* STORAGE_GAP_BEGIN */
+ #[cfg(feature="sunfish-storage-interburst-work")]
+ if fail_at==2{assert_eq!(e.gap.unwrap().steps,1);assert_eq!(e.gap.unwrap().delta(),None);}else{assert_eq!(e.gap,None);}
+/* STORAGE_GAP_END */
  if fail_at==2{assert_eq!(e.flags,3);let c=e.costs.expect("validated selected request must retain failed begin step");assert_eq!(c.steps,1);let n=c.native().unwrap();assert_eq!(n.calls,[2,0,0]);assert_eq!(n.failed,[1,0,0]);}else{assert_eq!(e.flags,1);assert_eq!(e.costs,None,"binding failure must not attach unauthenticated work");}buffer.guards();scratch.guards();
  }
 }

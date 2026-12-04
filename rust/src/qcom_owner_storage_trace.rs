@@ -18,6 +18,10 @@ pub struct StorageVector {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StorageRecord {
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+    pub gap:Option<crate::sunfish_linux_rmtfs::gap_work::GapWork>,
+/* STORAGE_GAP_END */
 /* STARTUP_COSTS_BEGIN */
 #[cfg(feature="sunfish-startup-storage-costs")]
     pub costs:Option<crate::sunfish_linux_rmtfs::costs::StepCosts>,
@@ -81,6 +85,12 @@ impl Capture {
         if let Some(i)=self.index(h){let r=self.0.trace.records[i].as_mut().unwrap();if r.flags&4==0{r.costs.get_or_insert_with(Default::default).observe(start,end,before,after);}}
     }
 /* STARTUP_COSTS_END */
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+    pub(crate) fn gap_step(&mut self,h:RequestHandle,s:Option<crate::sunfish_linux_rmtfs::gap_work::Snapshot>){
+        if let Some(i)=self.index(h){let r=self.0.trace.records[i].as_mut().unwrap();if r.flags&4==0{r.gap.get_or_insert_with(Default::default).step(s);}}
+    }
+/* STORAGE_GAP_END */
     fn index(&self, handle: RequestHandle) -> Option<usize> {
         self.0.live.iter().position(|h| *h == Some(handle))
     }

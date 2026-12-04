@@ -5,6 +5,10 @@ use crate::sunfish_linux_rmtfs as resource;
 use crate::sunfish_linux_rmtfs_server::{self as server, Server};
 
 impl<I: Io> Owner<I> {
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+    pub fn set_storage_runtime_snapshot(&mut self,s:Option<resource::gap_work::Snapshot>){self.storage_runtime_snapshot=s;}
+/* STORAGE_GAP_END */
     /// Make bounded forward progress without repeating the whole QRTR router
     /// between every bounded storage chunk. Each step still performs its own
     /// identity, lifecycle and storage validation. Yield immediately on a
@@ -137,6 +141,11 @@ impl<I: Io> Owner<I> {
             s.step().map_err(Error::LinuxRmtfs)
         })();
 /* STARTUP_COSTS_BEGIN */
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        if cost_live && let Some(h)=cost_handle{let end=self.rmtfs_event_clock.map(|c|c());self.storage_startup.cost_step(h,cost_start,end,cost_before,s.startup_costs());self.storage_startup.gap_step(h,self.storage_runtime_snapshot);}
+#[cfg(not(feature="sunfish-storage-interburst-work"))]
+/* STORAGE_GAP_END */
 #[cfg(feature="sunfish-startup-storage-costs")]
         if cost_live && let Some(h)=cost_handle{self.storage_startup.cost_step(h,cost_start,self.rmtfs_event_clock.map(|c|c()),cost_before,s.startup_costs());}
 /* STARTUP_COSTS_END */

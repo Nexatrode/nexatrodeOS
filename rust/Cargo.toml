@@ -10,6 +10,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 [features]
 # STARTUP_COSTS_BEGIN
 sunfish-startup-storage-costs = ["sunfish-storage-startup-ledger"]
+# STORAGE_GAP_BEGIN
+sunfish-storage-interburst-work = ["sunfish-startup-storage-costs"]
+# STORAGE_GAP_END
 # STARTUP_COSTS_END
 # METADATA_WORDS_BEGIN
 # ELF_CHAIN_BEGIN

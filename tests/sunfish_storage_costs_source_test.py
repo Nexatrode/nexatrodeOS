@@ -2,9 +2,12 @@
 from pathlib import Path
 import io,re,subprocess,tarfile,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1]
+from sunfish_storage_gap_source_test import GAP_PATHS,without_gaps
 BASE='ce9a90ef5b9df5b1d469ae2f0bfeb6f3c0d531a0'
 COST_PATHS={'rust/Cargo.toml','rust/src/sunfish_linux_rmtfs.rs','rust/src/sunfish_linux_rmtfs_native.rs','rust/src/sunfish_linux_rmtfs_server.rs','rust/src/sunfish_linux_rmtfs_owner.rs','rust/src/qcom_owner_storage_trace.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_storage_costs.rs','rust/src/sunfish_rmtfs_native_costs.rs','rust/src/sunfish_rmtfs_startup_costs.rs','tests/sunfish_linux_rmtfs_fixture.rs','tests/sunfish_rmtfs_startup_costs_test.rs','tests/sunfish_storage_costs_cases.rs'}
+COST_PATHS |= GAP_PATHS
 def without_costs(s):
+ s=without_gaps(s)
  s=re.sub(r'/\* STARTUP_COSTS_BEGIN \*/\n.*?/\* STARTUP_COSTS_END \*/\n','',s,flags=re.S)
  return re.sub(r'# STARTUP_COSTS_BEGIN\n.*?# STARTUP_COSTS_END\n','',s,flags=re.S)
 def body(s,key):

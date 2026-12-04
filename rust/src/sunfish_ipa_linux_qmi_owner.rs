@@ -791,6 +791,10 @@ impl<I: Io> Owner<I> {
             return Err((error.into(), adapter));
         }
         Ok(Self {
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+            storage_runtime_snapshot:None,
+/* STORAGE_GAP_END */
 /* STORAGE_LEDGER_BEGIN */
             #[cfg(feature="sunfish-storage-startup-ledger")]
             storage_startup: super::storage_trace::Capture::new(),

@@ -1035,6 +1035,10 @@ mod tftp_timing_tests {
 }
 
 pub struct Owner<I> {
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+    storage_runtime_snapshot:Option<crate::sunfish_linux_rmtfs::gap_work::Snapshot>,
+/* STORAGE_GAP_END */
 /* STORAGE_LEDGER_BEGIN */
     #[cfg(feature="sunfish-storage-startup-ledger")]
     storage_startup: storage_trace::Capture,
@@ -1377,6 +1381,10 @@ impl<I: Io> Owner<I> {
         adapter.revalidate(generation)?;
         Ok(Self {
             adapter,
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+            storage_runtime_snapshot:None,
+/* STORAGE_GAP_END */
             #[cfg(feature = "sunfish-linux-rmtfs")]
             linux_rmtfs_id: None,
 /* STORAGE_LEDGER_BEGIN */

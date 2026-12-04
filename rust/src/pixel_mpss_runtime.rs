@@ -156,6 +156,10 @@ pub(super) struct RuntimeDomain {
     #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
     oack_paint_gate: diagnostic::OackPaintGate,
     timing: diagnostic::TimingTrace,
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+    storage_gap_counters:personal_os_rust_server::sunfish_linux_rmtfs::gap_work::Counters,
+/* STORAGE_GAP_END */
     #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
     registration_prep_work: [u64; 6],
     #[cfg(feature = "sunfish-ipa-schedule-trace")]
@@ -266,6 +270,10 @@ impl RuntimeDomain {
             #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
             oack_paint_gate: diagnostic::OackPaintGate::default(),
             timing: diagnostic::TimingTrace::default(),
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+            storage_gap_counters:Default::default(),
+/* STORAGE_GAP_END */
             #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
             registration_prep_work: [0; 6],
             #[cfg(feature = "sunfish-ipa-schedule-trace")]
@@ -646,6 +654,11 @@ impl RuntimeDomain {
 /* RULESET_HANDOFF_END */
                 #[cfg(feature = "sunfish-ipa-schedule-trace")]
                 self.ipa_schedule.observe(counter(), 5, ipa_schedule_milestones(owner));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+                {let tftp_ended=counter();self.storage_gap_counters.record(3,Some(tftp_started),Some(tftp_ended));record_registration_prep_work(&mut self.registration_prep_work[5],owner.ipa_registration_trace(),tftp_started,tftp_ended);}
+#[cfg(not(feature="sunfish-storage-interburst-work"))]
+/* STORAGE_GAP_END */
                 #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
             record_registration_prep_work(&mut self.registration_prep_work[5], owner.ipa_registration_trace(), tftp_started, counter());
             };
@@ -685,6 +698,11 @@ impl RuntimeDomain {
             };
             #[cfg(not(feature = "sunfish-ipa-registration-cold-handoff"))]
             let result = owner.service_ipa_registration_early(started, &mut self.router);
+/* STORAGE_GAP_BEGIN */
+            #[cfg(all(feature="sunfish-storage-interburst-work",feature="sunfish-ipa-schedule-trace"))]
+            {let ipa_probe_end=counter();self.ipa_schedule.observe(ipa_probe_end,2,ipa_schedule_milestones(owner));if matches!(result,Ok(false)){self.storage_gap_counters.record(2,Some(started),Some(ipa_probe_end));}}
+            #[cfg(not(feature="sunfish-storage-interburst-work"))]
+/* STORAGE_GAP_END */
             #[cfg(feature = "sunfish-ipa-schedule-trace")]
             self.ipa_schedule.observe(counter(), 2, ipa_schedule_milestones(owner));
             if !matches!(result, Ok(false)) {
@@ -692,6 +710,10 @@ impl RuntimeDomain {
                 self.ipa_complete_seen |= self.ipa_report.is_some_and(|r| r.protocol_complete);
                 let ended = counter();
                 self.timing.record(2, ended.wrapping_sub(started));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(2,Some(started),Some(ended));
+/* STORAGE_GAP_END */
             #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
             record_registration_prep_work(&mut self.registration_prep_work[2], owner.ipa_registration_trace(), started, ended);
                 #[cfg(feature = "sunfish-tftp-oack-phase-observer")]
@@ -716,6 +738,10 @@ impl RuntimeDomain {
             if handled {
                 let ended = counter();
                 self.timing.record(2, ended.wrapping_sub(started));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(2,Some(started),Some(ended));
+/* STORAGE_GAP_END */
                 record_registration_prep_work(&mut self.registration_prep_work[2],
                     owner.ipa_registration_trace(), started, ended);
                 self.ipa_report = owner.linux_ipa_report();
@@ -764,6 +790,10 @@ impl RuntimeDomain {
         };
         let ended = counter();
         self.timing.record(4, ended.wrapping_sub(started));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(1,Some(started),Some(ended));
+/* STORAGE_GAP_END */
             #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
             record_registration_prep_work(&mut self.registration_prep_work[4], owner.ipa_registration_trace(), started, ended);
         #[cfg(feature = "sunfish-ipa-schedule-trace")]
@@ -778,6 +808,12 @@ impl RuntimeDomain {
         let started = counter();
         #[cfg(feature = "sunfish-ipa-schedule-trace")]
         self.ipa_schedule.observe(started, 7, ipa_schedule_milestones(owner));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(1,Some(ended),Some(started));
+#[cfg(feature="sunfish-storage-interburst-work")]
+        owner.set_storage_runtime_snapshot(Some(self.storage_gap_counters.snapshot()));
+/* STORAGE_GAP_END */
         let rmtfs_result = owner.dispatch_linux_rmtfs_burst(server, &mut self.router);
         let ended = counter();
         self.timing.record(1, ended.wrapping_sub(started));
@@ -802,6 +838,10 @@ impl RuntimeDomain {
             self.ipa_complete_seen |= self.ipa_report.is_some_and(|r| r.protocol_complete);
             let ended = counter();
             self.timing.record(2, ended.wrapping_sub(started));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(2,Some(started),Some(ended));
+/* STORAGE_GAP_END */
             #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
             record_registration_prep_work(&mut self.registration_prep_work[2], owner.ipa_registration_trace(), started, ended);
             #[cfg(feature = "sunfish-ipa-schedule-trace")]
@@ -848,6 +888,10 @@ impl RuntimeDomain {
         display.flush();
         let ended = counter();
         self.timing.record(3, ended.wrapping_sub(started));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(4,Some(started),Some(ended));
+/* STORAGE_GAP_END */
         #[cfg(feature="sunfish-registry-defer-paint")]
         self.record_registry_paint(started,ended);
         #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
@@ -865,6 +909,10 @@ impl RuntimeDomain {
         self.show(display);
         let ended = counter();
         self.timing.record(3, ended.wrapping_sub(started));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(4,Some(started),Some(ended));
+/* STORAGE_GAP_END */
         #[cfg(feature="sunfish-registry-defer-paint")]
         self.record_registry_paint(started,ended);
         #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
@@ -912,6 +960,10 @@ impl RuntimeDomain {
             self.ipa_complete_seen |= self.ipa_report.is_some_and(|r| r.protocol_complete);
             let ended = counter();
             self.timing.record(0, ended.wrapping_sub(started));
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        self.storage_gap_counters.record(0,Some(started),Some(ended));
+/* STORAGE_GAP_END */
             #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
             record_registration_prep_work(&mut self.registration_prep_work[0], owner.ipa_registration_trace(), started, ended);
             #[cfg(feature = "sunfish-ipa-schedule-trace")]

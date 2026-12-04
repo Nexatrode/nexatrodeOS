@@ -722,6 +722,10 @@ mod linuxrmtfs {
 
     #[cfg(feature = "sunfish-linux-rmtfs")]
     include!("sunfish_linux_rmtfs_server_cases.rs");
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+    include!("sunfish_storage_gap_cases.rs");
+/* STORAGE_GAP_END */
 /* STORAGE_LEDGER_BEGIN */
     #[cfg(feature = "sunfish-storage-startup-ledger")]
     include!("sunfish_storage_startup_cases.rs");

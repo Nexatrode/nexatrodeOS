@@ -4,6 +4,11 @@
 //! The platform must retain the physical mapping, scratch and verified EFS
 //! shadows across modem startup. This module has no PAS or transport capability.
 #![forbid(unsafe_code)]
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+#[path="sunfish_storage_gap_work.rs"]
+pub mod gap_work;
+/* STORAGE_GAP_END */
 
 /* STARTUP_COSTS_BEGIN */
 #[cfg(feature="sunfish-startup-storage-costs")]
