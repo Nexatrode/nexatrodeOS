@@ -36,7 +36,8 @@ impl Counters{
    match self.state.events.checked_add(1).filter(|n|*n!=u32::MAX){Some(n)=>self.state.events=n,None=>self.state.invalid=true}
    match self.state.bad[slot].checked_add(1).filter(|n|*n!=u32::MAX){Some(n)=>self.state.bad[slot]=n,None=>self.state.invalid=true}
   }else{match self.state.ticks[slot].checked_add(span.unwrap()).filter(|n|*n!=u64::MAX){Some(n)=>self.state.ticks[slot]=n,None=>self.state.overflow|=1<<slot}}
-  self.last_end=end;
+  // Rejected/partial intervals cannot lower or erase a known boundary.
+  self.last_end=self.last_end.max(start).max(end);
  }
 }
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]

@@ -656,7 +656,7 @@ impl RuntimeDomain {
                 self.ipa_schedule.observe(counter(), 5, ipa_schedule_milestones(owner));
 /* STORAGE_GAP_BEGIN */
 #[cfg(feature="sunfish-storage-interburst-work")]
-                {let tftp_ended=counter();self.storage_gap_counters.record(3,Some(tftp_started),Some(tftp_ended));record_registration_prep_work(&mut self.registration_prep_work[5],owner.ipa_registration_trace(),tftp_started,tftp_ended);}
+                {let registration=owner.ipa_registration_trace();let tftp_ended=counter();record_registration_prep_work(&mut self.registration_prep_work[5],registration,tftp_started,tftp_ended);self.storage_gap_counters.record(3,Some(tftp_started),Some(tftp_ended));}
 #[cfg(not(feature="sunfish-storage-interburst-work"))]
 /* STORAGE_GAP_END */
                 #[cfg(feature = "sunfish-ipa-registration-prep-trace")]

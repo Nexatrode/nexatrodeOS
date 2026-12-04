@@ -19,7 +19,15 @@ impl<I: Io> Owner<I> {
         irqs: &mut impl Interrupts,
     ) -> Result<ServiceProgress, Error> {
         const STEPS: usize = 2;
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        let gap_snapshot=self.storage_runtime_snapshot.take();
+/* STORAGE_GAP_END */
         for _ in 0..STEPS {
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+            {self.storage_runtime_snapshot=gap_snapshot;}
+/* STORAGE_GAP_END */
             match self.dispatch_linux_rmtfs_step(s, irqs)? {
                 ServiceProgress::Progress => {},
                 other => return Ok(other),
@@ -86,6 +94,10 @@ impl<I: Io> Owner<I> {
         s: &mut Server<'_, P>,
         irqs: &mut impl Interrupts,
     ) -> Result<ServiceProgress, Error> {
+/* STORAGE_GAP_BEGIN */
+#[cfg(feature="sunfish-storage-interburst-work")]
+        let gap_snapshot=self.storage_runtime_snapshot.take();
+/* STORAGE_GAP_END */
 /* STARTUP_COSTS_BEGIN */
 #[cfg(feature="sunfish-startup-storage-costs")]
         let cost_live=!self.stopped;
@@ -143,7 +155,7 @@ impl<I: Io> Owner<I> {
 /* STARTUP_COSTS_BEGIN */
 /* STORAGE_GAP_BEGIN */
 #[cfg(feature="sunfish-storage-interburst-work")]
-        if cost_live && let Some(h)=cost_handle{let end=self.rmtfs_event_clock.map(|c|c());self.storage_startup.cost_step(h,cost_start,end,cost_before,s.startup_costs());self.storage_startup.gap_step(h,self.storage_runtime_snapshot);}
+        if cost_live && let Some(h)=cost_handle{let end=self.rmtfs_event_clock.map(|c|c());self.storage_startup.cost_step(h,cost_start,end,cost_before,s.startup_costs());self.storage_startup.gap_step(h,gap_snapshot);}
 #[cfg(not(feature="sunfish-storage-interburst-work"))]
 /* STORAGE_GAP_END */
 #[cfg(feature="sunfish-startup-storage-costs")]
