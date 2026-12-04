@@ -18,6 +18,10 @@ pub struct StorageVector {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StorageRecord {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+    pub costs:Option<crate::sunfish_linux_rmtfs::costs::StepCosts>,
+/* STARTUP_COSTS_END */
     pub ordinal: u32,
     pub node: u32,
     pub port: u32,
@@ -71,6 +75,12 @@ impl Capture {
             live: [None; RECORDS], chunk_base: [0; RECORDS] })
     }
     pub(crate) fn trace(&self) -> &StorageStartupTrace { &self.0.trace }
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+    pub(crate) fn cost_step(&mut self,h:RequestHandle,start:Option<u64>,end:Option<u64>,before:Option<crate::sunfish_linux_rmtfs::costs::Snapshot>,after:Option<crate::sunfish_linux_rmtfs::costs::Snapshot>){
+        if let Some(i)=self.index(h){let r=self.0.trace.records[i].as_mut().unwrap();if r.flags&4==0{r.costs.get_or_insert_with(Default::default).observe(start,end,before,after);}}
+    }
+/* STARTUP_COSTS_END */
     fn index(&self, handle: RequestHandle) -> Option<usize> {
         self.0.live.iter().position(|h| *h == Some(handle))
     }

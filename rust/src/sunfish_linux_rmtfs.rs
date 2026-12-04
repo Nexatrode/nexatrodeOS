@@ -5,6 +5,10 @@
 //! shadows across modem startup. This module has no PAS or transport capability.
 #![forbid(unsafe_code)]
 
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+#[path="sunfish_rmtfs_startup_costs.rs"]pub mod costs;
+/* STARTUP_COSTS_END */
 use crate::qcom_modem_handlers::{Disk, Fault, Persistence};
 use crate::qcom_modem_storage::RAM_IO_BYTES as IO_BYTES;
 use crate::qcom_modem_ram_storage::RamShadow;
@@ -120,6 +124,12 @@ pub struct Observation {
 /// complete orders secure completion before publishing the shared address.
 /// Resources stay retained after errors/unwind; Drop performs no transition.
 pub trait Io {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+    fn set_startup_cost_clock(&mut self,_clock:Option<fn()->u64>){}
+#[cfg(feature="sunfish-startup-storage-costs")]
+    fn startup_costs(&self)->Option<costs::Snapshot>{None}
+/* STARTUP_COSTS_END */
     fn observe(&mut self) -> Result<Observation, Fault>;
     fn zero(&mut self, offset: u32, bytes: usize) -> Result<(), Fault>;
     fn stage(&mut self, call: &Call) -> Result<(), Fault>;
@@ -456,6 +466,12 @@ impl<I: crate::sunfish_mpss_linux_boot::AuthIo> Resources<'_, I> {
     }
 }
 impl<'a, I: Io> Resources<'a, I> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+    pub(crate) fn set_startup_cost_clock(&mut self,clock:Option<fn()->u64>){self.pool.io.set_startup_cost_clock(clock);}
+#[cfg(feature="sunfish-startup-storage-costs")]
+    pub(crate) fn startup_costs(&self)->Option<costs::Snapshot>{self.pool.io.startup_costs()}
+/* STARTUP_COSTS_END */
     pub fn attach(pool: Pool<I>, storage: Storage<RamShadow<'a>>) -> Self {
         let mut s = Self {
             pool,

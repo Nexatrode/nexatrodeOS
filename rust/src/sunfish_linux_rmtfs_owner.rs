@@ -58,6 +58,10 @@ impl<I: Io> Owner<I> {
         s: &mut Server<'_, P>,
         irqs: &mut impl Interrupts,
     ) -> Result<(), Error> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+        s.set_startup_cost_clock(self.rmtfs_event_clock);
+/* STARTUP_COSTS_END */
         let result = (|| {
             self.check()?;
             self.stopped = true;
@@ -78,6 +82,14 @@ impl<I: Io> Owner<I> {
         s: &mut Server<'_, P>,
         irqs: &mut impl Interrupts,
     ) -> Result<ServiceProgress, Error> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+        let cost_live=!self.stopped;
+#[cfg(feature="sunfish-startup-storage-costs")]
+        let cost_before=cost_live.then(||s.startup_costs()).flatten();
+#[cfg(feature="sunfish-startup-storage-costs")]
+        let cost_start=cost_live.then(||self.rmtfs_event_clock.map(|c|c())).flatten();
+/* STARTUP_COSTS_END */
         let result = (|| {
             self.check()?;
             self.stopped = true;
@@ -114,6 +126,10 @@ impl<I: Io> Owner<I> {
             }
             s.step().map_err(Error::LinuxRmtfs)
         })();
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+        if cost_live && let Some(h)=s.active_handle(){self.storage_startup.cost_step(h,cost_start,self.rmtfs_event_clock.map(|c|c()),cost_before,s.startup_costs());}
+/* STARTUP_COSTS_END */
 /* STORAGE_LEDGER_BEGIN */
                 #[cfg(feature="sunfish-storage-startup-ledger")]
                 if let Some(h)=s.active_handle() {self.storage_startup.progress(h,s.trace_chunks());}

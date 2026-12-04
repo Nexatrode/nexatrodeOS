@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+#[path="pixel_mpss_storage_costs.rs"]mod storage_costs;
+/* STARTUP_COSTS_END */
 /* STORAGE_LEDGER_BEGIN */
 #[cfg(feature="sunfish-storage-startup-ledger")]
 #[path="pixel_mpss_storage_startup_ledger.rs"]mod storage_startup_ledger;
@@ -116,6 +120,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* STARTUP_COSTS_BEGIN */
+        #[cfg(feature="sunfish-startup-storage-costs")]
+        {self.show_storage_costs(d,owner);return;}
+/* STARTUP_COSTS_END */
 /* STORAGE_LEDGER_BEGIN */
         #[cfg(feature="sunfish-storage-startup-ledger")]
         {self.show_storage_startup_ledger(d,owner);return;}

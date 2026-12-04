@@ -300,6 +300,12 @@ impl<'a, I: Io> Server<'a, I> {
 /* STORAGE_LEDGER_BEGIN */
     #[cfg(feature="sunfish-storage-startup-ledger")]
     pub(crate) fn trace_chunks(&self)->u64 {self.chunks}
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+    pub(crate) fn set_startup_cost_clock(&mut self,clock:Option<fn()->u64>){self.resources.set_startup_cost_clock(clock);}
+#[cfg(feature="sunfish-startup-storage-costs")]
+    pub(crate) fn startup_costs(&self)->Option<crate::sunfish_linux_rmtfs::costs::Snapshot>{self.resources.startup_costs()}
+/* STARTUP_COSTS_END */
     #[cfg(feature="sunfish-storage-startup-ledger")]
     pub(crate) fn trace_partition(&self,r:StorageRequest<'_>)->Option<Partition> {
         match r {StorageRequest::Open(p)=>Some(p),

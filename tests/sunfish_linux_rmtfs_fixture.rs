@@ -726,4 +726,8 @@ mod linuxrmtfs {
     #[cfg(feature = "sunfish-storage-startup-ledger")]
     include!("sunfish_storage_startup_cases.rs");
 /* STORAGE_LEDGER_END */
+/* STARTUP_COSTS_BEGIN */
+    #[cfg(feature="sunfish-startup-storage-costs")]
+    include!("sunfish_storage_costs_cases.rs");
+/* STARTUP_COSTS_END */
 }

@@ -1,5 +1,9 @@
 //! Volatile adapter for the selected reserved RMTFS buffer and private scratch.
 #![deny(unsafe_op_in_unsafe_fn)]
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+#[path="sunfish_rmtfs_native_costs.rs"]mod startup_costs;
+/* STARTUP_COSTS_END */
 use crate::qcom_modem_handlers::Fault;
 use crate::qcom_modem_storage::RAM_IO_BYTES as IO_BYTES;
 use crate::sunfish_linux_rmtfs::{ARG_BYTES, Call, Io, Mappings, Observation, PAGE};
@@ -23,6 +27,10 @@ pub trait Smc {
     fn invoke(&mut self, call: &Call) -> Result<[u64; 8], Fault>;
 }
 pub struct Native<G: Gate, S: Smc> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+    costs:crate::sunfish_linux_rmtfs::costs::Counter,
+/* STARTUP_COSTS_END */
     gate: G,
     smc: S,
     mappings: Mappings,
@@ -49,6 +57,10 @@ impl<G: Gate, S: Smc> Native<G, S> {
             return Err((gate, smc, Fault::Failed));
         }
         Ok(Self {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+            costs:Default::default(),
+/* STARTUP_COSTS_END */
             gate,
             smc,
             mappings,
@@ -102,7 +114,17 @@ fn sync() {
     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
 }
 impl<G: Gate, S: Smc> Io for Native<G, S> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+    fn set_startup_cost_clock(&mut self,clock:Option<fn()->u64>){self.costs.configure(clock);}
+#[cfg(feature="sunfish-startup-storage-costs")]
+    fn startup_costs(&self)->Option<crate::sunfish_linux_rmtfs::costs::Snapshot>{self.costs.snapshot()}
+/* STARTUP_COSTS_END */
     fn observe(&mut self) -> Result<Observation, Fault> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+        {return self.profiled_observe();}
+/* STARTUP_COSTS_END */
         self.gate.observe()
     }
     fn zero(&mut self, offset: u32, bytes: usize) -> Result<(), Fault> {
@@ -179,6 +201,10 @@ impl<G: Gate, S: Smc> Io for Native<G, S> {
         Ok(())
     }
     fn read(&mut self, offset: u32, out: &mut [u8]) -> Result<(), Fault> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+        {return self.profiled_read(offset,out);}
+/* STARTUP_COSTS_END */
         let p = self.span(offset, out.len())?;
         sync();
         for (i, byte) in out.iter_mut().enumerate() {
@@ -188,6 +214,10 @@ impl<G: Gate, S: Smc> Io for Native<G, S> {
         Ok(())
     }
     fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Fault> {
+/* STARTUP_COSTS_BEGIN */
+#[cfg(feature="sunfish-startup-storage-costs")]
+        {return self.profiled_write(offset,bytes);}
+/* STARTUP_COSTS_END */
         let p = self.span(offset, bytes.len())?;
         sync();
         for (i, byte) in bytes.iter().enumerate() {
