@@ -2,6 +2,11 @@
 use super::*;
 impl RuntimeDomain{
  pub(super) fn show_storage_gap_tx4(&self,d:&Display,owner:&ModemOwner){
+/* STORAGE_PAINT_BEGIN */
+  #[cfg(feature="sunfish-storage-defer-paint")]
+  d.replace_line(1,"STORAGE PAINT DEFER");
+  #[cfg(not(feature="sunfish-storage-defer-paint"))]
+/* STORAGE_PAINT_END */
   d.replace_line(1,"STORAGE GAP AND TX4");let age=|t|self.time_from_us(Some(self.runtime_started),t);let us=|t|self.time_from_us(Some(0),t);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut a=[(0,8);6];for(i,v)in v.iter().enumerate(){a[i]=(*v,8);}d.header_row(n,true,&a[..v.len()]);};
   let t=owner.storage_startup_trace();let mut matches=t.records.iter().flatten().filter(|r|r.message==3&&r.partition.map(|p|p as u32)==Some(0)&&r.file==Some(0)&&r.direction==Some(false)&&r.vectors==1&&r.stored_vectors==1&&r.omitted_vectors==0&&t.vectors.iter().flatten().any(|v|v.request==r.ordinal&&v.index==0&&v.sector==2&&v.sectors==4094&&v.physical==0xfde01400));

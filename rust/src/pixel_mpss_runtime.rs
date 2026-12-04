@@ -863,7 +863,20 @@ impl RuntimeDomain {
 
     #[cfg(feature="sunfish-registry-defer-paint")]
     fn registry_display_busy(&self) -> bool {
+/* STORAGE_PAINT_BEGIN */
+        #[cfg(feature="sunfish-storage-defer-paint")]
+        {
+            matches!(self.stage, Some(Stage::Services(_)))
+                && (self.router.report().continuation_pending
+                    || self.rmtfs_report.is_some_and(|r| r.active_request))
+        }
+        #[cfg(not(feature="sunfish-storage-defer-paint"))]
+        {
+/* STORAGE_PAINT_END */
         matches!(self.stage, Some(Stage::Services(_))) && self.router.report().continuation_pending
+/* STORAGE_PAINT_BEGIN */
+        }
+/* STORAGE_PAINT_END */
     }
 
     #[cfg(feature="sunfish-registry-defer-paint")]

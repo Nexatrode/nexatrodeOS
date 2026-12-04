@@ -1,0 +1,17 @@
+"""Exact default-off source recovery for the presentation-only child leaf."""
+from pathlib import Path
+import io,re,subprocess,tarfile,tomllib,unittest
+ROOT=Path(__file__).resolve().parents[1];BASE='05afdc4bce9f5319835580bd127bcaf15d730b09'
+PAINT_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_runtime.rs','rust/src/pixel_mpss_storage_gap_tx4.rs'}
+def without_paint(s):
+ s=re.sub(r'/\* STORAGE_PAINT_BEGIN \*/\n.*?/\* STORAGE_PAINT_END \*/\n','',s,flags=re.S)
+ return re.sub(r'# STORAGE_PAINT_BEGIN\n.*?# STORAGE_PAINT_END\n','',s,flags=re.S)
+class Source(unittest.TestCase):
+ def test_exact_parent_rust_and_fixture_recovery(self):
+  with tarfile.open(fileobj=io.BytesIO(subprocess.check_output(['git','archive',BASE,'rust/src','rust/Cargo.toml','tests'])))as archive:
+   for e in archive.getmembers():
+    if e.isfile()and(e.name.startswith('rust/')or e.name.endswith('.rs')):self.assertEqual(without_paint((ROOT/e.name).read_text()),archive.extractfile(e).read().decode(),e.name)
+ def test_leaf_closure_and_exact_rust_scope(self):
+  graph=tomllib.loads((ROOT/'rust/Cargo.toml').read_text())['features'];self.assertEqual(graph.get('sunfish-storage-defer-paint'),['sunfish-storage-interburst-work'])
+  changed={f for f in subprocess.check_output(['git','diff','--name-only',BASE],text=True).splitlines()if f.endswith('.rs')or Path(f).name=='Cargo.toml'};self.assertEqual(changed,PAINT_PATHS)
+if __name__=='__main__':unittest.main()
