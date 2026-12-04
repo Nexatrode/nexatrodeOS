@@ -41,7 +41,7 @@ fn main(){
  o.window.target=Some(Prior{older_transaction:3,newer_transaction:4,peer:Address{node:0,port:9},publication:Some(Publication{transaction:4,..Default::default()}),..Default::default()});d.rows.borrow_mut().clear();r.SHOW(&d,&o);assert_eq!(values(24,4)[5],1);
  o.window.target.as_mut().unwrap().publication.as_mut().unwrap().transaction=3;d.rows.borrow_mut().clear();r.SHOW(&d,&o);assert_eq!(values(24,4)[5],0);
  o.window.target.as_mut().unwrap().publication.as_mut().unwrap().transaction=4;o.window.target.as_mut().unwrap().peer.node=1;d.rows.borrow_mut().clear();r.SHOW(&d,&o);assert_eq!(values(24,4)[5],0);
- o.storage.records[0].as_mut().unwrap().costs.as_mut().unwrap().native_after.as_mut().unwrap().unknown=2;d.rows.borrow_mut().clear();r.SHOW(&d,&o);assert_eq!(values(7,3)[..3],[41,u32::MAX,47]);assert_eq!(values(7,2)[6],2);
+ o.storage.records[0].as_mut().unwrap().costs.as_mut().unwrap().native_after.as_mut().unwrap().unknown=2;o.storage.records[0].as_mut().unwrap().costs.as_mut().unwrap().native_after.as_mut().unwrap().unknown_events[1]=1;d.rows.borrow_mut().clear();r.SHOW(&d,&o);assert_eq!(values(7,3)[..3],[41,u32::MAX,47]);assert_eq!(values(7,2)[6],2);
  o.storage.records[0].as_mut().unwrap().costs=None;d.rows.borrow_mut().clear();r.SHOW(&d,&o);assert_eq!(values(7,1),[u32::MAX;5]);assert_eq!(values(7,2),[u32::MAX;7]);assert_eq!(values(7,0)[7],0x7f);
 
  let mut no_clock=r;no_clock.hz=0;d.rows.borrow_mut().clear();no_clock.SHOW(&d,&o);assert_eq!(values(18,1),[u32::MAX;5]);assert_eq!(values(18,3)[..3],[u32::MAX;3]);assert_eq!(values(18,3)[3..],[0x55667788,0x11223344,0x44332211,0x88766655]);

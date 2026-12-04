@@ -62,3 +62,16 @@ fn startup_costs_post_copy_gate_fault_preserves_bytes_without_claiming_storage_s
  drive(&mut t,&mut s).unwrap();t.enqueue(&lo_packet(1,9,0x4000,true,&lo_message(0,1,100,&[(1,b"/boot/modem_fs1")])));drive(&mut t,&mut s).unwrap();armed.set(true);let mut v=vec![1];for n in[1,r::BUFFER_PA as u32+512,1]{v.extend(n.to_le_bytes());}t.enqueue(&lo_packet(1,20,0x4000,true,&lo_message(0,3,101,&[(1,&0u32.to_le_bytes()),(2,&[0]),(3,&v),(4,&[0])])));assert!(drive(&mut t,&mut s).is_err());
  let e=t.owner.storage_startup_trace().records[1].unwrap();let c=e.costs.unwrap();let n=c.native().unwrap();assert_eq!(e.flags,3);assert_eq!(e.chunks,0);assert_eq!(e.result,None);assert_eq!(n.failed,[1,0,0]);assert_eq!(n.calls[2],1);assert_eq!(n.completed[2],512);assert_eq!(n.unknown&5,5);assert!(s.report().failed);let snap=s.startup_costs();assert!(t.owner.dispatch_linux_rmtfs_step(&mut s,&mut t.irqs).is_err());assert_eq!(s.startup_costs(),snap);assert_eq!(t.owner.storage_startup_trace().records[1].unwrap().costs,Some(c));buffer.guards();scratch.guards();
 }
+
+#[test]
+fn startup_costs_begin_failure_retains_only_the_validated_selected_handle(){
+ struct ArmedGate{observation:r::Observation,left:Rc<std::cell::Cell<u32>>}
+ impl native::Gate for ArmedGate{fn observe(&mut self)->Result<r::Observation,Fault>{let n=self.left.get();if n>0{self.left.set(n-1);if n==1{return Err(Fault::Uncertain);}}Ok(self.observation)}}
+ for fail_at in [1,2]{
+ let buffer=Pages::new(r::BUFFER_BYTES as usize+8192);let scratch=Pages::new(12288);let mut m=mappings();m.buffer.virtual_address=buffer.base();m.scratch.virtual_address=scratch.base();let left=Rc::new(std::cell::Cell::new(0));let io=unsafe{native::Native::new(ArmedGate{observation:r::Observation{generation:1,mappings:m,..observation()},left:left.clone()},Monitor(Rc::new(RefCell::new(0))),m)}.unwrap_or_else(|_|panic!());let mut pool=r::Pool::attach(1,m,io);for _ in 0..512{pool.prepare_step().unwrap();}pool.share().unwrap();
+ let(mut config,src,mut dst)=shadows();config.generation=1;let[a,b,c,d]=&mut dst;let ram=RamShadow::new(config,src.each_ref().map(|v|v.as_slice()),[a,b,c,d].map(|v|v.as_mut_slice())).unwrap();let mut s=server::Server::attach(server::Configuration{generation:1,local:super::qcom_qmi_router::Address{node:1,port:0x4000},peer_node:0},r::Resources::attach(pool,ram.into_storage().unwrap()));let mut t=sr_transport();t.recycle_intents=true;t.owner.activate_linux_rmtfs(&mut s,&mut t.irqs).unwrap();
+ for _ in 0..256{let p=t.owner.notified(8,&mut t.irqs).unwrap();let q=t.owner.dispatch_linux_rmtfs_step(&mut s,&mut t.irqs).unwrap();let output=t.drain();if p.received==0&&p.published==0&&!matches!(q,SP::Progress|SP::ReplyQueued)&&!output{break;}}
+ t.enqueue(&lo_packet(1,9,0x4000,true,&lo_message(0,1,100,&[(1,b"/boot/modem_fs1")])));t.owner.notified(8,&mut t.irqs).unwrap();left.set(fail_at);assert!(t.owner.dispatch_linux_rmtfs_step(&mut s,&mut t.irqs).is_err());let e=t.owner.storage_startup_trace().records[0].unwrap();
+ if fail_at==2{assert_eq!(e.flags,3);let c=e.costs.expect("validated selected request must retain failed begin step");assert_eq!(c.steps,1);let n=c.native().unwrap();assert_eq!(n.calls,[2,0,0]);assert_eq!(n.failed,[1,0,0]);}else{assert_eq!(e.flags,1);assert_eq!(e.costs,None,"binding failure must not attach unauthenticated work");}buffer.guards();scratch.guards();
+ }
+}
