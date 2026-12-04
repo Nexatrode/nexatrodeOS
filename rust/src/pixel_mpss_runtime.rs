@@ -1309,11 +1309,24 @@ impl RuntimeDomain {
         };
         let repaint = diagnostic::should_repaint(self.error, badge,
             1 << irq::CONTINUATION_RECEIVE_CHANNEL, report_changed);
+/* STORAGE_PAINT_BEGIN */
+        #[cfg(feature="sunfish-storage-defer-paint")]
+        let repaint = self.registry_paint.request_full(repaint);
+/* STORAGE_PAINT_END */
         #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
         let repaint = if repaint {
             let waiting = self.awaiting_first_oack_completion();
             self.oack_paint_gate.allow(waiting, self.error != 0, counter(), self.hz)
         } else { false };
+/* STORAGE_PAINT_BEGIN */
+        #[cfg(feature="sunfish-storage-defer-paint")]
+        let repaint = {
+            let busy = self.registry_display_busy();
+            if self.error == 0 && !repaint { false }
+            else { self.registry_paint.full(self.error,busy,repaint) }
+        };
+        #[cfg(not(feature="sunfish-storage-defer-paint"))]
+/* STORAGE_PAINT_END */
         #[cfg(feature="sunfish-registry-defer-paint")]
         let repaint = { let busy=self.registry_display_busy(); self.registry_paint.full(self.error,busy,repaint) };
         if repaint { self.timed_show(display); }

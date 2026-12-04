@@ -9,7 +9,7 @@
 
 ## Global Constraints
 
-BASE05afdc4bce9f5319835580bd127bcaf15d730b09. Preserve parent native-storage-gap-tx4-v1, all older profiles/workspaces. No device actions, allocations, extra clocks/status/shared I/O, new authority, burst/copy/FIFO/grant/credit/writer changes. Feature default off, title STORAGE PAINT DEFER. Selected direct-path stack>=262144 with same5MiB mapping and explicit exclusions. Source inverse restores05afdc4b and composes prior inverses. Main/push per user request.
+BASE05afdc4bce9f5319835580bd127bcaf15d730b09. Preserve parent native-storage-gap-tx4-v1, all older profiles/workspaces. No device actions, allocations, new clock API/status/shared I/O, new authority, burst/copy/FIFO/grant/credit/writer changes. Feature default off, title STORAGE PAINT DEFER. Selected direct-path stack>=262144 with same5MiB mapping and explicit exclusions. Source inverse restores05afdc4b and composes prior inverses. Main/push per user request.
 
 ## Review Focus
 
@@ -21,7 +21,7 @@ BASE05afdc4bce9f5319835580bd127bcaf15d730b09. Preserve parent native-storage-gap
 
 ### Task 1: defer active-storage paint and deliver verified image
 
-**Files:** rust/Cargo.toml; tagged predicate in rust/src/pixel_mpss_runtime.rs; tagged title in rust/src/pixel_mpss_storage_gap_tx4.rs; new tests/sunfish_storage_paint_test.py and sunfish_storage_paint_source_test.py; compose tests/sunfish_storage_gap_source_test.py; docs/sunfish-storage-paint-defer.md and private controllers.
+**Files:** rust/Cargo.toml; tagged predicate and quiet-admission composition in rust/src/pixel_mpss_runtime.rs; tagged Gate.request_full in rust/src/pixel_mpss_registry_paint.rs; tagged title in rust/src/pixel_mpss_storage_gap_tx4.rs; new tests/sunfish_storage_paint_test.py and sunfish_storage_paint_source_test.py; compose tests/sunfish_storage_gap_source_test.py; docs/sunfish-storage-paint-defer.md and private controllers.
 **Interfaces:** existing registry_display_busy()->bool, Gate.progress/full, cached RMTFS Report.active_request. No new public type or protocol method.
 
 - [ ] Write actual predicate/Gate/progress behavioral cases and default-off inverse; run RED showing active-storage paint admitted.

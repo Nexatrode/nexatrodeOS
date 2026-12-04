@@ -8,6 +8,13 @@ pub(super) struct Gate {
     unknown: bool,
 }
 impl Gate {
+/* STORAGE_PAINT_BEGIN */
+    #[cfg(feature="sunfish-storage-defer-paint")]
+    pub(super) fn request_full(&mut self, requested: bool) -> bool {
+        self.dirty |= requested;
+        self.dirty
+    }
+/* STORAGE_PAINT_END */
     fn defer(&mut self) { self.dirty = true; self.deferred = self.deferred.saturating_add(1); }
     pub(super) fn progress(&mut self, error: u32, busy: bool) -> bool {
         if error == 0 && busy { self.defer(); false } else { true }
