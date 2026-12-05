@@ -45,6 +45,9 @@ class Panel(unittest.TestCase):
  assert_eq!(values(26),[112,115,118,0x70,119,120]);assert_eq!(values(27),[1,0x7fffffff,0,0,4,1]);assert_eq!(wire(28,2),[60,40,20,120]);assert_eq!(wire(28,3),[2,1,0]);
  assert_eq!(&pixels[..1080*2340],&pixels[1080*2340..]);
  if let Ok(p)=std::env::var("SUNFISH_ADMISSION_PPM"){let mut b=b"P6\n1080 2340\n255\n".to_vec();for v in &pixels[..1080*2340]{b.extend([(v>>16)as u8,(v>>8)as u8,*v as u8]);}std::fs::write(p,b).unwrap();}
+ // A retained pass may yield without a callback; zero placeholders are unavailable.
+ let saved=o.between;let b=o.between.as_mut().unwrap();b.writers[0].command=0;b.writers[0].parameter=0;b.writers[0].result=0;draw(&r,&o);assert_eq!(wire(17,0),[0x80000000,200,205,u32::MAX,4,3,0x1234,u32::MAX,0]);
+ o.between.as_mut().unwrap().writers[0].result=1;draw(&r,&o);assert_eq!(wire(17,0),[0x80000000,200,205,0,4,3,0x1234,0,1],"observed zero command/parameter remains known");o.between=saved;draw(&r,&o);
  // Physical lane3 remains fully rendered, not just copied into a DTO.
  for (n,l) in [(9,3),(20,3),(25,3)]{let y=180+n*72+l*18;let before=pixels[y*1080..(y+18)*1080].to_vec();d.real.wire_row(n,l,&wire(n,l).iter().map(|v|(*v,8)).collect::<Vec<_>>());assert_eq!(before,pixels[y*1080..(y+18)*1080]);}draw(&r,&o);
  for which in 0..5{let saved=o.old.target;let p=o.old.target.as_mut().unwrap();match which{0=>p.older_transaction=2,1=>p.newer_transaction=5,2=>p.peer.node=1,3=>p.peer.port=10,_=>p.publication.as_mut().unwrap().transaction=5};draw(&r,&o);assert_eq!(values(11),[0,u32::MAX,u32::MAX,u32::MAX,u32::MAX,u32::MAX]);assert_eq!(wire(12,2),[u32::MAX;8]);o.old.target=saved;}
