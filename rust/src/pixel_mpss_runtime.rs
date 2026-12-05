@@ -1,6 +1,11 @@
 //! Same-boot post-auth GLINK/QRTR runtime. This stage stops at bounded service
 //! discovery; it never publishes or serves WLAN firmware.
 use super::*;
+/* SERVICE_IO_BEGIN */
+#[cfg(feature="sunfish-elf-service-io")]
+#[path="pixel_mpss_elf_service_io.rs"]
+mod elf_service_io;
+/* SERVICE_IO_END */
 /* STORAGE_LEDGER_BEGIN */
 #[cfg(feature="sunfish-storage-startup-ledger")]
 #[path="pixel_mpss_storage_stage.rs"]
@@ -156,6 +161,10 @@ pub(super) struct RuntimeDomain {
     #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
     oack_paint_gate: diagnostic::OackPaintGate,
     timing: diagnostic::TimingTrace,
+/* SERVICE_IO_BEGIN */
+    #[cfg(feature="sunfish-elf-service-io")]
+    elf_service_io:[u32;4],
+/* SERVICE_IO_END */
 /* STORAGE_GAP_BEGIN */
 #[cfg(feature="sunfish-storage-interburst-work")]
     storage_gap_counters:personal_os_rust_server::sunfish_linux_rmtfs::gap_work::Counters,
@@ -270,6 +279,10 @@ impl RuntimeDomain {
             #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
             oack_paint_gate: diagnostic::OackPaintGate::default(),
             timing: diagnostic::TimingTrace::default(),
+/* SERVICE_IO_BEGIN */
+            #[cfg(feature="sunfish-elf-service-io")]
+            elf_service_io:[0;4],
+/* SERVICE_IO_END */
 /* STORAGE_GAP_BEGIN */
 #[cfg(feature="sunfish-storage-interburst-work")]
             storage_gap_counters:Default::default(),
@@ -1050,6 +1063,11 @@ impl RuntimeDomain {
             if owner.pending_tftp_close().is_some() {
                 owner.resolve_pending_tftp_close(&mut self.server_check).map_err(|_| 0x62u32)?;
             }
+/* SERVICE_IO_BEGIN */
+            #[cfg(feature="sunfish-elf-service-io")]
+            self.service_pass_with_elf_io(state)?;
+            #[cfg(not(feature="sunfish-elf-service-io"))]
+/* SERVICE_IO_END */
             self.service_pass(state)?;
             if !self.router.report().continuation_pending {
                 return Ok(());

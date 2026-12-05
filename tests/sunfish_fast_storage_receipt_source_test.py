@@ -1,6 +1,7 @@
 """Remove only the new leaf and recover every parent Rust source byte."""
 from pathlib import Path
 import re,subprocess,tomllib,unittest
+from sunfish_elf_service_io_source_test import SERVICE_PATHS
 ROOT=Path(__file__).resolve().parents[1];BASE="98e991aa0cfb5807e78de89e1979fe3e9baccf4a"
 def without_fast(s):
  from sunfish_fast_storage_rx_work_source_test import without_rx_work
@@ -13,5 +14,5 @@ class Source(unittest.TestCase):
    if f.endswith('.rs')or f=='rust/Cargo.toml':self.assertEqual(without_fast((ROOT/f).read_text()),subprocess.check_output(['git','show',BASE+':'+f],text=True),f)
  def test_scope_and_closure(self):
   graph=tomllib.loads((ROOT/'rust/Cargo.toml').read_text())['features'];self.assertEqual(graph['sunfish-fast-storage-receipt'],['sunfish-storage-begin-paint'])
-  files=set(subprocess.check_output(['git','diff','--name-only',BASE,'--','rust'],text=True).splitlines());self.assertEqual(files,{'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs'})
+  files=set(subprocess.check_output(['git','diff','--name-only',BASE,'--','rust'],text=True).splitlines());self.assertEqual(files,({'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs'}|SERVICE_PATHS))
 if __name__=='__main__':unittest.main()

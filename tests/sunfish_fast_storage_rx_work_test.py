@@ -16,7 +16,12 @@ class Panel(unittest.TestCase):
     code=code.replace('fn main(){','#[path='+json.dumps(str(source.resolve()))+']mod selected_receipt;\nfn main(){',1).replace('r.show_elf_completion_work(&d,o);','r.show_elf_writer_receipt(&d,o);')
     # Preserve a positive rich framebuffer before the parent's later missing-data cases.
     code=code.replace('assert_eq!(d.title.borrow().as_str(),"FAST STORAGE RX WORK");','assert_eq!(d.title.borrow().as_str(),"FAST STORAGE RX WORK");if let Ok(f)=std::env::var("SUNFISH_FAST_RX_PPM"){let mut b=b"P6\\n1080 2340\\n255\\n".to_vec();for v in &pixels[..1080*2340]{b.extend([(v>>16)as u8,(v>>8)as u8,*v as u8]);}std::fs::write(f,b).unwrap();}',1)
+    if os.getenv('SUNFISH_ELF_SERVICE_PANEL'):
+     code=code.replace('struct RuntimeDomain{','struct RuntimeDomain{elf_service_io:[u32;4],').replace('let mut r=RuntimeDomain{','let mut r=RuntimeDomain{elf_service_io:[11,9,2,1],')
+     code=code.replace('"FAST STORAGE RX WORK"','"FAST STORAGE SERVICE IO"').replace('![5,6,7,8,9,15,26]','![4,5,6,7,8,9,15,26]')
+     code=code.replace('assert_eq!(d.title.borrow().as_str(),"FAST STORAGE SERVICE IO");','assert_eq!(d.title.borrow().as_str(),"FAST STORAGE SERVICE IO");assert_eq!(values(4),[11,9,2,1]);',1)
     path.write_text(code);args=list(args)+['--cfg','feature="sunfish-fast-storage-rx-work"','--cfg','feature="sunfish-fast-storage-receipt"']
+    if os.getenv('SUNFISH_ELF_SERVICE_PANEL'):args+=['--cfg','feature="sunfish-elf-service-io"']
     if capture:=os.getenv('SUNFISH_FAST_RX_CAPTURE'):
      from sunfish_panel_compile_capture import capture_final
      out=Path(capture).resolve();out.mkdir(parents=True,exist_ok=True);final=out/'panel.rs';final.write_text(code)

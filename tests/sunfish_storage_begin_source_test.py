@@ -1,8 +1,10 @@
 """Exact default-off inverse of the shared startup paint admission child."""
 from pathlib import Path
 import io,re,subprocess,tarfile,tomllib,unittest
+from sunfish_elf_service_io_source_test import SERVICE_PATHS
 ROOT=Path(__file__).resolve().parents[1];BASE='dbfe569bc43131c27a03b81809e5227a08d70df8'
 BEGIN_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_runtime.rs','rust/src/pixel_mpss_storage_gap_tx4.rs','rust/src/pixel_mpss_elf_writer_receipt.rs'}
+BEGIN_PATHS |= SERVICE_PATHS
 def without_begin(s):
  from sunfish_fast_storage_receipt_source_test import without_fast
  s=without_fast(s)

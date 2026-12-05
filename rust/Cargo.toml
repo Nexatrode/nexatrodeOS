@@ -10,6 +10,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 [features]
 # STARTUP_COSTS_BEGIN
 sunfish-startup-storage-costs = ["sunfish-storage-startup-ledger"]
+# SERVICE_IO_BEGIN
+sunfish-elf-service-io = ["sunfish-fast-storage-rx-work"]
+# SERVICE_IO_END
 # FAST_RX_WORK_BEGIN
 sunfish-fast-storage-rx-work = ["sunfish-fast-storage-receipt"]
 # FAST_RX_WORK_END

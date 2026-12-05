@@ -127,6 +127,16 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* SERVICE_IO_BEGIN */
+        #[cfg(feature="sunfish-elf-service-io")]
+        {
+            self.show_elf_completion_work(d,owner);
+            d.replace_line(1,"FAST STORAGE SERVICE IO");
+            d.header_label(4,"SERVICE ELIG OPEN ALREADY ERR");
+            d.header_row(4,true,&self.elf_service_io.map(|n|(n,8)));
+            return;
+        }
+/* SERVICE_IO_END */
 /* FAST_RX_WORK_BEGIN */
         #[cfg(feature="sunfish-fast-storage-rx-work")]
         {self.show_elf_completion_work(d,owner);d.replace_line(1,"FAST STORAGE RX WORK");}
