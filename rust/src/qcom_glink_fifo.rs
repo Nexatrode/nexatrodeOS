@@ -2474,13 +2474,23 @@ self.registry_wire.as_mut().unwrap().record(h,false);
 
 /* TX4_CREDIT_ACK_BEGIN */
     #[cfg(feature="sunfish-tx4-credit-ack-turn")]
-    fn blocked_notice_empty_rx(&mut self) -> Result<bool, Error> {
+    fn blocked_notice_empty_rx(&mut self/* TX4_ACK_OUTCOME_BEGIN */
+, #[cfg(feature="sunfish-tx4-ack-outcome")] rx_cancelled: &mut bool
+/* TX4_ACK_OUTCOME_END */
+) -> Result<bool, Error> {
         if self.read_notification_end.is_some() { return Ok(false); }
         match self.write_checked(&[13, 0, 0, 0, 0, 0, 0, 0], FULL_RESERVE, true) {
             Ok(true) => {
                 self.read_notification_end = Some(self.words[1]);
                 Ok(true)
             }
+/* TX4_ACK_OUTCOME_BEGIN */
+            #[cfg(feature="sunfish-tx4-ack-outcome")]
+            Ok(false) => { *rx_cancelled=true; Ok(false) },
+            #[cfg(feature="sunfish-tx4-ack-outcome")]
+            Err(Error::WouldBlock) => Ok(false),
+            #[cfg(not(feature="sunfish-tx4-ack-outcome"))]
+/* TX4_ACK_OUTCOME_END */
             Ok(false) | Err(Error::WouldBlock) => Ok(false),
             Err(error) => Err(error),
         }
@@ -4879,11 +4889,25 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
             Ok(None) => Transmit::Idle,
             Err(core::Error::NoRemoteIntent) => Transmit::AwaitingIntent,
             Err(core::Error::WouldBlock) if receive_arrived => {
+/* TX4_ACK_OUTCOME_BEGIN */
+                #[cfg(feature="sunfish-tx4-ack-outcome")]
+                if empty_rx {self.session.observe_tx4_ack_veto(self.tftp_rx_snapshot());}
+/* TX4_ACK_OUTCOME_END */
                 #[cfg(feature = "sunfish-first-oack-grant-window")]
                 if first_grant { self.record_grant_yield(self.tftp_rx_snapshot().ok_or(Error::NotReady)?.0); }
                 Transmit::Idle
             }
 /* TX4_CREDIT_ACK_BEGIN */
+/* TX4_ACK_OUTCOME_BEGIN */
+            #[cfg(feature="sunfish-tx4-ack-outcome")]
+            Err(core::Error::WouldBlock) if empty_rx => {
+                let mut cancelled=false;
+                let read_notification_sent=self.ring.blocked_notice_empty_rx(&mut cancelled)?;
+                if cancelled {self.session.observe_tx4_ack_veto(self.tftp_rx_snapshot());}
+                Transmit::Blocked {read_notification_sent}
+            },
+            #[cfg(not(feature="sunfish-tx4-ack-outcome"))]
+/* TX4_ACK_OUTCOME_END */
             #[cfg(feature="sunfish-tx4-credit-ack-turn")]
             Err(core::Error::WouldBlock) if empty_rx => Transmit::Blocked {
                 read_notification_sent: self.ring.blocked_notice_empty_rx()?,
