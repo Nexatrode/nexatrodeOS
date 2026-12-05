@@ -4545,10 +4545,37 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     fn publish_tx4_credit_ack_guarded(&mut self,generation:u64)->Result<Transmit,Error>{
         self.check(generation)?;
         self.sync_between(false);
+/* TX4_ACK_OUTCOME_BEGIN */
+        #[cfg(feature="sunfish-tx4-ack-outcome")]
+        let outcome_target=self.session.tx4_ack_observation_target();
+        #[cfg(feature="sunfish-tx4-ack-outcome")]
+        let outcome_before=self.tx4_ack_work_state(outcome_target);
+        #[cfg(feature="sunfish-tx4-ack-outcome")]
+        self.session.begin_tx4_ack_outcome(outcome_target,outcome_before.map(|s|s.0));
+/* TX4_ACK_OUTCOME_END */
         let result=self.publish_between_body(generation,None,true);
         self.sync_between(result.is_err());
+/* TX4_ACK_OUTCOME_BEGIN */
+        #[cfg(feature="sunfish-tx4-ack-outcome")]
+        {
+            let after=self.tx4_ack_work_state(outcome_target);
+            let status=match result{Ok(Transmit::Idle)=>1,Ok(Transmit::AwaitingIntent)=>2,Ok(Transmit::Blocked{read_notification_sent:false})=>3,Ok(Transmit::Blocked{read_notification_sent:true})=>4,Ok(Transmit::Session(_))=>5,Err(_)=>6};
+            // Only a newly recorded committed TX header in the exact journal
+            // supplies command/parameter. An enum or old retained row cannot.
+            let header=if result.is_ok()&&outcome_before.zip(after).is_some_and(|(a,b)|a.0.checked_add(1)==Some(b.0)&&a.1.checked_add(1)==Some(b.1)&&a.2==b.2){self.ring.control_work.as_ref().and_then(|w|w.trace.headers.iter().rev().flatten().next()).filter(|h|h.tx)}else{None};
+            self.session.end_tx4_ack_outcome(outcome_target,status,header.map(|h|h.command),header.map_or(u32::MAX,|h|h.parameter),after.map(|s|s.0));
+        }
+/* TX4_ACK_OUTCOME_END */
         result
     }
+/* TX4_ACK_OUTCOME_BEGIN */
+    #[cfg(feature="sunfish-tx4-ack-outcome")]
+    fn tx4_ack_work_state(&self,target:Option<RequestHandle>)->Option<(u32,u32,u32)>{
+        let h=target?;let w=self.ring.control_work.as_ref().filter(|w|w.handle==h)?;
+        let total=w.trace.rx.checked_add(w.trace.tx)?;
+        (total!=u32::MAX&&w.trace.tx!=u32::MAX&&w.trace.unparsed!=u32::MAX).then_some((total,w.trace.tx,w.trace.unparsed))
+    }
+/* TX4_ACK_OUTCOME_END */
 /* TX4_CREDIT_ACK_END */
 /* ELF_BETWEEN_BEGIN */
     #[cfg(feature="sunfish-elf-between-writers")]
@@ -4595,6 +4622,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* TX4_CREDIT_ACK_BEGIN */
         #[cfg(feature="sunfish-tx4-credit-ack-turn")]
         if empty_rx && self.tftp_rx_snapshot().ok_or(Error::NotReady)? != (0,0) {
+/* TX4_ACK_OUTCOME_BEGIN */
+            #[cfg(feature="sunfish-tx4-ack-outcome")]
+            self.session.observe_tx4_ack_veto(self.tftp_rx_snapshot());
+/* TX4_ACK_OUTCOME_END */
             self.quarantined=false;
             return Ok(Transmit::Idle);
         }

@@ -133,8 +133,16 @@ mod admission_rx;
 #[cfg(feature="sunfish-elf-admission-between")]
 #[path="pixel_mpss_elf_admission_between.rs"]mod admission_between;
 /* ELF_ADMISSION_BETWEEN_END */
+/* TX4_ACK_OUTCOME_BEGIN */
+#[cfg(feature="sunfish-tx4-ack-outcome")]
+#[path="pixel_mpss_tx4_ack_outcome.rs"]mod tx4_ack_outcome;
+/* TX4_ACK_OUTCOME_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* TX4_ACK_OUTCOME_BEGIN */
+        #[cfg(feature="sunfish-tx4-ack-outcome")]
+        {self.show_tx4_ack_outcome(d,owner);return;}
+/* TX4_ACK_OUTCOME_END */
 /* ELF_ADMISSION_BETWEEN_BEGIN */
         #[cfg(feature="sunfish-elf-admission-between")]
         {self.show_elf_admission_between(d,owner);return;}

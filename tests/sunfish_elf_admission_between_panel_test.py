@@ -23,7 +23,7 @@ def fixture():
 '''
  defs+='#[path='+json.dumps(str(ROOT/'rust/src/pixel_mpss_elf_phase_ledger.rs'))+']mod phase_ledger;\n'
  selector=Path(os.getenv('SUNFISH_ADMISSION_ENTRY',str(ROOT/'rust/src/pixel_mpss_elf_writer_receipt.rs'))).read_text()
- selected=re.search(r'fn show_elf_writer_receipt[^\n]*\{\n(/\* ELF_ADMISSION_BETWEEN_BEGIN \*/.*?/\* ELF_ADMISSION_BETWEEN_END \*/)',selector,re.S)
+ selected=re.search(r'(/\* ELF_ADMISSION_BETWEEN_BEGIN \*/.*?/\* ELF_ADMISSION_BETWEEN_END \*/)',selector[selector.index('fn show_elf_writer_receipt'):],re.S)
  if selected:
   source=Path(os.getenv('SUNFISH_ADMISSION_VIEW',str(ROOT/'rust/src/pixel_mpss_elf_admission_between.rs'))).resolve()
   defs+='#[path='+json.dumps(str(source))+']mod admission_between;\n'

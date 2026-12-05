@@ -154,3 +154,7 @@ fn tx4_credit_ack_rejects_unspent_credit_other_transaction_and_published_reply()
   credit_ack_complete(&mut a,&p,three,four,id3,id4);
  }
 }
+/* TX4_ACK_OUTCOME_BEGIN */
+#[cfg(any(feature="sunfish-tx4-ack-outcome",tx4_ack_outcome_red,tx4_ack_outcome_parity))]
+include!("sunfish_tx4_ack_outcome_cases.rs");
+/* TX4_ACK_OUTCOME_END */

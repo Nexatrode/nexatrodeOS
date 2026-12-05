@@ -1,0 +1,19 @@
+"""Feature-off exact parent source and bounded observation scope."""
+from pathlib import Path
+import re,subprocess,tomllib,unittest,io,tarfile
+ROOT=Path(__file__).resolve().parents[1];BASE='9748aa2d9eb19cc0582a6d2731e2bd1faaf5726f'
+ACK_RUST_PATHS={'rust/Cargo.toml','rust/src/qcom_glink_qmi.rs','rust/src/qcom_glink_fifo.rs','rust/src/qcom_tx4_ack_outcome.rs','rust/src/pixel_mpss_tx4_ack_outcome.rs','rust/src/pixel_mpss_elf_writer_receipt.rs'}
+ACK_PATHS=ACK_RUST_PATHS|{'tests/sunfish_tx4_credit_ack_cases.rs','tests/sunfish_tx4_ack_outcome_cases.rs'}
+def without_ack_outcome(s):
+ s=re.sub(r'/\* TX4_ACK_OUTCOME_BEGIN \*/\n.*?/\* TX4_ACK_OUTCOME_END \*/\n','',s,flags=re.S)
+ return re.sub(r'# TX4_ACK_OUTCOME_BEGIN\n.*?# TX4_ACK_OUTCOME_END\n','',s,flags=re.S)
+class Source(unittest.TestCase):
+ def test_parent_exact_inverse(self):
+  with tarfile.open(fileobj=io.BytesIO(subprocess.check_output(['git','archive',BASE,'rust','tests'])))as a:
+   for e in a.getmembers():
+    if e.isfile()and(e.name.endswith('.rs')or e.name=='rust/Cargo.toml'):self.assertEqual(without_ack_outcome((ROOT/e.name).read_text()),a.extractfile(e).read().decode(),e.name)
+  for n in ['rust/src/qcom_tx4_ack_outcome.rs','rust/src/pixel_mpss_tx4_ack_outcome.rs','tests/sunfish_tx4_ack_outcome_cases.rs']:self.assertEqual(without_ack_outcome((ROOT/n).read_text()),'')
+ def test_scope_and_graph(self):
+  self.assertEqual(tomllib.loads((ROOT/'rust/Cargo.toml').read_text())['features']['sunfish-tx4-ack-outcome'],['sunfish-elf-admission-between'])
+  changed={n for n in subprocess.check_output(['git','diff','--name-only',BASE,'--','rust','tests'],text=True).splitlines()if n.endswith('.rs')or n=='rust/Cargo.toml'};self.assertEqual(changed,ACK_PATHS)
+if __name__=='__main__':unittest.main()

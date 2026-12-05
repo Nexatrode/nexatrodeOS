@@ -15,6 +15,12 @@
 //! drivers/rpmsg/qcom_glink_native.c and net/qrtr/qrtr.c. This deliberately
 //! supports a narrower profile than the complete Linux transports.
 #![forbid(unsafe_code)]
+/* TX4_ACK_OUTCOME_BEGIN */
+#[cfg(feature="sunfish-tx4-ack-outcome")]
+#[path="qcom_tx4_ack_outcome.rs"]mod tx4_ack_outcome;
+#[cfg(feature="sunfish-tx4-ack-outcome")]
+pub use tx4_ack_outcome::AckFollowupOutcome;
+/* TX4_ACK_OUTCOME_END */
 /* TX4_CREDIT_ACK_BEGIN */
 #[cfg(feature="sunfish-tx4-credit-ack-turn")]
 #[path="qcom_tx4_credit_ack_turn.rs"]mod tx4_credit_ack_turn;
@@ -984,6 +990,10 @@ pub struct RegistryConvertedGrantTrace {
 #[cfg(feature = "sunfish-registry-window-trace")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegistryWindowPair {
+/* TX4_ACK_OUTCOME_BEGIN */
+    #[cfg(feature="sunfish-tx4-ack-outcome")]
+    pub ack_followup: AckFollowupOutcome,
+/* TX4_ACK_OUTCOME_END */
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     pub prearm: RegistryPrearmTrace,
     #[cfg(feature = "sunfish-registry-conversion-lifetime-trace")]
@@ -7607,6 +7617,10 @@ impl Session {
                 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
                 let prearm_flags = self.registry_prearm_flags(*handle);
                 self.registry_window.target = Some(RegistryWindowPair {
+/* TX4_ACK_OUTCOME_BEGIN */
+                    #[cfg(feature="sunfish-tx4-ack-outcome")]
+                    ack_followup: AckFollowupOutcome::default(),
+/* TX4_ACK_OUTCOME_END */
                     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
                     prearm: RegistryPrearmTrace { queued_flags: prearm_flags, ..RegistryPrearmTrace::default() },
                     #[cfg(feature = "sunfish-registry-conversion-lifetime-trace")]

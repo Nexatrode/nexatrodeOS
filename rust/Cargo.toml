@@ -14,6 +14,9 @@ sunfish-startup-storage-costs = ["sunfish-storage-startup-ledger"]
 sunfish-elf-queue-phases = ["sunfish-elf-runtime-phases"]
 # ELF_ADMISSION_BETWEEN_BEGIN
 sunfish-elf-admission-between = ["sunfish-elf-queue-phases"]
+# TX4_ACK_OUTCOME_BEGIN
+sunfish-tx4-ack-outcome = ["sunfish-elf-admission-between"]
+# TX4_ACK_OUTCOME_END
 # ELF_ADMISSION_BETWEEN_END
 # ELF_QUEUE_PHASES_END
 # ELF_RUNTIME_PHASES_BEGIN
