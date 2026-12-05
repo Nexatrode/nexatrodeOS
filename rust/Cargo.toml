@@ -12,6 +12,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 sunfish-startup-storage-costs = ["sunfish-storage-startup-ledger"]
 # ELF_QUEUE_PHASES_BEGIN
 sunfish-elf-queue-phases = ["sunfish-elf-runtime-phases"]
+# ELF_ADMISSION_BETWEEN_BEGIN
+sunfish-elf-admission-between = ["sunfish-elf-queue-phases"]
+# ELF_ADMISSION_BETWEEN_END
 # ELF_QUEUE_PHASES_END
 # ELF_RUNTIME_PHASES_BEGIN
 sunfish-elf-runtime-phases = ["sunfish-elf-service-io"]

@@ -129,8 +129,16 @@ mod admission_rx;
 #[cfg(feature="sunfish-elf-queue-phases")]
 #[path="pixel_mpss_elf_queue_phases.rs"]mod queue_phases;
 /* ELF_QUEUE_PHASES_END */
+/* ELF_ADMISSION_BETWEEN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-between")]
+#[path="pixel_mpss_elf_admission_between.rs"]mod admission_between;
+/* ELF_ADMISSION_BETWEEN_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_ADMISSION_BETWEEN_BEGIN */
+        #[cfg(feature="sunfish-elf-admission-between")]
+        {self.show_elf_admission_between(d,owner);return;}
+/* ELF_ADMISSION_BETWEEN_END */
 /* ELF_QUEUE_PHASES_BEGIN */
         #[cfg(feature="sunfish-elf-queue-phases")]
         {self.show_elf_queue_phases(d,owner);return;}
