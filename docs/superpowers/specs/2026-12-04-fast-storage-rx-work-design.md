@@ -1,0 +1,7 @@
+# Fast storage receive work
+
+IMG9947: ELF queue→pub223.303ms; modem tail crosses5.827ms after publication. Matching completion last absent738.162ms/first visible756.204ms after read, then Core708.957ms and Owner17.520ms; total1488.511ms.128FIFO bytes ahead, arm initiallyempty, noevictions. Four prepub writer passes, noomissions;reserveused1slot9. ELF/body/credit and IPAcomplete; WLAN/WLFW0. Thus outbound delivery is prompt once published; remaining latency includes receipt visibility and ordered host receive processing. Old IMG9892's128bytes do not identify this boot's bytes.
+
+Reuse existing ELF COMPLETION WORK renderer under both confirmed storage/startup paint fixes. New default-off leaf sunfish-fast-storage-rx-work inherits sunfish-fast-storage-receipt; select the existing postpublication RX/TX journals and cumulative checked I/O without adding collectors/clocks or transport/writer/validation changes. Title FAST STORAGE RX WORK. Preserve partial/unknown/omitted values and all FIFO/grant/credit checks. Default-off exact parent bytes. Current receipt view remains available by turning off only new leaf.
+
+Approaches: changing writer priority targets a wait this photo disproves as dominant; guessing128byte identity from historical count is unsupported; select existing ordered receive/cost view for this faster startup. This is the builder's choice under the user's continue-through-verified-image instruction and question optout. No speculative policy or new firmware file. Retain all profiles/workspaces, main/push, no device commands.

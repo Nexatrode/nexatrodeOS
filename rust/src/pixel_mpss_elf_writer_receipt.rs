@@ -127,6 +127,12 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* FAST_RX_WORK_BEGIN */
+        #[cfg(feature="sunfish-fast-storage-rx-work")]
+        {self.show_elf_completion_work(d,owner);d.replace_line(1,"FAST STORAGE RX WORK");}
+        #[cfg(not(feature="sunfish-fast-storage-rx-work"))]
+        {
+/* FAST_RX_WORK_END */
 /* FAST_RECEIPT_BEGIN */
         #[cfg(not(feature="sunfish-fast-storage-receipt"))]
         {
@@ -271,5 +277,8 @@ impl RuntimeDomain {
         row(26,"US P_READ R_ABS R_VIS VIS_C C_OWN P_OWN",&[delta(e.and_then(|e|e.published),f.and_then(|f|f.fifo.peer_tail_at)),delta(f.and_then(|f|f.fifo.peer_tail_at),b.and_then(|b|b.last_absent)),delta(f.and_then(|f|f.fifo.peer_tail_at),b.and_then(|b|b.first_visible)),delta(b.and_then(|b|b.first_visible),f.and_then(|f|f.core_done_at)),delta(f.and_then(|f|f.core_done_at),e.and_then(|e|e.done)),delta(e.and_then(|e|e.published),e.and_then(|e|e.done))]);
         let ipa=owner.linux_ipa_report();let flags=ipa.and_then(|r|r.protocol.map(|p|u32::from(p.modem_ready)|(u32::from(p.qmi_uc_ready)<<1)|(u32::from(p.indication_requested)<<2)|(u32::from(p.indication_sent)<<3)|(u32::from(r.protocol_complete)<<4)|(u32::from(r.failed)<<5)|(u32::from(r.pending_record)<<6)|(u32::from(r.record_queued)<<7)|(u32::from(r.held_response)<<8)|(u32::from(p.initial_boot)<<9)));
         row(28,"IPA FLAGS REG DRIVER COMMIT RESP PENDING",&[flags.unwrap_or(u32::MAX),ipa.map_or(u32::MAX,|r|r.registration_requests),ipa.map_or(u32::MAX,|r|r.driver_requests),ipa.map_or(u32::MAX,|r|r.publications_committed),ipa.map_or(u32::MAX,|r|r.responses_accepted),ipa.and_then(|r|r.pending_message_id).map_or(u32::MAX,u32::from)]);
+/* FAST_RX_WORK_BEGIN */
+        }
+/* FAST_RX_WORK_END */
     }
 }

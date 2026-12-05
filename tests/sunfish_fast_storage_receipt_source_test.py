@@ -3,6 +3,8 @@ from pathlib import Path
 import re,subprocess,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE="98e991aa0cfb5807e78de89e1979fe3e9baccf4a"
 def without_fast(s):
+ from sunfish_fast_storage_rx_work_source_test import without_rx_work
+ s=without_rx_work(s)
  s=re.sub(r'/\* FAST_RECEIPT_BEGIN \*/\n.*?/\* FAST_RECEIPT_END \*/\n','',s,flags=re.S)
  return re.sub(r'# FAST_RECEIPT_BEGIN\n.*?# FAST_RECEIPT_END\n','',s,flags=re.S)
 class Source(unittest.TestCase):
