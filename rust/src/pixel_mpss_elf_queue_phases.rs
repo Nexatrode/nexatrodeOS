@@ -17,7 +17,7 @@ impl RuntimeDomain {
         row(4,"RES EN SPENT USED SLOT MATCH WIN_FIN",&[status[0],status[1],status[2],status[3],u32::from(owner.elf_bounded_trace_matches()),owner.elf_window_trace().map_or(u32::MAX,|w|u32::from(w.finished))]);
         let f = owner.elf_reply_fifo();
         let b = f.and_then(|f|f.fifo.completion);
-        row(5,"FIFO ARM UNREAD INTENT FIN EVICT CORE",&[age(f.and_then(|f|f.armed_at)),f.map_or(u32::MAX,|f|f.unread_at_arm),f.map_or(u32::MAX,|f|f.remote_intent),f.map_or(0,|f|u32::from(f.fifo.finished)),f.map_or(u32::MAX,|f|f.fifo.history_evictions),age(f.and_then(|f|f.core_done_at))]);
+        row(5,"FIFO ARM UNREAD INTENT FIN EVICT CORE",&[age(f.and_then(|f|f.armed_at)),f.map_or(u32::MAX,|f|f.unread_at_arm),f.map_or(u32::MAX,|f|f.remote_intent),f.map_or(u32::MAX,|f|u32::from(f.fifo.finished)),f.map_or(u32::MAX,|f|f.fifo.history_evictions),age(f.and_then(|f|f.core_done_at))]);
         let e = owner.service_registry_trace().elf;
         row(26,"US P_READ R_ABS R_VIS VIS_C C_OWN P_OWN",&[delta(e.and_then(|e|e.published),f.and_then(|f|f.fifo.peer_tail_at)),delta(f.and_then(|f|f.fifo.peer_tail_at),b.and_then(|b|b.last_absent)),delta(f.and_then(|f|f.fifo.peer_tail_at),b.and_then(|b|b.first_visible)),delta(b.and_then(|b|b.first_visible),f.and_then(|f|f.core_done_at)),delta(f.and_then(|f|f.core_done_at),e.and_then(|e|e.done)),delta(e.and_then(|e|e.published),e.and_then(|e|e.done))]);
         let totals = core::array::from_fn::<_,4,_>(|i|self.time_from_us(Some(0),self.elf_runtime_phases.summary().map(|t|t[i])));

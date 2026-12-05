@@ -16,6 +16,8 @@ class Panel(unittest.TestCase):
     code=code.replace('};draw(&r,&o);','};draw(&r,&o);assert_eq!(d.title.borrow().as_str(),"ELF QUEUE AND PHASES");assert_eq!(values(23),[60,40,20,120]);assert_eq!(values(24),[2,1,0,11,1]);let saved=r.elf_runtime_phases;r.elf_runtime_phases.invalid=true;draw(&r,&o);assert_eq!(values(23),[u32::MAX;4]);assert_eq!(values(24),[2,1,1,11,1]);r.elf_runtime_phases=Default::default();draw(&r,&o);assert_eq!(values(23),[u32::MAX;4]);assert_eq!(values(24),[0,0,0,11,1]);r.elf_runtime_phases=saved;draw(&r,&o);',1)
     split=code.index(' let draw=|r:');prefix=code[:split];code=code[split:]
     code=code.replace('assert_eq!(values(23),[1,0x6000,0,0x55,0x1234,88]);','assert_eq!(values(23),[60,40,20,120]);').replace('assert_eq!(values(24),[0,1,1,1,1,7]);','assert_eq!(values(24),[2,1,0,11,1]);').replace('assert_eq!(values(23),[u32::MAX;6]);','assert_eq!(values(23),[60,40,20,120]);')
+    code=code.replace('let saved_fifo=o.ef.take();draw(&r,&o);','o.ef.as_mut().unwrap().fifo.finished=false;draw(&r,&o);assert_eq!(values(5),[111,104,0x99,0,0,119]);o.ef.as_mut().unwrap().fifo.finished=true;draw(&r,&o);assert_eq!(values(5),[111,104,0x99,1,0,119]);let saved_fifo=o.ef.take();draw(&r,&o);assert_eq!(values(5),[u32::MAX;6]);',1)
+    code=code.replace('assert_eq!(values(5),[u32::MAX,u32::MAX,u32::MAX,0,u32::MAX,u32::MAX]);','assert_eq!(values(5),[u32::MAX;6]);')
     code=prefix+code
     path.write_text(code);args=list(args)+['--cfg','feature="sunfish-elf-queue-phases"']
     if capture:=os.getenv('SUNFISH_ELF_QUEUE_PHASE_CAPTURE'):
