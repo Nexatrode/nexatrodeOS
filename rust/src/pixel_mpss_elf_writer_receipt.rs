@@ -1,5 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
 /* STORAGE_GAP_BEGIN */
+/* FAST_RECEIPT_BEGIN */
+#[cfg(not(feature="sunfish-fast-storage-receipt"))]
+/* FAST_RECEIPT_END */
 #[cfg(feature="sunfish-storage-interburst-work")]
 #[path="pixel_mpss_storage_gap_tx4.rs"]mod storage_gap_tx4;
 /* STORAGE_GAP_END */
@@ -124,6 +127,10 @@ mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* FAST_RECEIPT_BEGIN */
+        #[cfg(not(feature="sunfish-fast-storage-receipt"))]
+        {
+/* FAST_RECEIPT_END */
 /* STORAGE_GAP_BEGIN */
         #[cfg(feature="sunfish-storage-interburst-work")]
         {self.show_storage_gap_tx4(d,owner);return;}
@@ -244,8 +251,15 @@ impl RuntimeDomain {
         #[cfg(feature="sunfish-elf-admission-rx-work")]
         {self.show_elf_admission_rx(d,owner);return;}
 /* ELF_ADMISSION_RX_WORK_END */
+/* FAST_RECEIPT_BEGIN */
+        }
+/* FAST_RECEIPT_END */
         self.show_elf_queued_writer(d,owner);
         d.replace_line(1,"ELF WRITER RECEIPT");
+/* FAST_RECEIPT_BEGIN */
+        #[cfg(feature="sunfish-fast-storage-receipt")]
+        d.replace_line(1,"FAST STORAGE ELF RECEIPT");
+/* FAST_RECEIPT_END */
         let age=|t|self.time_from_us(Some(self.runtime_started),t);
         let delta=|a,b|self.time_from_us(a,b);
         let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
