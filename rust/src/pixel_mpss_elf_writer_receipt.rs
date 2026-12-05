@@ -125,8 +125,16 @@ use super::*;
 #[path="pixel_mpss_elf_admission_rx.rs"]
 mod admission_rx;
 /* ELF_ADMISSION_RX_WORK_END */
+/* ELF_QUEUE_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-queue-phases")]
+#[path="pixel_mpss_elf_queue_phases.rs"]mod queue_phases;
+/* ELF_QUEUE_PHASES_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_QUEUE_PHASES_BEGIN */
+        #[cfg(feature="sunfish-elf-queue-phases")]
+        {self.show_elf_queue_phases(d,owner);return;}
+/* ELF_QUEUE_PHASES_END */
 /* ELF_RUNTIME_PHASES_BEGIN */
   #[cfg(feature="sunfish-elf-runtime-phases")]
   {self.show_elf_completion_work(d,owner);self.show_elf_runtime_phases(d,owner);return;}
