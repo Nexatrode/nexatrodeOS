@@ -48,6 +48,10 @@ def main():
     # Re-run the pinned tool/serializer against the audited inputs and rebuilt SDK.
     # Exact whole-file equality covers all loaded code/data, enumerated tool
     # injections and all archived capabilities, not only text/selected NC fields.
+    reproduction_names = ['native_startup_preflight.elf', 'native-startup-mpss-runtime-5m.system',
+                          'loader.img', 'capdl.json', 'report.txt']
+    reproduction_sha256 = {name: hashlib.sha256((out / name).read_bytes()).hexdigest()
+                           for name in reproduction_names}
     with tempfile.TemporaryDirectory(prefix='sunfish-nc-repack-') as temp:
         temp = Path(temp)
         with (out / 'repack-verification.log').open('w') as log:
@@ -58,6 +62,8 @@ def main():
                            stdout=log, stderr=subprocess.STDOUT)
         for name in ['loader.img', 'report.txt', 'capdl.json']:
             assert (temp / name).read_bytes() == (out / name).read_bytes(), f'non-reproducible {name}'
+    assert all(hashlib.sha256((out / name).read_bytes()).hexdigest() == digest
+               for name, digest in reproduction_sha256.items()), 'reproduction inputs/outputs changed'
     payload = (out / 'loader.img').read_bytes()
     hashes = {}
     for name in ['sel4', 'initialiser', 'monitor']:
@@ -97,7 +103,7 @@ def main():
     subprocess.run(['cargo', '+nightly-2026-09-25', 'run', '--offline', '--manifest-path',
                     str(work / 'Cargo.toml'), '--', str(work / 'packed-spec.bin'), str(object_count)],
                    check=True, env=dict(os.environ))
-    result = {'sdk_elf_sha256': hashes, 'whole_loader_capdl_report_reproduced': True,
+    result = {'sdk_elf_sha256': hashes, 'reproduction_sha256': reproduction_sha256, 'whole_loader_capdl_report_reproduced': True,
               'rebuilt_sdk_components_equal': True, 'compiled_tool_equal': True,
               'packed_spec_sha256': hashlib.sha256(matches[0]).hexdigest(),
               'packed_spec_bytes': len(matches[0]), 'packed_spec_physical': hex(physical),

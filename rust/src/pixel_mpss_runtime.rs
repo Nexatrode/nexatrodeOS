@@ -165,12 +165,12 @@ pub(super) struct RuntimeDomain {
     #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
     oack_paint_gate: diagnostic::OackPaintGate,
     timing: diagnostic::TimingTrace,
-/* SERVICE_IO_BEGIN */
-    #[cfg(feature="sunfish-elf-service-io")]
 /* ELF_RUNTIME_PHASES_BEGIN */
     #[cfg(feature="sunfish-elf-runtime-phases")]
     elf_runtime_phases:elf_runtime_phases::PhaseLedger,
 /* ELF_RUNTIME_PHASES_END */
+/* SERVICE_IO_BEGIN */
+    #[cfg(feature="sunfish-elf-service-io")]
     elf_service_io:[u32;4],
 /* SERVICE_IO_END */
 /* STORAGE_GAP_BEGIN */
@@ -287,12 +287,12 @@ impl RuntimeDomain {
             #[cfg(feature = "sunfish-tftp-quiet-oack-experiment")]
             oack_paint_gate: diagnostic::OackPaintGate::default(),
             timing: diagnostic::TimingTrace::default(),
-/* SERVICE_IO_BEGIN */
-            #[cfg(feature="sunfish-elf-service-io")]
 /* ELF_RUNTIME_PHASES_BEGIN */
             #[cfg(feature="sunfish-elf-runtime-phases")]
             elf_runtime_phases:Default::default(),
 /* ELF_RUNTIME_PHASES_END */
+/* SERVICE_IO_BEGIN */
+            #[cfg(feature="sunfish-elf-service-io")]
             elf_service_io:[0;4],
 /* SERVICE_IO_END */
 /* STORAGE_GAP_BEGIN */
@@ -1064,6 +1064,12 @@ impl RuntimeDomain {
                 let after = self.io_timing.barrier_domain_observation(&before_io);
                 self.oack_barrier_domains.observe(before_flags, owner.tftp_endpoint_trace().map(|trace| trace.flags), before_io.barrier_domain_total, after);
             }
+/* ELF_RUNTIME_PHASES_BEGIN */
+/* ELF_ROUTER_PHASE_BEGIN */
+            #[cfg(feature="sunfish-elf-runtime-phases")]
+            self.elf_runtime_phases.record(0,started,ended,elf_runtime_phases::elf_phase_window(owner));
+/* ELF_ROUTER_PHASE_END */
+/* ELF_RUNTIME_PHASES_END */
             dispatched.map_err(|_| 0x61u32)?;
             #[cfg(feature="sunfish-mcfg-close-cleanup")]
             if owner.pending_mcfg_close().is_some(){owner.resolve_mcfg_close(&mut self.server_check).map_err(|_|0x64u32)?;}
@@ -1076,8 +1082,6 @@ impl RuntimeDomain {
                 owner.resolve_pending_tftp_close(&mut self.server_check).map_err(|_| 0x62u32)?;
             }
 /* ELF_RUNTIME_PHASES_BEGIN */
-            #[cfg(feature="sunfish-elf-runtime-phases")]
-            self.record_elf_phase(0,started,ended);
             #[cfg(feature="sunfish-elf-runtime-phases")]
             self.service_pass_with_elf_phases(state)?;
             #[cfg(not(feature="sunfish-elf-runtime-phases"))]

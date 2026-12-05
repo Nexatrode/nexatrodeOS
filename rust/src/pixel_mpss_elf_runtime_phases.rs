@@ -4,11 +4,14 @@ use super::*;
 #[path="pixel_mpss_elf_phase_ledger.rs"]
 mod ledger;
 pub(crate) use ledger::PhaseLedger;
+pub(super) fn elf_phase_window(owner: &ModemOwner) -> Option<(u64, Option<u64>)> {
+    if !owner.elf_bounded_trace_matches() { return None; }
+    owner.service_registry_trace().elf.and_then(|e| e.published.map(|p| (p, e.done)))
+}
 impl RuntimeDomain {
     pub(super) fn record_elf_phase(&mut self, kind: usize, start: u64, end: u64) {
         let window = match self.stage.as_ref() {
-            Some(Stage::Services(owner)) if owner.elf_bounded_trace_matches() =>
-                owner.service_registry_trace().elf.and_then(|e| e.published.map(|p| (p, e.done))),
+            Some(Stage::Services(owner)) => elf_phase_window(owner),
             _ => None,
         };
         self.elf_runtime_phases.record(kind, start, end, window);

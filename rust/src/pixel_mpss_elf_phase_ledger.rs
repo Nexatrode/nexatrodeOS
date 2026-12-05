@@ -12,22 +12,25 @@ pub(crate) struct PhaseLedger {
 impl PhaseLedger {
     pub(crate) fn record(&mut self, kind: usize, start: u64, end: u64, window: Option<(u64, Option<u64>)>) {
         if self.completion.is_some() || self.invalid { return; }
-        let Some((publication, completion)) = window else { return; };
+        let Some((publication, completion)) = window else {
+            if self.publication.is_some() { self.invalid = true; }
+            return;
+        };
         if kind >= 2 || end < start || completion.is_some_and(|t| t < publication || t > end)
-            || self.publication.is_some_and(|t| t != publication) {
+            || self.publication.is_some_and(|t| t != publication)
+            || self.last_end.is_some_and(|t| start < t || completion.is_some_and(|d| d < t)) {
             self.invalid = true; return;
         }
         self.publication = Some(publication);
         self.completion = completion;
         let a = start.max(publication);
         let b = completion.map_or(end, |t| t.min(end));
+        self.last_end = Some(end);
         if b <= a { return; }
-        if self.last_end.is_some_and(|t| a < t) { self.invalid = true; return; }
         let Some(total) = self.total[kind].checked_add(b - a) else { self.invalid = true; return; };
         let Some(calls) = self.calls[kind].checked_add(1) else { self.invalid = true; return; };
         self.total[kind] = total;
         self.calls[kind] = calls;
-        self.last_end = Some(b);
     }
     pub(crate) fn summary(&self) -> Option<[u64; 4]> {
         if self.invalid { return None; }
