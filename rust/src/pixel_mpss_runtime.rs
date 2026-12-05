@@ -1,6 +1,10 @@
 //! Same-boot post-auth GLINK/QRTR runtime. This stage stops at bounded service
 //! discovery; it never publishes or serves WLAN firmware.
 use super::*;
+/* ELF_RUNTIME_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-runtime-phases")]
+#[path="pixel_mpss_elf_runtime_phases.rs"]mod elf_runtime_phases;
+/* ELF_RUNTIME_PHASES_END */
 /* SERVICE_IO_BEGIN */
 #[cfg(feature="sunfish-elf-service-io")]
 #[path="pixel_mpss_elf_service_io.rs"]
@@ -163,6 +167,10 @@ pub(super) struct RuntimeDomain {
     timing: diagnostic::TimingTrace,
 /* SERVICE_IO_BEGIN */
     #[cfg(feature="sunfish-elf-service-io")]
+/* ELF_RUNTIME_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-runtime-phases")]
+    elf_runtime_phases:elf_runtime_phases::PhaseLedger,
+/* ELF_RUNTIME_PHASES_END */
     elf_service_io:[u32;4],
 /* SERVICE_IO_END */
 /* STORAGE_GAP_BEGIN */
@@ -281,6 +289,10 @@ impl RuntimeDomain {
             timing: diagnostic::TimingTrace::default(),
 /* SERVICE_IO_BEGIN */
             #[cfg(feature="sunfish-elf-service-io")]
+/* ELF_RUNTIME_PHASES_BEGIN */
+            #[cfg(feature="sunfish-elf-runtime-phases")]
+            elf_runtime_phases:Default::default(),
+/* ELF_RUNTIME_PHASES_END */
             elf_service_io:[0;4],
 /* SERVICE_IO_END */
 /* STORAGE_GAP_BEGIN */
@@ -1063,6 +1075,13 @@ impl RuntimeDomain {
             if owner.pending_tftp_close().is_some() {
                 owner.resolve_pending_tftp_close(&mut self.server_check).map_err(|_| 0x62u32)?;
             }
+/* ELF_RUNTIME_PHASES_BEGIN */
+            #[cfg(feature="sunfish-elf-runtime-phases")]
+            self.record_elf_phase(0,started,ended);
+            #[cfg(feature="sunfish-elf-runtime-phases")]
+            self.service_pass_with_elf_phases(state)?;
+            #[cfg(not(feature="sunfish-elf-runtime-phases"))]
+/* ELF_RUNTIME_PHASES_END */
 /* SERVICE_IO_BEGIN */
             #[cfg(feature="sunfish-elf-service-io")]
             self.service_pass_with_elf_io(state)?;
