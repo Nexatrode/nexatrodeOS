@@ -19,6 +19,13 @@ fn gate<const N:usize>(a:[u32;N],b:[u32;N])->Option<u8>{
  found
 }
 impl<I:Io> Adapter<I>{
+ pub(super) fn finish_tx4_veto_fallback(&mut self,confirmed:bool){
+  if !confirmed{return;}
+  let Some(w)=self.ring.control_work.as_ref().filter(|w|w.trace.finished&&!w.trace.fallback.finished)else{return;};let handle=w.handle;
+  if self.session.tx4_veto_fallback_state(handle).is_some_and(|(a,p,_,_)|p&&a.started&&a.finished&&a.result!=6&&a.rx_veto&&a.published_after==Some(false)){
+   if let Some(w)=self.ring.control_work.as_mut().filter(|w|w.handle==handle){w.trace.fallback.finished=true;}
+  }
+ }
  fn begin_tx4_veto_fallback(&mut self)->Option<Bracket>{
   let w=self.ring.control_work.as_ref()?;let h=w.handle;
   let(a,published,priority,grant)=self.session.tx4_veto_fallback_state(h)?;

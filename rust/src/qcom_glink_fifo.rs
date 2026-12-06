@@ -4864,6 +4864,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* TX4_CONTROL_WORK_BEGIN */
         #[cfg(feature="sunfish-tx4-control-work")]
         self.finish_registry_work();
+/* TX4_VETO_FALLBACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-veto-fallback")]
+        self.finish_tx4_veto_fallback(result.is_ok()&&failure.is_none());
+/* TX4_VETO_FALLBACK_END */
 /* TX4_CONTROL_WORK_END */
         if let Some(error) = failure {
             return Err(error);
