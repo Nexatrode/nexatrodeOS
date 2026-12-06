@@ -1356,6 +1356,12 @@ impl RegistryWireTrace {
 #[cfg(feature="sunfish-registry-tx3-wire-headers")]
 const _:()={assert!(::core::mem::size_of::<RegistryWireHeader>()<=128);assert!(::core::mem::size_of::<RegistryWireTrace>()<=12288);};
 
+/* TX4_POST_BURST_GATES_BEGIN */
+#[cfg(feature="sunfish-tx4-post-burst-gates")]
+#[path="qcom_fifo_tx4_post_burst_gates.rs"]mod tx4_post_burst_gates;
+#[cfg(feature="sunfish-tx4-post-burst-gates")]
+pub use tx4_post_burst_gates::{Tx4PostBurstTrace,Tx4PostBurstRecord};
+/* TX4_POST_BURST_GATES_END */
 /* TX4_RETURN_BURST_BEGIN */
 #[cfg(feature="sunfish-tx4-return-burst")]
 #[path="qcom_fifo_tx4_return_burst.rs"]mod tx4_return_burst;
@@ -4588,8 +4594,16 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         #[cfg(feature="sunfish-tx4-ack-outcome")]
         self.session.begin_tx4_ack_outcome(outcome_target,outcome_before.map(|s|s.0));
 /* TX4_ACK_OUTCOME_END */
+/* TX4_POST_BURST_GATES_BEGIN */
+        #[cfg(feature="sunfish-tx4-post-burst-gates")]
+        let post=self.begin_tx4_post_burst(true,None);
+/* TX4_POST_BURST_GATES_END */
         let result=self.publish_between_body(generation,None,true);
         self.sync_between(result.is_err());
+/* TX4_POST_BURST_GATES_BEGIN */
+        #[cfg(feature="sunfish-tx4-post-burst-gates")]
+        self.end_tx4_post_burst(post,&result);
+/* TX4_POST_BURST_GATES_END */
 /* TX4_ACK_OUTCOME_BEGIN */
         #[cfg(feature="sunfish-tx4-ack-outcome")]
         {
@@ -4617,11 +4631,19 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     fn publish_inner(&mut self,generation:u64,followup:Option<core::OackFollowup>)->Result<Transmit,Error>{
         self.check(generation)?;
         self.sync_between(false);
+/* TX4_POST_BURST_GATES_BEGIN */
+        #[cfg(feature="sunfish-tx4-post-burst-gates")]
+        let post=self.begin_tx4_post_burst(false,followup.map(|f|f as u8));
+/* TX4_POST_BURST_GATES_END */
         let result=self.publish_between_body(generation,followup/* TX4_CREDIT_ACK_BEGIN */
 , #[cfg(feature="sunfish-tx4-credit-ack-turn")] false
 /* TX4_CREDIT_ACK_END */
 );
         self.sync_between(result.is_err());
+/* TX4_POST_BURST_GATES_BEGIN */
+        #[cfg(feature="sunfish-tx4-post-burst-gates")]
+        self.end_tx4_post_burst(post,&result);
+/* TX4_POST_BURST_GATES_END */
         result
     }
 /* ELF_BETWEEN_END */

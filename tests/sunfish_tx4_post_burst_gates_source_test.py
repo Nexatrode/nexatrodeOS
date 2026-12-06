@@ -1,0 +1,16 @@
+"""Exact immediate-parent recovery; the new leaf has no hidden dependencies."""
+from pathlib import Path
+import io,re,subprocess,tarfile,tomllib,unittest
+ROOT=Path(__file__).resolve().parents[1]
+BASE='412df5824796f3adc06192aeef5cf2ad3af30983'
+def inverse(s):
+ for pat in [r'/\* TX4_POST_BURST_GATES_BEGIN \*/\n.*?/\* TX4_POST_BURST_GATES_END \*/\n',r'# TX4_POST_BURST_GATES_BEGIN\n.*?# TX4_POST_BURST_GATES_END\n']:s=re.sub(pat,'',s,flags=re.S)
+ return s
+class Source(unittest.TestCase):
+ def test_parent_recovery(self):
+  with tarfile.open(fileobj=io.BytesIO(subprocess.check_output(['git','archive',BASE,'rust','tests'])))as a:
+   for e in a.getmembers():
+    if e.isfile()and(e.name.endswith('.rs')or e.name=='rust/Cargo.toml'):self.assertEqual(inverse((ROOT/e.name).read_text()),a.extractfile(e).read().decode(),e.name)
+  for n in ['rust/src/qcom_tx4_post_burst_gates.rs','rust/src/qcom_fifo_tx4_post_burst_gates.rs','tests/sunfish_tx4_post_burst_gates_cases.rs','tests/sunfish_tx4_post_burst_parity_cases.rs']:self.assertEqual(inverse((ROOT/n).read_text()),'')
+ def test_leaf(self):self.assertEqual(tomllib.loads((ROOT/'rust/Cargo.toml').read_text())['features']['sunfish-tx4-post-burst-gates'],['sunfish-tx4-return-burst'])
+if __name__=='__main__':unittest.main()

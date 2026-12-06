@@ -1,7 +1,11 @@
 //! Bounded scalar headers from normal RX acceptance and committed FIFO writes.
 use super::*;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct RegistryControlWork{
+pub struct RegistryControlWork{/* TX4_POST_BURST_GATES_BEGIN */
+ #[cfg(feature="sunfish-tx4-post-burst-gates")]
+ pub post_burst:Tx4PostBurstTrace,
+/* TX4_POST_BURST_GATES_END */
+
 /* TX4_VETO_FALLBACK_BEGIN */
  #[cfg(feature="sunfish-tx4-veto-fallback")]
  pub fallback:Tx4FallbackTrace,
@@ -21,7 +25,11 @@ pub struct RegistryControlWork{
 }
 pub(super) struct RegistryWorkWindow{pub(super) handle:core::RequestHandle,pub(super) trace:RegistryControlWork}
 impl RegistryControlWork{
- fn new(peer:crate::qcom_qmi_router::Address,start:Option<u64>)->Self{Self{/* TX4_VETO_FALLBACK_BEGIN */
+ fn new(peer:crate::qcom_qmi_router::Address,start:Option<u64>)->Self{Self{/* TX4_POST_BURST_GATES_BEGIN */
+#[cfg(feature="sunfish-tx4-post-burst-gates")]
+post_burst:Tx4PostBurstTrace::default(),
+/* TX4_POST_BURST_GATES_END */
+/* TX4_VETO_FALLBACK_BEGIN */
 #[cfg(feature="sunfish-tx4-veto-fallback")]
 fallback:Tx4FallbackTrace::default(),
 /* TX4_VETO_FALLBACK_END */

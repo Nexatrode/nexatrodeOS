@@ -15,6 +15,12 @@
 //! drivers/rpmsg/qcom_glink_native.c and net/qrtr/qrtr.c. This deliberately
 //! supports a narrower profile than the complete Linux transports.
 #![forbid(unsafe_code)]
+/* TX4_POST_BURST_GATES_BEGIN */
+#[cfg(feature="sunfish-tx4-post-burst-gates")]
+#[path="qcom_tx4_post_burst_gates.rs"]mod tx4_post_burst_gates;
+#[cfg(feature="sunfish-tx4-post-burst-gates")]
+pub use tx4_post_burst_gates::Tx4PostBurstState;
+/* TX4_POST_BURST_GATES_END */
 /* TX4_RETURN_BURST_BEGIN */
 #[cfg(feature="sunfish-tx4-return-burst")]
 #[path="qcom_tx4_return_burst.rs"]mod tx4_return_burst;

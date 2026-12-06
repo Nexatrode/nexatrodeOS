@@ -14,6 +14,9 @@ sunfish-startup-storage-costs = ["sunfish-storage-startup-ledger"]
 sunfish-elf-queue-phases = ["sunfish-elf-runtime-phases"]
 # ELF_ADMISSION_BETWEEN_BEGIN
 sunfish-elf-admission-between = ["sunfish-elf-queue-phases"]
+# TX4_POST_BURST_GATES_BEGIN
+sunfish-tx4-post-burst-gates = ["sunfish-tx4-return-burst"]
+# TX4_POST_BURST_GATES_END
 # TX4_RETURN_BURST_BEGIN
 sunfish-tx4-return-burst = ["sunfish-tx4-veto-fallback"]
 # TX4_RETURN_BURST_END

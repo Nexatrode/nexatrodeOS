@@ -64,3 +64,11 @@ fn return_complete(a:&mut Adapter<Fake>,p:&Fake,three:core::RequestHandle,four:c
  let(mut a,p,_,four,_,_)=return_prefix(false);a.session.queue_tftp_response(1,core::TftpReplyRoute{source:crate::qcom_qmi_router::Address{node:1,port:0x5001},destination:crate::qcom_qmi_router::Address{node:0,port:0x70}},&[0,4,0,1]).unwrap();assert_eq!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(10))));p.take_tx();assert_eq!(a.session.take_tx4_return_burst(),None,"ready protected TFTP preserves its turn");assert_eq!(a.session.registry_window_trace().target.unwrap().publication.unwrap().mask&(1<<24),0);let mut found=false;for _ in 0..12{let e=a.publish_next(1).unwrap();let b=p.take_tx();if let Transmit::Session(Published::Data{..})=e{assert_eq!(word(&b,44),0x70);found=true;break;}}assert!(found);assert!(a.session.unpublished_registry_reply(&four));
 }
 /* TX4_RETURN_BURST_END */
+/* TX4_POST_BURST_GATES_BEGIN */
+#[cfg(feature="sunfish-tx4-post-burst-gates")]
+include!("sunfish_tx4_post_burst_gates_cases.rs");
+/* TX4_POST_BURST_GATES_END */
+/* TX4_POST_BURST_GATES_BEGIN */
+#[cfg(any(feature="sunfish-tx4-post-burst-gates",tx4_post_burst_parity))]
+include!("sunfish_tx4_post_burst_parity_cases.rs");
+/* TX4_POST_BURST_GATES_END */
