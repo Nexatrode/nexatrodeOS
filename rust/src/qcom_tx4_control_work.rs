@@ -74,6 +74,10 @@ impl<I:Io> Adapter<I>{
  pub(super) fn finish_registry_work(&mut self){
   if let Some(w)=self.ring.control_work.as_mut().filter(|w|!w.trace.finished)
    && let Some((true,end))=self.session.registry_control_work_state(&w.handle){w.trace.finish(end);}
+/* TX4_POST_BURST_GATES_BEGIN */
+  #[cfg(feature="sunfish-tx4-post-burst-gates")]
+  self.finish_tx4_post_burst();
+/* TX4_POST_BURST_GATES_END */
  }
 }
 const _:()={assert!(::core::mem::size_of::<RegistryControlWork>()<=6144);};

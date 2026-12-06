@@ -10,6 +10,12 @@ pub(super) struct Bracket{handle:RequestHandle,slot:usize,total:Option<u32>,tx:u
 fn delta<const N:usize>(a:[u32;N],b:[u32;N])->Option<u8>{let mut found=None;for i in 0..N{if a[i]==u32::MAX||b[i]==u32::MAX{return None;}if a[i]!=b[i]{if found.is_some()||a[i].checked_add(1)!=Some(b[i]){return None;}found=Some(i as u8);}}found}
 impl<I:Io> Adapter<I>{
  #[inline(never)]
+ pub(super) fn finish_tx4_post_burst(&mut self){
+  let Some(w)=self.ring.control_work.as_ref().filter(|w|w.trace.finished&&!w.trace.post_burst.finished)else{return;};
+  if self.session.tx4_post_burst_scope(w.handle){if let Some(w)=self.ring.control_work.as_mut(){w.trace.post_burst.finished=true;}}
+ }
+
+ #[inline(never)]
  pub(super) fn begin_tx4_post_burst(&mut self,guarded:bool,followup:Option<u8>)->Option<Bracket>{
   let w=self.ring.control_work.as_ref()?;let h=w.handle;let state=self.session.tx4_post_burst_state(h)?;
   if w.trace.post_burst.active||w.trace.post_burst.finished{return None;}
