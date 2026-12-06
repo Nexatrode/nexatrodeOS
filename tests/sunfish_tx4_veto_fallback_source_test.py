@@ -4,6 +4,8 @@ import re,subprocess,tarfile,io,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='5df2b380200167794e5c2083ff84d5bc36178cce'
 def without_fallback(s):
+ s=re.sub(r'/\* TX4_RETURN_BURST_BEGIN \*/\n.*?/\* TX4_RETURN_BURST_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# TX4_RETURN_BURST_BEGIN\n.*?# TX4_RETURN_BURST_END\n','',s,flags=re.S)
  s=re.sub(r'/\* TX4_VETO_FALLBACK_BEGIN \*/\n.*?/\* TX4_VETO_FALLBACK_END \*/\n','',s,flags=re.S)
  return re.sub(r'# TX4_VETO_FALLBACK_BEGIN\n.*?# TX4_VETO_FALLBACK_END\n','',s,flags=re.S)
 class Source(unittest.TestCase):

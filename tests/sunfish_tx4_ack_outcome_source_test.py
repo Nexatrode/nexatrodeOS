@@ -3,9 +3,11 @@ from pathlib import Path
 import re,subprocess,tomllib,unittest,io,tarfile
 ROOT=Path(__file__).resolve().parents[1];BASE='9748aa2d9eb19cc0582a6d2731e2bd1faaf5726f'
 ACK_RUST_PATHS={'rust/Cargo.toml','rust/src/qcom_glink_qmi.rs','rust/src/qcom_glink_fifo.rs','rust/src/qcom_tx4_ack_outcome.rs','rust/src/pixel_mpss_tx4_ack_outcome.rs','rust/src/pixel_mpss_elf_writer_receipt.rs'}
-ACK_RUST_PATHS|={'rust/src/qcom_fifo_tx4_veto_fallback.rs','rust/src/qcom_tx4_control_work.rs'}
-ACK_PATHS=ACK_RUST_PATHS|{'tests/sunfish_tx4_credit_ack_cases.rs','tests/sunfish_tx4_ack_outcome_cases.rs'}
+ACK_RUST_PATHS|={'rust/src/qcom_tx4_return_burst.rs','rust/src/qcom_fifo_tx4_return_burst.rs','rust/src/qcom_fifo_tx4_veto_fallback.rs','rust/src/qcom_tx4_control_work.rs'}
+ACK_PATHS=ACK_RUST_PATHS|{'tests/sunfish_tx4_return_burst_cases.rs','tests/sunfish_tx4_credit_ack_cases.rs','tests/sunfish_tx4_ack_outcome_cases.rs'}
 def without_ack_outcome(s):
+ s=re.sub(r'/\* TX4_RETURN_BURST_BEGIN \*/\n.*?/\* TX4_RETURN_BURST_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# TX4_RETURN_BURST_BEGIN\n.*?# TX4_RETURN_BURST_END\n','',s,flags=re.S)
  s=re.sub(r'/\* TX4_VETO_FALLBACK_BEGIN \*/\n.*?/\* TX4_VETO_FALLBACK_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# TX4_VETO_FALLBACK_BEGIN\n.*?# TX4_VETO_FALLBACK_END\n','',s,flags=re.S)
  s=re.sub(r'/\* TX4_ACK_OUTCOME_BEGIN \*/\n.*?/\* TX4_ACK_OUTCOME_END \*/\n','',s,flags=re.S)

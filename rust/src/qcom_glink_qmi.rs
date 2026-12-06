@@ -15,6 +15,12 @@
 //! drivers/rpmsg/qcom_glink_native.c and net/qrtr/qrtr.c. This deliberately
 //! supports a narrower profile than the complete Linux transports.
 #![forbid(unsafe_code)]
+/* TX4_RETURN_BURST_BEGIN */
+#[cfg(feature="sunfish-tx4-return-burst")]
+#[path="qcom_tx4_return_burst.rs"]mod tx4_return_burst;
+#[cfg(feature="sunfish-tx4-return-burst")]
+pub use tx4_return_burst::Tx4ReturnBurstTrace;
+/* TX4_RETURN_BURST_END */
 /* TX4_ACK_OUTCOME_BEGIN */
 #[cfg(feature="sunfish-tx4-ack-outcome")]
 #[path="qcom_tx4_ack_outcome.rs"]mod tx4_ack_outcome;
@@ -834,6 +840,10 @@ enum PublishChoice {
 }
 
 struct Transmit {
+/* TX4_RETURN_BURST_BEGIN */
+    #[cfg(feature="sunfish-tx4-return-burst")]
+    tx4_return_burst_used:bool,
+/* TX4_RETURN_BURST_END */
 /* ELF_NORMAL_BEGIN */
     #[cfg(feature="sunfish-elf-normal-announcement")]
     elf_normal_announcement_used:bool,
@@ -894,6 +904,10 @@ impl Transmit {
             #[cfg(feature="sunfish-elf-normal-announcement")]
             elf_normal_announcement_used:false,
 /* ELF_NORMAL_END */
+/* TX4_RETURN_BURST_BEGIN */
+            #[cfg(feature="sunfish-tx4-return-burst")]
+            tx4_return_burst_used:false,
+/* TX4_RETURN_BURST_END */
             kind: TxKind::Resume,
             remote_slot: None,
             bytes: [0; MAX_DATAGRAM_BYTES],
@@ -990,6 +1004,10 @@ pub struct RegistryConvertedGrantTrace {
 #[cfg(feature = "sunfish-registry-window-trace")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegistryWindowPair {
+/* TX4_RETURN_BURST_BEGIN */
+    #[cfg(feature="sunfish-tx4-return-burst")]
+    pub return_burst:Tx4ReturnBurstTrace,
+/* TX4_RETURN_BURST_END */
 /* TX4_ACK_OUTCOME_BEGIN */
     #[cfg(feature="sunfish-tx4-ack-outcome")]
     pub ack_followup: AckFollowupOutcome,
@@ -7621,6 +7639,10 @@ impl Session {
                     #[cfg(feature="sunfish-tx4-ack-outcome")]
                     ack_followup: AckFollowupOutcome::default(),
 /* TX4_ACK_OUTCOME_END */
+/* TX4_RETURN_BURST_BEGIN */
+                    #[cfg(feature="sunfish-tx4-return-burst")]
+                    return_burst:Tx4ReturnBurstTrace::default(),
+/* TX4_RETURN_BURST_END */
                     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
                     prearm: RegistryPrearmTrace { queued_flags: prearm_flags, ..RegistryPrearmTrace::default() },
                     #[cfg(feature = "sunfish-registry-conversion-lifetime-trace")]

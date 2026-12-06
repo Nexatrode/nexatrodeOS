@@ -81,3 +81,7 @@ assert_eq!(a.publish_next(1),Ok(Transmit::Session(reply.0)));let bytes=p.take_tx
  }}
 /* TX4_VETO_FALLBACK_END */
 /* TX4_ACK_OUTCOME_END */
+/* TX4_RETURN_BURST_BEGIN */
+#[cfg(any(feature="sunfish-tx4-return-burst",tx4_return_burst_red,tx4_return_burst_parity))]
+include!("sunfish_tx4_return_burst_cases.rs");
+/* TX4_RETURN_BURST_END */

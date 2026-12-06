@@ -1356,6 +1356,10 @@ impl RegistryWireTrace {
 #[cfg(feature="sunfish-registry-tx3-wire-headers")]
 const _:()={assert!(::core::mem::size_of::<RegistryWireHeader>()<=128);assert!(::core::mem::size_of::<RegistryWireTrace>()<=12288);};
 
+/* TX4_RETURN_BURST_BEGIN */
+#[cfg(feature="sunfish-tx4-return-burst")]
+#[path="qcom_fifo_tx4_return_burst.rs"]mod tx4_return_burst;
+/* TX4_RETURN_BURST_END */
 /* TX4_VETO_FALLBACK_BEGIN */
 #[cfg(feature="sunfish-tx4-veto-fallback")]
 #[path="qcom_fifo_tx4_veto_fallback.rs"]mod tx4_veto_fallback;
@@ -4384,6 +4388,16 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
             return Ok((ordinary, extra));
         }
 /* TX4_REUSE_ACK_END */
+/* TX4_RETURN_BURST_BEGIN */
+        #[cfg(feature="sunfish-tx4-return-burst")]
+        if let Transmit::Session(Published::ReceiveDone(returned))=ordinary
+            && self.tftp_rx_snapshot()==Some((0,0))
+            && let Some(target)=self.session.take_tx4_return_burst()
+        {
+            let extra=self.publish_tx4_return_burst(generation,target,returned)?;
+            return Ok((ordinary,extra));
+        }
+/* TX4_RETURN_BURST_END */
         #[cfg(feature = "sunfish-first-oack-spare-buffer")]
         if let Transmit::Session(Published::ReceiveIntent(id)) = ordinary {
             if self.session.oack_resources(0x5001).is_some_and(|resources| resources.primed_intent == Some(id)) {
