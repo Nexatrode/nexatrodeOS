@@ -1,0 +1,9 @@
+# TX4 normal fallback after fresh RX veto
+
+User requests continued offline preparation through a verified temporary cold-boot image, without permission stops; retain checks, notes, images and main. IMG9966 proves first ACK followup Idle on fresh8-byte RX. Minimal actual replay accepts following cmd7/120 then normal-publishes TX4 immediately. Real native state differs; do not rearm a policy latch from diagnostic state.
+
+Add CPU-only bracket of the existing ordinary Owner `publish_next` in `publish_first_grant_turn`. Capture only after exact first-pair ACK outcome completed with RX veto and unpublished reply, with matching opaque journal handle. Fixed first4/latest4 records retain call result, before/after journal totals, new committed header only on exactly one parsed TX delta, publication before/after, cached RX after, priority/grant gate from existing one-pass counter deltas. No clock reads; header timestamp reused. Overflow, missing/foreign/error/unwind fields unknown. End/freeze at first exact full publication. Capturing never authorizes protocol action.
+
+New leaf sunfish-tx4-veto-fallback inherits sunfish-tx4-ack-outcome. New panel TX4 VETO FALLBACK reuses full40-header journal and independent ELF receipts/live outcomes, replacing first-only conversion/gate summary rows7–10 with8fallback rows. Each full32-bit value remains readable; composite RGGP encodes result, priority gate, grant gate, publication flags (unknown gateFF). Existing panel unchanged when feature off.
+
+Approaches considered: another loan after next ACK rejected as not supported by replay; repeat only current panel rejected as no new information; selected diagnostic distinguishes native fallback from minimal replay, at cost another hardware observation without guaranteed improvement. Whole-program stack/WLAN acceptance/speedup remain unproven. Preserve checks, FIFO sequencing, quarantine, advertisement-before-ACK, credits, owners and errors.

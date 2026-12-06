@@ -3,7 +3,12 @@
 use super::*;
 impl RuntimeDomain{
  pub(super) fn show_tx4_ack_outcome(&self,d:&Display,owner:&ModemOwner){
-  for n in 2..=28{d.replace_line(n,"");}d.replace_line(1,"TX4 ACK FOLLOWUP OUTCOME");
+  for n in 2..=28{d.replace_line(n,"");}/* TX4_VETO_FALLBACK_BEGIN */
+#[cfg(feature="sunfish-tx4-veto-fallback")]
+  d.replace_line(1,"TX4 VETO FALLBACK");
+  #[cfg(not(feature="sunfish-tx4-veto-fallback"))]
+/* TX4_VETO_FALLBACK_END */
+d.replace_line(1,"TX4 ACK FOLLOWUP OUTCOME");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);let delta=|a,b|self.time_from_us(a,b);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
   let wire=|n,lane,v:&[u32]|{let mut f=[(0,8);12];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.wire_row(n,lane,&f[..v.len()]);};
@@ -13,9 +18,26 @@ impl RuntimeDomain{
   row(4,"TX4_QP ELF_RXQ ELF_QP DONE TRIES OMIT",&[delta(t.and_then(|t|t.queued),t.and_then(|t|t.published)),delta(e.and_then(|e|e.received),e.and_then(|e|e.queued)),delta(e.and_then(|e|e.queued),e.and_then(|e|e.published)),age(e.and_then(|e|e.done)),w.map_or(u32::MAX,|w|w.attempts),w.map_or(u32::MAX,|w|w.ledger_omitted)]);
   row(5,"ACK WORK_BEFORE AFTER CMD PARAM PUB_BEFORE AFTER",&[a.and_then(|a|a.work_before).unwrap_or(u32::MAX),a.and_then(|a|a.work_after).unwrap_or(u32::MAX),a.filter(|a|a.started&&a.finished).and_then(|a|a.command).map_or(u32::MAX,u32::from),a.filter(|a|a.started&&a.finished&&a.command.is_some()).map_or(u32::MAX,|a|a.parameter),a.and_then(|a|a.published_before).map_or(u32::MAX,u32::from),a.and_then(|a|a.published_after).map_or(u32::MAX,u32::from)]);
   row(6,"RX_VETO FRESH_BYTES EARLY PAIR_OLD NEW PORT",&[a.filter(|a|a.started&&a.finished&&a.result!=6).map_or(u32::MAX,|a|u32::from(a.rx_veto)),a.and_then(|a|a.fresh_rx).map_or(u32::MAX,|v|v.0),a.and_then(|a|a.fresh_rx).map_or(u32::MAX,|v|v.1),pair.map_or(u32::MAX,|p|u32::from(p.older_transaction)),pair.map_or(u32::MAX,|p|u32::from(p.newer_transaction)),pair.map_or(u32::MAX,|p|p.peer.port)]);
+/* TX4_VETO_FALLBACK_BEGIN */
+  #[cfg(not(feature="sunfish-tx4-veto-fallback"))]{
+/* TX4_VETO_FALLBACK_END */
   row(7,"FIRST_CONV ARM AD ACK BACKING REQUEST EXIT",&[age(conv.and_then(|c|c.armed_at)),age(conv.and_then(|c|c.advertised_at)),age(conv.and_then(|c|c.ack_at)),conv.map_or(u32::MAX,|c|c.intent),conv.map_or(u32::MAX,|c|c.request_intent),conv.and_then(|c|c.exit).map_or(u32::MAX,|v|u32::from(v.0))]);
   d.header_label(8,"PAIR PRIORITY GATES0_7");wire(8,2,&p.map_or([u32::MAX;8],|p|p.turn_gates));d.header_label(9,"PAIR GRANT GATES0_5 / 6_B");let g=p.map_or([u32::MAX;12],|p|p.grant_gates);wire(9,2,&g[..6]);wire(9,3,&g[6..]);
   row(10,"PAIR CALLS MASK TXN BYTES ACK_SENT BLOCK",&[p.map_or(u32::MAX,|p|p.calls),p.map_or(u32::MAX,|p|p.mask),p.map_or(u32::MAX,|p|u32::from(p.transaction)),p.map_or(u32::MAX,|p|u32::from(p.bytes)),p.map_or(u32::MAX,|p|p.ack.sent),p.map_or(u32::MAX,|p|p.ack.blocked)]);
+/* TX4_VETO_FALLBACK_BEGIN */
+  }
+  #[cfg(feature="sunfish-tx4-veto-fallback")]{
+   let f=pair.and(owner.registry_control_work()).filter(|w|w.peer.node==0&&w.peer.port==9).map(|w|&w.fallback);
+   row(7,"FALLBACK CALLS OMIT ACTIVE FIN PAIR_CALLS MASK",&[f.map_or(u32::MAX,|f|f.calls),f.map_or(u32::MAX,|f|f.omitted),f.map_or(u32::MAX,|f|u32::from(f.active)),f.map_or(u32::MAX,|f|u32::from(f.finished)),p.map_or(u32::MAX,|p|p.calls),p.map_or(u32::MAX,|p|p.mask)]);
+   d.header_label(8,"US BEFORE AFTER RGGP CMD PARAM RX EARLY");
+   d.header_label(10,"FALLBACK TAIL");
+   for(i,(n,lane))in[(8,2),(8,3),(9,0),(9,1),(9,2),(9,3),(10,2),(10,3)].into_iter().enumerate(){
+    let x=f.and_then(|f|f.records[i]);let h=x.and_then(|x|x.header);
+    let flags=x.map_or(u32::MAX,|x|(u32::from(x.result)<<24)|(u32::from(x.priority.unwrap_or(255))<<16)|(u32::from(x.grant.unwrap_or(255))<<8)|(u32::from(x.published_before.unwrap_or(false)))|(u32::from(x.published_after.unwrap_or(false))<<1)|(u32::from(x.published_before.is_some())<<4)|(u32::from(x.published_after.is_some())<<5));
+    wire(n,lane,&[age(h.and_then(|h|h.at)),x.and_then(|x|x.before).unwrap_or(u32::MAX),x.and_then(|x|x.after).unwrap_or(u32::MAX),flags,h.map_or(u32::MAX,|h|u32::from(h.command)),h.map_or(u32::MAX,|h|h.parameter),x.and_then(|x|x.rx).map_or(u32::MAX,|r|r.0),x.and_then(|x|x.rx).map_or(u32::MAX,|r|r.1)]);
+   }
+  }
+/* TX4_VETO_FALLBACK_END */
   let work=pair.and(owner.registry_control_work()).filter(|w|w.peer.node==0&&w.peer.port==9);
   row(11,"WORK START END FIN RX TX RETAINED",&[age(work.and_then(|w|w.start)),age(work.and_then(|w|w.end)),work.map_or(u32::MAX,|w|u32::from(w.finished)),work.map_or(u32::MAX,|w|w.rx),work.map_or(u32::MAX,|w|w.tx),work.map_or(u32::MAX,|w|w.headers.iter().flatten().count()as u32)]);
   row(12,"WORK OMIT BAD NOCLK OTHER ACK_DONE ADS",&[work.map_or(u32::MAX,|w|w.omitted),work.map_or(u32::MAX,|w|w.unparsed),work.map_or(u32::MAX,|w|w.unknown_times),work.map_or(u32::MAX,|w|w.other_commands),p.map_or(u32::MAX,|p|p.ack.done_ahead),p.map_or(u32::MAX,|p|p.ack.ads_ahead)]);

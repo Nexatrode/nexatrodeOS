@@ -2,6 +2,10 @@
 use super::*;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct RegistryControlWork{
+/* TX4_VETO_FALLBACK_BEGIN */
+ #[cfg(feature="sunfish-tx4-veto-fallback")]
+ pub fallback:Tx4FallbackTrace,
+/* TX4_VETO_FALLBACK_END */
  pub peer:crate::qcom_qmi_router::Address,pub start:Option<u64>,pub end:Option<u64>,pub finished:bool,
  pub headers:[Option<RegistryWireHeader>;40],pub rx:u32,pub tx:u32,pub omitted:u32,
  pub unparsed:u32,pub unknown_times:u32,pub other_commands:u32,
@@ -17,7 +21,11 @@ pub struct RegistryControlWork{
 }
 pub(super) struct RegistryWorkWindow{pub(super) handle:core::RequestHandle,pub(super) trace:RegistryControlWork}
 impl RegistryControlWork{
- fn new(peer:crate::qcom_qmi_router::Address,start:Option<u64>)->Self{Self{peer,start,end:None,finished:false,headers:[None;40],rx:0,tx:0,omitted:0,unparsed:0,unknown_times:0,other_commands:0,rx_commands:[0;16],tx_commands:[0;16]/* REGISTRY_PHASES_BEGIN */
+ fn new(peer:crate::qcom_qmi_router::Address,start:Option<u64>)->Self{Self{/* TX4_VETO_FALLBACK_BEGIN */
+#[cfg(feature="sunfish-tx4-veto-fallback")]
+fallback:Tx4FallbackTrace::default(),
+/* TX4_VETO_FALLBACK_END */
+peer,start,end:None,finished:false,headers:[None;40],rx:0,tx:0,omitted:0,unparsed:0,unknown_times:0,other_commands:0,rx_commands:[0;16],tx_commands:[0;16]/* REGISTRY_PHASES_BEGIN */
 ,#[cfg(feature="sunfish-registry-validation-phases")]
 qrtr_rx:[0;8],
 #[cfg(feature="sunfish-registry-validation-phases")]

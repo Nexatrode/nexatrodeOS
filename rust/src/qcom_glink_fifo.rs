@@ -1356,6 +1356,12 @@ impl RegistryWireTrace {
 #[cfg(feature="sunfish-registry-tx3-wire-headers")]
 const _:()={assert!(::core::mem::size_of::<RegistryWireHeader>()<=128);assert!(::core::mem::size_of::<RegistryWireTrace>()<=12288);};
 
+/* TX4_VETO_FALLBACK_BEGIN */
+#[cfg(feature="sunfish-tx4-veto-fallback")]
+#[path="qcom_fifo_tx4_veto_fallback.rs"]mod tx4_veto_fallback;
+#[cfg(feature="sunfish-tx4-veto-fallback")]
+pub use tx4_veto_fallback::{Tx4FallbackTrace,Tx4FallbackRecord,Tx4FallbackHeader};
+/* TX4_VETO_FALLBACK_END */
 /* TX4_CONTROL_WORK_BEGIN */
 #[cfg(feature="sunfish-tx4-control-work")]
 #[path="qcom_tx4_control_work.rs"]
@@ -4339,6 +4345,11 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         let awaiting_registration = self.registration_close_fifo().is_none();
         #[cfg(feature = "sunfish-first-wrq-return-oack")]
         let wrq_done_before = self.session.server_check_oacks()[0].and_then(|first| first.wrq_done_at);
+/* TX4_VETO_FALLBACK_BEGIN */
+        #[cfg(feature="sunfish-tx4-veto-fallback")]
+        let ordinary=self.publish_tx4_veto_fallback_observed(generation)?;
+        #[cfg(not(feature="sunfish-tx4-veto-fallback"))]
+/* TX4_VETO_FALLBACK_END */
         let ordinary = self.publish_next(generation)?;
 /* TX4_CREDIT_ACK_BEGIN */
         #[cfg(feature="sunfish-tx4-credit-ack-turn")]
