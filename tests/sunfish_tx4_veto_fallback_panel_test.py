@@ -1,6 +1,6 @@
 """Actual selected native projection: eight fallback records and retained journal."""
 from pathlib import Path
-import os,json,subprocess,tempfile,unittest
+import os,json,subprocess,tempfile,unittest,hashlib
 import sunfish_tx4_ack_outcome_panel_test as parent
 from sunfish_panel_compile_capture import capture_final
 ROOT=Path(__file__).resolve().parents[1]
@@ -35,5 +35,5 @@ class Panel(unittest.TestCase):
    p=Path(os.getenv('SUNFISH_FALLBACK_CAPTURE',tmp));p.mkdir(parents=True,exist_ok=True);(p/'panel.rs').write_text(code)
    args=['rustc','+nightly-2026-09-25','--edition=2024','-Aprivate_interfaces','-Adead_code','-Aunreachable_code','--emit',f'link,dep-info={p/"panel.d"}',str(p/'panel.rs'),'-o',str(p/'panel')]
    for f in ['sunfish-elf-first-slot-turn','sunfish-registry-tx3-wire-headers','sunfish-ipa-registration-reply-headers','sunfish-wrq-post-return-callers','sunfish-tx4-ack-outcome','sunfish-registry-tftp-wire','sunfish-tx4-veto-fallback']:args+=['--cfg',f'feature="{f}"']
-   capture_final(args);subprocess.run(args,check=True);subprocess.run([str(p/'panel')],check=True)
+   capture_final(args);subprocess.run(args,check=True);(p/'compiled-source.json').write_text(json.dumps({'sha256':hashlib.sha256((p/'panel.rs').read_bytes()).hexdigest(),'compiler_args':args},indent=2)+'\n');subprocess.run([str(p/'panel')],check=True)
 if __name__=='__main__':unittest.main()
