@@ -23,14 +23,18 @@ fn return_complete(a:&mut Adapter<Fake>,p:&Fake,three:core::RequestHandle,four:c
  let(mut a,p,three,four,id3,held)=return_prefix(false);a.publish_first_grant_turn(1).unwrap();let grouped=p.take_tx();return_complete(&mut a,&p,three,four,id3,held,103);
  let(mut a,p,three,four,id3,held)=return_prefix(false);for _ in 0..5{assert!(matches!(a.publish_next(1),Ok(Transmit::Session(_))));}assert_eq!(p.take_tx(),grouped);return_complete(&mut a,&p,three,four,id3,held,103);
 }
-#[test]fn tx4_return_burst_rx_on_return_advertisement_ack_keeps_normal_fallback(){
- for step in 0..4{let(mut a,p,three,four,id3,held)=return_prefix(false);let mut committed=0; // inject on an exact selected control header, never synthesize Core state
- let trigger=[6,5,8,9][step];
- fn at_control(m:&mut crate::Memory,o:&Op){if let Op::Write(_,b)=o{let wanted=m.diagnostic as u8;if b.first()==Some(&wanted){let at=m.words[3]as usize;let r=crate::control(13,0,0);for(i,b)in r.into_iter().enumerate(){m.rx[(at+i)%FIFO_BYTES]=b;}m.words[3]=((at+8)%FIFO_BYTES)as u32;m.sample_counter_hook=None;}}}
- // Steps target ordinary return / advertisement / ACK / DATA. DATA is outside capped group here.
- if step<3{p.0.borrow_mut().diagnostic=trigger as u32;p.0.borrow_mut().sample_counter_hook=Some(at_control);let _=a.publish_first_grant_turn(1).unwrap();p.take_tx();assert!(a.session.unpublished_registry_reply(&four));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));committed+=1;}else{a.publish_first_grant_turn(1).unwrap();p.take_tx();}
- for _ in 0..20{if a.session.reply_fully_published(&four){break;}a.publish_first_grant_turn(1).unwrap();p.take_tx();}assert!(a.session.reply_fully_published(&four));assert!(committed<=1);return_complete(&mut a,&p,three,four,id3,held,103);
- }
+
+#[test]fn tx4_return_burst_vetoes_at_each_extra_prehead_then_finishes_same_wire(){
+ let expected={let(mut a,p,_,_,_,_)=return_prefix(false);a.publish_first_grant_turn(1).unwrap();p.take_tx()};
+ fn inject(m:&mut crate::Memory,o:&Op){if let Op::Write(_,b)=o{if b.len()>=8&&[5,6,8,9].contains(&b[0]){let target=m.diagnostic>>16;let n=(m.diagnostic&0xffff)+1;m.diagnostic=(target<<16)|n;if n==target{let at=m.words[3]as usize;for(i,b)in crate::control(13,0,0).into_iter().enumerate(){m.rx[(at+i)%FIFO_BYTES]=b;}m.words[3]=((at+8)%FIFO_BYTES)as u32;m.sample_counter_hook=None;}}}}
+
+ for extra in 1..=4{let mut reference=None;for grouped in [false,true]{
+  let(mut a,p,three,four,id3,held)=return_prefix(false);p.0.borrow_mut().diagnostic=(extra+1)<<16;p.0.borrow_mut().sample_counter_hook=Some(inject);
+  if grouped{assert_eq!(a.publish_first_grant_turn(1),Ok((Transmit::Session(Published::ReceiveDone(10)),extra-1)));}else{assert_eq!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(10))));for n in 1..=extra{let e=a.publish_tx4_credit_ack_guarded(1).unwrap();if n==extra{assert_eq!(e,Transmit::Idle);}else{assert!(matches!(e,Transmit::Session(_)));}}}
+  let mut wire=p.take_tx();assert_eq!(wire.len(),[8,16,32,40][extra as usize-1]);assert_eq!(wire,&expected[..wire.len()]);assert_eq!(p.log().iter().filter(|o|matches!(o,Op::Head(_))).count(),extra as usize);assert!(a.session.unpublished_registry_reply(&four));
+  if grouped{let t=a.session.registry_window_trace().target.unwrap().return_burst;assert_eq!(t.attempts,u8::try_from(extra).unwrap());assert_eq!(t.end_reason,2);assert_eq!(a.session.take_tx4_return_burst(),None);}
+  assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));for _ in 0..16{if a.session.reply_fully_published(&four){break;}a.publish_next(1).unwrap();wire.extend(p.take_tx());}assert!(wire.ends_with(&expected[40..]),"same exact reply body and remote intent");return_complete(&mut a,&p,three,four,id3,held,103);if let Some(ref expected)=reference{assert_eq!(&wire,expected,"same RX cancellation and normal fallback stream as separate checked calls");}else{reference=Some(wire);}
+ }}
 }
 #[test]fn tx4_return_burst_policy_is_clockless_exact_and_reset_safe(){
  let(mut a,p,_,four,_,_)=return_prefix(false);assert!(matches!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(_)))));p.take_tx();a.session.set_registry_ack_clock(||panic!("eligibility clock"));assert_eq!(a.session.take_tx4_return_burst(),Some(four));assert_eq!(a.session.take_tx4_return_burst(),None);a.session.reset_after_transport_reset(2).unwrap();assert_eq!(a.session.take_tx4_return_burst(),None);assert_eq!(a.session.queue_reply(&four,core::Reply::Failure{error:3}),Err(core::Error::StaleGeneration));
@@ -46,9 +50,17 @@ fn return_complete(a:&mut Adapter<Fake>,p:&Fake,three:core::RequestHandle,four:c
  let(mut a,p,three,four,id3,held)=return_prefix(false);assert!(matches!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(_)))));p.take_tx();assert_eq!(a.session.take_tx4_return_burst(),Some(four));p.push(&crate::control(13,0,0));p.clear();assert_eq!(a.publish_tx4_return_burst(1,four,10),Ok(0));assert!(!p.log().iter().any(|o|matches!(o,Op::Head(_)|Op::Write(..))));let t=a.session.registry_window_trace().target.unwrap().return_burst;assert_eq!((t.attempts,t.commits,t.end_reason,t.published),(1,0,2,Some(false)));assert_eq!(a.session.take_tx4_return_burst(),None);assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));let mut remote=None;for _ in 0..16{let e=a.publish_next(1).unwrap();p.take_tx();if let Transmit::Session(Published::Data{remote_intent,..})=e{remote=Some(remote_intent);break;}}return_complete(&mut a,&p,three,four,id3,held,remote.unwrap());
 }
 #[test]fn tx4_return_burst_backpressure_notification_is_counted_and_stops(){
- let(mut a,p,_,four,_,_)=return_prefix(false);a.publish_next(1).unwrap();p.take_tx();assert_eq!(a.session.take_tx4_return_burst(),Some(four));let mut n=FIFO_BYTES-(TX_RESERVE+8);while n!=0{let k=n.min(core::MAX_TX_RECORD_BYTES)/8*8;assert_eq!(a.ring.write_checked(&vec![0;k],0,false),Ok(true));n-=k;}p.clear();let extra=a.publish_tx4_return_burst(1,four,10).unwrap();let t=a.session.registry_window_trace().target.unwrap().return_burst;assert_eq!(t.attempts,2);assert_eq!(t.end_reason,3);assert_eq!(extra,u32::from(t.commits));assert!(extra<=2);assert!(a.session.unpublished_registry_reply(&four));assert_eq!(a.session.take_tx4_return_burst(),None);
+ let(mut a,p,_,four,_,_)=return_prefix(false);a.publish_next(1).unwrap();p.take_tx();assert_eq!(a.session.take_tx4_return_burst(),Some(four));let mut n=FIFO_BYTES-(TX_RESERVE+8);while n!=0{let k=n.min(core::MAX_TX_RECORD_BYTES)/8*8;assert_eq!(a.ring.write_checked(&vec![0;k],0,false),Ok(true));n-=k;}p.clear();let extra=a.publish_tx4_return_burst(1,four,10).unwrap();let t=a.session.registry_window_trace().target.unwrap().return_burst;assert_eq!(t.attempts,2);assert_eq!(t.end_reason,3);assert_eq!(extra,2);assert_eq!(t.commits,2);assert_eq!(t.results,0x0405);p.clear();assert_eq!(a.publish_next(1),Ok(Transmit::Blocked{read_notification_sent:false}));assert!(!p.log().iter().any(|o|matches!(o,Op::Head(_))));let b=p.take_tx();assert!(b.ends_with(&[6,0,1,0,11,0,0,0,13,0,0,0,0,0,0,0]));assert!(a.session.unpublished_registry_reply(&four));assert_eq!(a.session.take_tx4_return_burst(),None);
 }
 #[test]fn tx4_return_burst_failed_original_return_cannot_open_group(){
  let(mut a,p,_,four,_,_)=return_prefix(false);p.0.borrow_mut().fail=Some("write_tx");assert!(a.publish_first_grant_turn(1).is_err());assert!(!a.session.registry_window_trace().target.unwrap().return_burst.started);assert!(a.session.unpublished_registry_reply(&four));assert_eq!(a.session.take_tx4_return_burst(),None);
+}
+
+#[test]fn tx4_return_burst_later_unwind_clears_only_current_attempt_observations(){
+ fn unwind(_: &mut crate::Memory,o:&Op){if matches!(o,Op::Write(_,b)if b.first()==Some(&5)){panic!("later burst unwind");}}
+ let(mut a,p,_,four,_,_)=return_prefix(false);p.0.borrow_mut().sample_counter_hook=Some(unwind);assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||a.publish_first_grant_turn(1))).is_err());let t=a.session.registry_window_trace().target.unwrap().return_burst;assert_eq!((t.attempts,t.commits,t.results,t.finished),(2,1,5,false));assert_eq!((t.published,t.rx,t.after),(None,None,None));assert!(t.before.is_some());assert!(a.session.unpublished_registry_reply(&four));
+}
+#[test]fn tx4_return_burst_protected_ready_tftp_refuses_new_group_without_spending(){
+ let(mut a,p,_,four,_,_)=return_prefix(false);a.session.queue_tftp_response(1,core::TftpReplyRoute{source:crate::qcom_qmi_router::Address{node:1,port:0x5001},destination:crate::qcom_qmi_router::Address{node:0,port:0x70}},&[0,4,0,1]).unwrap();assert_eq!(a.publish_next(1),Ok(Transmit::Session(Published::ReceiveDone(10))));p.take_tx();assert_eq!(a.session.take_tx4_return_burst(),None,"ready protected TFTP preserves its turn");assert_eq!(a.session.registry_window_trace().target.unwrap().publication.unwrap().mask&(1<<24),0);let mut found=false;for _ in 0..12{let e=a.publish_next(1).unwrap();let b=p.take_tx();if let Transmit::Session(Published::Data{..})=e{assert_eq!(word(&b,44),0x70);found=true;break;}}assert!(found);assert!(a.session.unpublished_registry_reply(&four));
 }
 /* TX4_RETURN_BURST_END */

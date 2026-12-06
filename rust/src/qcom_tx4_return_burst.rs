@@ -28,7 +28,7 @@ impl Session{
  pub(crate) fn begin_tx4_return_burst(&mut self,h:RequestHandle,returned:u32,before:Option<u32>){
   if let Some(t)=self.tx4_return_trace(h).filter(|t|!t.started){*t=Tx4ReturnBurstTrace{started:true,returned,before,..Default::default()};}
  }
- pub(crate) fn start_tx4_return_step(&mut self,h:RequestHandle){if let Some(t)=self.tx4_return_trace(h).filter(|t|t.started&&!t.finished){t.attempts=t.attempts.saturating_add(1);}}
+ pub(crate) fn start_tx4_return_step(&mut self,h:RequestHandle){if let Some(t)=self.tx4_return_trace(h).filter(|t|t.started&&!t.finished){t.attempts=t.attempts.saturating_add(1);t.published=None;t.rx=None;t.after=None;}}
  pub(crate) fn record_tx4_return_step(&mut self,h:RequestHandle,result:u8,commit:bool,published:Option<bool>,rx:Option<(u32,u32)>,after:Option<u32>){
   if let Some(t)=self.tx4_return_trace(h).filter(|t|t.started&&!t.finished){if(1..=4).contains(&t.attempts){t.results|=u32::from(result)<<((t.attempts-1)*8);}t.commits=t.commits.saturating_add(u8::from(commit));t.published=published;t.rx=rx;t.after=after;}
  }
