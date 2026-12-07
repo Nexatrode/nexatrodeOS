@@ -141,12 +141,20 @@ mod admission_rx;
 #[cfg(feature="sunfish-elf-queued-turn-outcome")]
 #[path="pixel_mpss_elf_queued_turn_outcome.rs"]mod queued_outcome;
 /* ELF_QUEUED_OUTCOME_END */
+/* ELF_RECEIPT_LEDGER_BEGIN */
+#[cfg(feature="sunfish-elf-receipt-cost-ledger")]
+#[path="pixel_mpss_elf_receipt_cost_ledger.rs"]mod receipt_cost_ledger;
+/* ELF_RECEIPT_LEDGER_END */
 /* ELF_FULL_OUTCOME_BEGIN */
 #[cfg(feature="sunfish-elf-full-control-outcome")]
 #[path="pixel_mpss_elf_full_control_outcome.rs"]mod full_outcome;
 /* ELF_FULL_OUTCOME_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_RECEIPT_LEDGER_BEGIN */
+        #[cfg(feature="sunfish-elf-receipt-cost-ledger")]
+        {self.show_elf_receipt_cost_ledger(d,owner);return;}
+/* ELF_RECEIPT_LEDGER_END */
 /* ELF_FULL_OUTCOME_BEGIN */
         #[cfg(feature="sunfish-elf-full-control-outcome")]
         {self.show_elf_full_control_outcome(d,owner);return;}

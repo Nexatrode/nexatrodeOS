@@ -24,7 +24,7 @@ def fixture():
  defs='''
 #[derive(Clone,Copy,Default)]struct AckOutcome{started:bool,finished:bool,result:u8,command:Option<u16>,parameter:u32,published_before:Option<bool>,published_after:Option<bool>,rx_veto:bool,fresh_rx:Option<(u32,u32)>,work_before:Option<u32>,work_after:Option<u32>}
 '''
- entry=Path(os.getenv('SUNFISH_ACK_OUTCOME_ENTRY',str(ROOT/'rust/src/pixel_mpss_elf_writer_receipt.rs'))).read_text();entry=re.sub(r'/\* ELF_FULL_OUTCOME_BEGIN \*/\n.*?/\* ELF_FULL_OUTCOME_END \*/\n','',entry,flags=re.S);entry=re.sub(r'/\* ELF_QUEUED_OUTCOME_BEGIN \*/\n.*?/\* ELF_QUEUED_OUTCOME_END \*/\n','',entry,flags=re.S);m=re.search(r'fn show_elf_writer_receipt[^\n]*\{\n(/\* TX4_ACK_OUTCOME_BEGIN \*/.*?/\* TX4_ACK_OUTCOME_END \*/)',entry,re.S)
+ entry=Path(os.getenv('SUNFISH_ACK_OUTCOME_ENTRY',str(ROOT/'rust/src/pixel_mpss_elf_writer_receipt.rs'))).read_text();entry=re.sub(r'/\* ELF_RECEIPT_LEDGER_BEGIN \*/\n.*?/\* ELF_RECEIPT_LEDGER_END \*/\n','',entry,flags=re.S);entry=re.sub(r'/\* ELF_FULL_OUTCOME_BEGIN \*/\n.*?/\* ELF_FULL_OUTCOME_END \*/\n','',entry,flags=re.S);entry=re.sub(r'/\* ELF_QUEUED_OUTCOME_BEGIN \*/\n.*?/\* ELF_QUEUED_OUTCOME_END \*/\n','',entry,flags=re.S);m=re.search(r'fn show_elf_writer_receipt[^\n]*\{\n(/\* TX4_ACK_OUTCOME_BEGIN \*/.*?/\* TX4_ACK_OUTCOME_END \*/)',entry,re.S)
  if m:
   source=Path(os.getenv('SUNFISH_ACK_OUTCOME_VIEW',str(ROOT/'rust/src/pixel_mpss_tx4_ack_outcome.rs'))).resolve();defs+='#[path='+json.dumps(str(source))+']mod ack_outcome;\n'
  defs+='impl RuntimeDomain{fn selected(&self,d:&Display,owner:&ModemOwner){'+(m[1]if m else'')+'self.show_tx4_publication_chain(d,owner);}}\n'

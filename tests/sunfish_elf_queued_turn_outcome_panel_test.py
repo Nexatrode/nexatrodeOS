@@ -23,7 +23,7 @@ class Panel(unittest.TestCase):
 #[derive(Clone,Copy)]struct IpaProtocol{modem_ready:bool,qmi_uc_ready:bool,indication_requested:bool,indication_sent:bool,initial_boot:bool}
 #[derive(Clone,Copy)]struct IpaReport{protocol:Option<IpaProtocol>,protocol_complete:bool,failed:bool,pending_record:bool,record_queued:bool,held_response:bool,pending_message_id:Option<u16>,responses_accepted:u32}
 '''
-  src=Path(os.getenv('SUNFISH_QUEUED_OUTCOME_VIEW',str(ROOT/'rust/src/pixel_mpss_elf_queued_turn_outcome.rs'))).resolve();entry=Path(os.getenv('SUNFISH_QUEUED_OUTCOME_ENTRY',str(ROOT/'rust/src/pixel_mpss_elf_writer_receipt.rs'))).read_text();entry=re.sub(r'/\* ELF_FULL_OUTCOME_BEGIN \*/\n.*?/\* ELF_FULL_OUTCOME_END \*/\n','',entry,flags=re.S);m=re.search(r'fn show_elf_writer_receipt[^\n]*\{\n(/\* ELF_QUEUED_OUTCOME_BEGIN \*/.*?/\* ELF_QUEUED_OUTCOME_END \*/)',entry,re.S)
+  src=Path(os.getenv('SUNFISH_QUEUED_OUTCOME_VIEW',str(ROOT/'rust/src/pixel_mpss_elf_queued_turn_outcome.rs'))).resolve();entry=Path(os.getenv('SUNFISH_QUEUED_OUTCOME_ENTRY',str(ROOT/'rust/src/pixel_mpss_elf_writer_receipt.rs'))).read_text();entry=re.sub(r'/\* ELF_RECEIPT_LEDGER_BEGIN \*/\n.*?/\* ELF_RECEIPT_LEDGER_END \*/\n','',entry,flags=re.S);entry=re.sub(r'/\* ELF_FULL_OUTCOME_BEGIN \*/\n.*?/\* ELF_FULL_OUTCOME_END \*/\n','',entry,flags=re.S);m=re.search(r'fn show_elf_writer_receipt[^\n]*\{\n(/\* ELF_QUEUED_OUTCOME_BEGIN \*/.*?/\* ELF_QUEUED_OUTCOME_END \*/)',entry,re.S)
   if src.exists():declarations+='#[path='+json.dumps(str(src))+']mod outcome;\n'
   declarations+='impl RuntimeDomain{fn selected(&self,d:&Display,o:&ModemOwner){let owner=o;'+(m[1]if m else'')+'self.show_tx4_elf_writer(d,owner);}}\n'
   code=code.replace('fn main(){',declarations+'fn main(){')+r'''
