@@ -114,3 +114,7 @@ fn elf_normal_announcement_retirement_preserves_physical_return_without_duplicat
   assert!(idle);assert_eq!(own,1);assert_eq!(a.session.in_flight(),0);let words=p.0.borrow().words;assert_eq!(words[0],words[1]);assert_eq!(words[2],words[3]);
  }}
 }
+/* ELF_SECOND_BEGIN */
+#[cfg(feature="sunfish-elf-second-grant-return")]
+include!("sunfish_elf_second_grant_cases.rs");
+/* ELF_SECOND_END */

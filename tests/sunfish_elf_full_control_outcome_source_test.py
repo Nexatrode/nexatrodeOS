@@ -4,6 +4,9 @@ import io,re,subprocess,tarfile,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='67d9c2d7f7c9c16cfe7678fd69631efe177456eb'
 def inverse(s):
+ s=re.sub(r'/\* ELF_SECOND_BEGIN \*/\n.*?/\* ELF_SECOND_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_SECOND_BEGIN\n.*?# ELF_SECOND_END\n','',s,flags=re.S)
+ s=s.replace('   let unused=!t.elf_normal_announcement_used;\n','').replace('t.elf_ready_credit_target&&unused&&','t.elf_ready_credit_target&&!t.elf_normal_announcement_used&&')
  for pat in [r'/\* ELF_FULL_OUTCOME_BEGIN \*/\n.*?/\* ELF_FULL_OUTCOME_END \*/\n',r'# ELF_FULL_OUTCOME_BEGIN\n.*?# ELF_FULL_OUTCOME_END\n']:s=re.sub(pat,'',s,flags=re.S)
  return s
 class Source(unittest.TestCase):

@@ -856,6 +856,10 @@ enum PublishChoice {
 }
 
 struct Transmit {
+/* ELF_SECOND_BEGIN */
+    #[cfg(feature="sunfish-elf-second-grant-return")]
+    elf_second_grant:elf_second_grant::State,
+/* ELF_SECOND_END */
 /* TX4_ORDINARY_CREDIT_BEGIN */
     #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
     tx4_ordinary_credit_state:u8,
@@ -920,6 +924,10 @@ struct QrtrFlow {
 impl Transmit {
     const fn empty() -> Self {
         Self {
+/* ELF_SECOND_BEGIN */
+            #[cfg(feature="sunfish-elf-second-grant-return")]
+            elf_second_grant:elf_second_grant::State::empty(),
+/* ELF_SECOND_END */
 /* ELF_NORMAL_BEGIN */
             #[cfg(feature="sunfish-elf-normal-announcement")]
             elf_normal_announcement_used:false,
@@ -1145,6 +1153,10 @@ pub struct Session {
 /* ELF_OWN_RETURN_BEGIN */
     #[cfg(feature="sunfish-elf-own-return-turn")]
     elf_own_return_enabled:bool,
+/* ELF_SECOND_BEGIN */
+    #[cfg(feature="sunfish-elf-second-grant-return")]
+    elf_second_grant_enabled:bool,
+/* ELF_SECOND_END */
 /* ELF_NORMAL_BEGIN */
     #[cfg(feature="sunfish-elf-normal-announcement")]
     elf_normal_announcement_enabled:bool,
@@ -2181,6 +2193,10 @@ impl Session {
 /* ELF_OWN_RETURN_BEGIN */
             #[cfg(feature="sunfish-elf-own-return-turn")]
             elf_own_return_enabled:false,
+/* ELF_SECOND_BEGIN */
+            #[cfg(feature="sunfish-elf-second-grant-return")]
+            elf_second_grant_enabled:false,
+/* ELF_SECOND_END */
 /* ELF_NORMAL_BEGIN */
             #[cfg(feature="sunfish-elf-normal-announcement")]
             elf_normal_announcement_enabled:false,
@@ -3150,6 +3166,10 @@ impl Session {
 /* ELF_OWN_RETURN_BEGIN */
         #[cfg(feature="sunfish-elf-own-return-turn")]
         {self.elf_own_return_enabled=false;self.elf_own_return_trace=None;}
+/* ELF_SECOND_BEGIN */
+        #[cfg(feature="sunfish-elf-second-grant-return")]
+        {self.elf_second_grant_enabled=false;}
+/* ELF_SECOND_END */
 /* ELF_NORMAL_BEGIN */
         #[cfg(feature="sunfish-elf-normal-announcement")]
         {self.elf_normal_announcement_enabled=false;self.elf_normal_announcement_trace=None;}
@@ -9379,9 +9399,17 @@ impl Session {
         #[cfg(feature="sunfish-elf-own-return-turn")]
         if let Some((slot,_))=borrowed_elf_return{self.begin_elf_own_return(slot);}
 /* ELF_OWN_RETURN_END */
+/* ELF_SECOND_BEGIN */
+        #[cfg(feature="sunfish-elf-second-grant-return")]
+        let second_normal=normal_announcement.is_some_and(|(slot,_)|self.transmit[slot].elf_normal_announcement_used);
+/* ELF_SECOND_END */
 /* ELF_NORMAL_BEGIN */
         #[cfg(feature="sunfish-elf-normal-announcement")]
         if let Some((slot,index))=normal_announcement{self.begin_normal_elf_announcement(slot,index);}
+/* ELF_SECOND_BEGIN */
+        #[cfg(feature="sunfish-elf-second-grant-return")]
+        if second_normal && let Some((slot,_))=normal_announcement{self.begin_second_normal(slot);}
+/* ELF_SECOND_END */
 /* ELF_NORMAL_END */
 /* TX4_ORDINARY_CREDIT_BEGIN */
         #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
@@ -9397,6 +9425,10 @@ impl Session {
 /* ELF_NORMAL_BEGIN */
         #[cfg(feature="sunfish-elf-normal-announcement")]
         if normal_announcement.is_some(){self.finish_normal_elf_announcement(result);}
+/* ELF_SECOND_BEGIN */
+        #[cfg(feature="sunfish-elf-second-grant-return")]
+        if let Some((slot,_))=normal_announcement{self.finish_second_normal(slot,second_normal,result);}
+/* ELF_SECOND_END */
 /* ELF_NORMAL_END */
 /* ELF_OWN_RETURN_BEGIN */
         #[cfg(feature="sunfish-elf-own-return-turn")]
@@ -9637,6 +9669,10 @@ impl Session {
                 self.follow_oack_slot_available(index, 1);
             },
             Commit::IntentAck => {
+/* ELF_SECOND_BEGIN */
+                #[cfg(feature="sunfish-elf-second-grant-return")]
+                self.commit_second_grant_ack();
+/* ELF_SECOND_END */
                 #[cfg(feature = "sunfish-registry-conversion-lifetime-trace")]
                 self.observe_conversion_exit(3);
                 #[cfg(feature = "sunfish-registry-converted-grant-turn")]
@@ -10473,3 +10509,7 @@ impl Session {
     }
 }
 /* ELF_CREDIT_END */
+/* ELF_SECOND_BEGIN */
+#[cfg(feature="sunfish-elf-second-grant-return")]
+#[path="qcom_elf_second_grant.rs"]pub(crate) mod elf_second_grant;
+/* ELF_SECOND_END */

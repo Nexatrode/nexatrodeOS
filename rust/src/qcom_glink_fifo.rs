@@ -6139,3 +6139,9 @@ impl<I:Io> Adapter<I> {
  pub fn elf_normal_announcement_trace(&self)->Option<&core::ElfNormalAnnouncementTrace>{self.session.elf_normal_announcement_trace()}
 }
 /* ELF_NORMAL_END */
+/* ELF_SECOND_BEGIN */
+#[cfg(feature="sunfish-elf-second-grant-return")]
+impl<I:Io> Adapter<I>{
+ pub fn enable_elf_second_grant_return(&mut self){self.session.enable_elf_second_grant_return();}
+}
+/* ELF_SECOND_END */

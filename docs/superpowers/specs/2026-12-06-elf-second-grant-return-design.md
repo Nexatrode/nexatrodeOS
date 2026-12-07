@@ -1,0 +1,9 @@
+# ELF second grant return
+
+IMG9987 fully retains13writer/11preRXrecords. Six reusable48returns plus its normalreturn delayed firstELF behind a later564-byte denied grant. First normal44return, advertisement and positiveACK committed; originalELF45return also committed. Existing test explicitly forbids a second normal loan, so current behavior is explained by the one-use policy, not missing firmware evidence.
+
+User opted out of design questions and authorizes main/push/preserve/no-device prep. Chosen approach: opt-in bounded second normal completion of an already-selected accepted announcement for exact firstELF. Add operational firstreturn-committed, positiveACK-after-first-committed and second-attempt-spent bits; never authorize from passive traces. The second preserves existing actual-ownreturn lifecycle and requires existing full nofree-slot/denied-unbacked-grant/live-ticket/fit/no-flow-predecessor/no-outbound-wait guards and both earlier-success bits. Spend before callback even onWouldBlock/uncertain; never thirdattempt or retry a blocked first. Existing disabled behavior exact. No extra writer calls; every packet uses current FIFO/status/cursor/barrier checks. AD precedes positiveACK, credit precedes ELF, published predecessor owners retained.
+
+Alternatives: repeat full diagnostic adds no discriminator; unbounded change to allannouncement reuse exceeds evidence; bypasspendinggrant orchecks unsafe. This bounded replay limits scope and can determine whether latergrant clears earlier. Same full-control panel retained; normal-return attempts2/controlnew identifies use, outcomes remain. No promise WLAN willstart.
+
+Fresh functional RED/GREEN including second/thirddenials, failure/lateRX/wrap/reset/identity guards and complete transfer; existinghost/IRQ/Core/Python/parities/native/stack/package/SDK evidence plus fresh review and finalstrictverification. Preserveparentprofile andallworkspaces.

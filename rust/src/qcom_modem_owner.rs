@@ -4763,3 +4763,9 @@ impl<I:Io> Owner<I> {
  pub fn elf_normal_announcement_trace(&self)->Option<&crate::qcom_glink_qmi::ElfNormalAnnouncementTrace>{self.adapter.elf_normal_announcement_trace()}
 }
 /* ELF_NORMAL_END */
+/* ELF_SECOND_BEGIN */
+#[cfg(feature="sunfish-elf-second-grant-return")]
+impl<I:Io> Owner<I>{
+ pub fn enable_elf_second_grant_return(&mut self){self.adapter.enable_elf_second_grant_return();}
+}
+/* ELF_SECOND_END */

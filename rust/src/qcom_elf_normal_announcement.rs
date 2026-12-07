@@ -18,8 +18,17 @@ impl Session {
   let r=&self.receive[index];
   if r.state!=RxState::Control||!r.done_pending||!r.announcement_reuse||r.context.is_some()||r.ticket.is_some(){return None;}
   self.transmit.iter().enumerate().find_map(|(slot,t)|{
+/* ELF_SECOND_BEGIN */
+   #[cfg(feature="sunfish-elf-second-grant-return")]
+   let second=self.second_normal_allowed(slot);
+/* ELF_SECOND_END */
    let TxKind::Reply{receive,route,..}=t.kind else{return None;};let owner=&self.receive[receive];
-   (t.elf_ready_credit_target&&!t.elf_normal_announcement_used&&t.len==88&&t.sent==0
+   let unused=!t.elf_normal_announcement_used;
+/* ELF_SECOND_BEGIN */
+   #[cfg(feature="sunfish-elf-second-grant-return")]
+   let unused=unused||second;
+/* ELF_SECOND_END */
+   (t.elf_ready_credit_target&&unused&&t.len==88&&t.sent==0
     &&!t.registry_grant_turn_used&&!t.elf_ready_credit_committed
     &&owner.state==RxState::ReplyQueued
     &&route.service==Service::ServiceRegistry&&route.source.port==crate::qcom_servreg::LOCAL_PORT

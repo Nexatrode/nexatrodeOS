@@ -543,6 +543,10 @@ impl RuntimeDomain {
 /* ELF_NORMAL_BEGIN */
         #[cfg(feature="sunfish-elf-normal-announcement")]
         owner.enable_elf_normal_announcement_return();
+/* ELF_SECOND_BEGIN */
+        #[cfg(feature="sunfish-elf-second-grant-return")]
+        owner.enable_elf_second_grant_return();
+/* ELF_SECOND_END */
 /* ELF_NORMAL_END */
 /* ELF_OWN_RETURN_END */
 /* ELF_BOUNDED_RESERVE_END */
