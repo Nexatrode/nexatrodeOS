@@ -137,8 +137,16 @@ mod admission_rx;
 #[cfg(feature="sunfish-tx4-ack-outcome")]
 #[path="pixel_mpss_tx4_ack_outcome.rs"]mod tx4_ack_outcome;
 /* TX4_ACK_OUTCOME_END */
+/* ELF_QUEUED_OUTCOME_BEGIN */
+#[cfg(feature="sunfish-elf-queued-turn-outcome")]
+#[path="pixel_mpss_elf_queued_turn_outcome.rs"]mod queued_outcome;
+/* ELF_QUEUED_OUTCOME_END */
 impl RuntimeDomain {
     pub(super) fn show_elf_writer_receipt(&self,d:&Display,owner:&ModemOwner){
+/* ELF_QUEUED_OUTCOME_BEGIN */
+        #[cfg(feature="sunfish-elf-queued-turn-outcome")]
+        {self.show_elf_queued_turn_outcome(d,owner);return;}
+/* ELF_QUEUED_OUTCOME_END */
 /* TX4_ACK_OUTCOME_BEGIN */
         #[cfg(feature="sunfish-tx4-ack-outcome")]
         {self.show_tx4_ack_outcome(d,owner);return;}

@@ -11,6 +11,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 # TX4_ORDINARY_CREDIT_BEGIN
 sunfish-tx4-ordinary-credit-turn = ["sunfish-tx4-credit-predecessors"]
 # TX4_ORDINARY_CREDIT_END
+# ELF_QUEUED_OUTCOME_BEGIN
+sunfish-elf-queued-turn-outcome = ["sunfish-tx4-ordinary-credit-turn"]
+# ELF_QUEUED_OUTCOME_END
 # STARTUP_COSTS_BEGIN
 sunfish-startup-storage-costs = ["sunfish-storage-startup-ledger"]
 # ELF_QUEUE_PHASES_BEGIN

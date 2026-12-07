@@ -4,6 +4,8 @@ import io,re,subprocess,tarfile,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='87e58e6b75bb988051b3b6932794fb6dd346389b'
 def inverse(s):
+ s=re.sub(r'/\* ELF_QUEUED_OUTCOME_BEGIN \*/\n.*?/\* ELF_QUEUED_OUTCOME_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_QUEUED_OUTCOME_BEGIN\n.*?# ELF_QUEUED_OUTCOME_END\n','',s,flags=re.S)
  for pat in [r'/\* TX4_ORDINARY_CREDIT_BEGIN \*/\n.*?/\* TX4_ORDINARY_CREDIT_END \*/\n',r'# TX4_ORDINARY_CREDIT_BEGIN\n.*?# TX4_ORDINARY_CREDIT_END\n']:s=re.sub(pat,'',s,flags=re.S)
  return s
 class Source(unittest.TestCase):
