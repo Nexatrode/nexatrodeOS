@@ -8,8 +8,11 @@ ACK_RUST_PATHS|={'rust/src/qcom_tx4_post_burst_gates.rs','rust/src/qcom_fifo_tx4
 ACK_RUST_PATHS|={'rust/src/qcom_tx4_credit_predecessors.rs'}
 ACK_RUST_PATHS|={'rust/src/qcom_tx4_ordinary_credit_turn.rs'}
 ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_queued_turn_outcome.rs'}
+ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_full_control_outcome.rs'}
 ACK_PATHS=ACK_RUST_PATHS|{'tests/sunfish_tx4_ordinary_credit_cases.rs'}|{'tests/sunfish_tx4_credit_predecessors_cases.rs'}|{'tests/sunfish_tx4_post_burst_gates_cases.rs','tests/sunfish_tx4_post_burst_parity_cases.rs'}|{'tests/sunfish_tx4_return_burst_cases.rs','tests/sunfish_tx4_credit_ack_cases.rs','tests/sunfish_tx4_ack_outcome_cases.rs'}
 def without_ack_outcome(s):
+ s=re.sub(r'/\* ELF_FULL_OUTCOME_BEGIN \*/\n.*?/\* ELF_FULL_OUTCOME_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_FULL_OUTCOME_BEGIN\n.*?# ELF_FULL_OUTCOME_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_QUEUED_OUTCOME_BEGIN \*/\n.*?/\* ELF_QUEUED_OUTCOME_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_QUEUED_OUTCOME_BEGIN\n.*?# ELF_QUEUED_OUTCOME_END\n','',s,flags=re.S)
  s=re.sub(r'/\* TX4_ORDINARY_CREDIT_BEGIN \*/\n.*?/\* TX4_ORDINARY_CREDIT_END \*/\n','',s,flags=re.S)

@@ -14,6 +14,9 @@ sunfish-tx4-ordinary-credit-turn = ["sunfish-tx4-credit-predecessors"]
 # ELF_QUEUED_OUTCOME_BEGIN
 sunfish-elf-queued-turn-outcome = ["sunfish-tx4-ordinary-credit-turn"]
 # ELF_QUEUED_OUTCOME_END
+# ELF_FULL_OUTCOME_BEGIN
+sunfish-elf-full-control-outcome = ["sunfish-elf-queued-turn-outcome"]
+# ELF_FULL_OUTCOME_END
 # STARTUP_COSTS_BEGIN
 sunfish-startup-storage-costs = ["sunfish-storage-startup-ledger"]
 # ELF_QUEUE_PHASES_BEGIN
