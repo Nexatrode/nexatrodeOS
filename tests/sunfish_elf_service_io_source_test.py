@@ -5,6 +5,8 @@ from sunfish_elf_runtime_phases_source_test import PHASE_PATHS
 ROOT=Path(__file__).resolve().parents[1];BASE='00dd545375cad13545352c9d56d116976a93a1e4'
 SERVICE_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_runtime.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_service_io.rs'}|PHASE_PATHS
 def without_service(s):
+ s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  from sunfish_elf_runtime_phases_source_test import without_phases
  s=without_phases(s)
  s=re.sub(r'/\* SERVICE_IO_BEGIN \*/\n.*?/\* SERVICE_IO_END \*/\n','',s,flags=re.S)

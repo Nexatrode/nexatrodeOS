@@ -8,6 +8,8 @@ PAINT_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_runtime.rs','rust/src/pixel_
 from sunfish_tx4_ack_outcome_source_test import ACK_PATHS,ACK_RUST_PATHS
 PAINT_PATHS |= SERVICE_PATHS | (ACK_PATHS-ACK_RUST_PATHS)
 def without_paint(s):
+ s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  s=without_begin(s)
  s=re.sub(r'/\* STORAGE_PAINT_BEGIN \*/\n.*?/\* STORAGE_PAINT_END \*/\n','',s,flags=re.S)
  return re.sub(r'# STORAGE_PAINT_BEGIN\n.*?# STORAGE_PAINT_END\n','',s,flags=re.S)

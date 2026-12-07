@@ -4,6 +4,8 @@ import re,subprocess,tomllib,unittest
 from sunfish_elf_service_io_source_test import SERVICE_PATHS
 ROOT=Path(__file__).resolve().parents[1];BASE="d975962ae2247d6fc1f27df16f9d704c6709a462"
 def without_rx_work(s):
+ s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  from sunfish_elf_service_io_source_test import without_service
  s=without_service(s)
  s=re.sub(r'/\* FAST_RX_WORK_BEGIN \*/\n.*?/\* FAST_RX_WORK_END \*/\n','',s,flags=re.S)

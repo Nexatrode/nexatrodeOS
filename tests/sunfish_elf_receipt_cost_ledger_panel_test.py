@@ -57,8 +57,10 @@ class Panel(unittest.TestCase):
  o.rx=None;o.tx=None;o.costs=None;o.normal=None;o.ipa=None;o.trace.elf_exchange=None;draw(&r,&o);assert_eq!(wire(6,0),[u32::MAX;9]);assert_eq!(wire(12,0),[u32::MAX;9]);assert_eq!(wire(12,1),[u32::MAX;9]);assert_eq!(wire(5,2),[u32::MAX;7]);assert_eq!(wire(26,2),[u32::MAX;8]);assert_eq!(values(28),[u32::MAX;6]);assert_eq!(wire(28,3),[u32::MAX;3]);let sparse=pixels.to_vec();pixels.fill(0);draw(&r,&o);assert_eq!(sparse,pixels);assert_eq!(&pixels[..n],&pixels[n..]);println!("Retained24RXcost/header,8TXcost/calls,adjacency,phases,unknowns,fullwidthandbothbuffers passed");
 }
 '''
+  code=code.replace('t=="ELF RECEIPT COST LEDGER"','t=='+json.dumps(os.getenv('SUNFISH_RECEIPT_LEDGER_TITLE','ELF RECEIPT COST LEDGER')))
   with tempfile.TemporaryDirectory()as tmp:
    d=Path(tmp);file=d/'panel.rs';file.write_text(code);args=captured['args'].copy();args=[a.replace(str(Path(next(x for x in args if str(x).endswith('/panel.rs'))).parent),str(d)) for a in args];args[args.index('-o')+1]=str(d/'panel');args=[str(file)if str(a).endswith('/panel.rs')else a for a in args]+['--cfg','feature="sunfish-elf-receipt-cost-ledger"']
+   if extra:=os.getenv('SUNFISH_RECEIPT_LEDGER_EXTRA_FEATURE'):args+=['--cfg',f'feature="{extra}"']
    binary=d/'panel';out=None
    if capture:=os.getenv('SUNFISH_RECEIPT_LEDGER_CAPTURE'):
     out=Path(capture);out.mkdir(parents=True,exist_ok=True);shutil.copy2(file,out/'panel.rs');args=[str(out/'panel.rs')if a==str(file)else a for a in args];binary=out/'panel';args[args.index('-o')+1]=str(binary);args+=['--emit',f'link,dep-info={out/"panel.d"}']

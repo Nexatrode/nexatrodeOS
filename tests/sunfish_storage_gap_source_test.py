@@ -6,6 +6,8 @@ from sunfish_storage_paint_source_test import without_paint,PAINT_PATHS
 GAP_PATHS={'rust/Cargo.toml','rust/src/sunfish_linux_rmtfs.rs','rust/src/qcom_owner_storage_trace.rs','rust/src/qcom_modem_owner.rs','rust/src/sunfish_ipa_linux_qmi_owner.rs','rust/src/sunfish_linux_rmtfs_owner.rs','rust/src/pixel_mpss_runtime.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/sunfish_storage_gap_work.rs','rust/src/pixel_mpss_storage_gap_tx4.rs','tests/sunfish_linux_rmtfs_fixture.rs','tests/sunfish_storage_gap_model_test.rs','tests/sunfish_storage_gap_cases.rs','tests/sunfish_storage_costs_cases.rs'}
 GAP_PATHS |= PAINT_PATHS
 def without_gaps(s):
+ s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  s=without_paint(s)
  s=re.sub(r'/\* STORAGE_GAP_BEGIN \*/\n.*?/\* STORAGE_GAP_END \*/\n','',s,flags=re.S)
  return re.sub(r'# STORAGE_GAP_BEGIN\n.*?# STORAGE_GAP_END\n','',s,flags=re.S)

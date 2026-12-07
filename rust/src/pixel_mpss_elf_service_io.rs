@@ -3,6 +3,14 @@
 use super::*;
 impl RuntimeDomain {
     pub(super) fn service_pass_with_elf_io(&mut self, state: &mut Startup) -> Result<(), u32> {
+/* ELF_FULL_SERVICE_BEGIN */
+        // Publication and receive work may occur inside this same service call.
+        // These counters observe work; they never authorize a transport action.
+        #[cfg(feature = "sunfish-elf-full-service-costs")]
+        let eligible = matches!(self.stage.as_ref(), Some(Stage::Services(owner))
+            if owner.service_registry_trace().elf.is_none_or(|elf| elf.done.is_none()));
+        #[cfg(not(feature = "sunfish-elf-full-service-costs"))]
+/* ELF_FULL_SERVICE_END */
         let eligible = match self.stage.as_ref() {
             Some(Stage::Services(owner)) => owner.elf_bounded_trace_matches()
                 && owner.service_registry_trace().elf.is_some_and(|e| e.published.is_some() && e.done.is_none()),

@@ -11,8 +11,11 @@ ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_queued_turn_outcome.rs'}
 ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_full_control_outcome.rs'}
 ACK_RUST_PATHS|={'rust/src/qcom_elf_second_grant.rs','rust/src/qcom_modem_owner.rs','rust/src/qcom_elf_normal_announcement.rs','rust/src/pixel_mpss_runtime.rs'}
 ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_receipt_cost_ledger.rs'}
+ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_service_io.rs'}
 ACK_PATHS=ACK_RUST_PATHS|{'tests/sunfish_elf_normal_announcement_cases.rs','tests/sunfish_elf_second_grant_cases.rs'}|{'tests/sunfish_tx4_ordinary_credit_cases.rs'}|{'tests/sunfish_tx4_credit_predecessors_cases.rs'}|{'tests/sunfish_tx4_post_burst_gates_cases.rs','tests/sunfish_tx4_post_burst_parity_cases.rs'}|{'tests/sunfish_tx4_return_burst_cases.rs','tests/sunfish_tx4_credit_ack_cases.rs','tests/sunfish_tx4_ack_outcome_cases.rs'}
 def without_ack_outcome(s):
+ s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_RECEIPT_LEDGER_BEGIN \*/\n.*?/\* ELF_RECEIPT_LEDGER_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_RECEIPT_LEDGER_BEGIN\n.*?# ELF_RECEIPT_LEDGER_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_SECOND_BEGIN \*/\n.*?/\* ELF_SECOND_END \*/\n','',s,flags=re.S)

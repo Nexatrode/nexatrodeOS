@@ -3,6 +3,11 @@
 use super::*;
 impl RuntimeDomain {
  pub(super)fn show_elf_receipt_cost_ledger(&self,d:&Display,owner:&ModemOwner){
+/* ELF_FULL_SERVICE_BEGIN */
+  #[cfg(feature="sunfish-elf-full-service-costs")]
+  d.replace_line(1,"ELF FULL SERVICE COSTS");
+  #[cfg(not(feature="sunfish-elf-full-service-costs"))]
+/* ELF_FULL_SERVICE_END */
   d.replace_line(1,"ELF RECEIPT COST LEDGER");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);
   let span=|t|self.time_from_us(Some(0),t);
