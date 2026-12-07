@@ -1,6 +1,6 @@
 """Actual selected retained receipt/cost ledger, independent fields and pixels."""
 from pathlib import Path
-import os,re,json,hashlib,subprocess,tempfile,shutil,unittest
+import os,re,json,hashlib,subprocess,tempfile,shutil,shlex,unittest
 from unittest.mock import patch
 import sunfish_elf_full_control_outcome_panel_test as base
 ROOT=Path(__file__).resolve().parents[1]
@@ -34,7 +34,7 @@ class Panel(unittest.TestCase):
  for i in 0..8{let n=i as u32+1;assert_eq!(wire(12+i/2,i%2*2),[n,500+i as u32,0x80010009,0xfedcba98,88,1,0x11223344,0xaabbccdd,0xffff0021]);assert_eq!(wire(12+i/2,i%2*2+1),[n*5,n*10,n*15,n*20,n,n*2,n*3,n*4,1]);}
  assert_eq!(wire(25,3),[1,0x12345678,0xabcdef45,2,1,1,1]);assert_eq!(wire(26,2),[900;8]);assert_eq!(wire(26,3),[10;8]);assert_eq!(values(28),[1,7,0x1f,u32::MAX,7,2]);assert_eq!(wire(28,3),[1,0xf1234567,0x87654321]);
  let n=1080*2340;assert_eq!(&pixels[..n],&pixels[n..]);
- for (row,lane)in(6..=15).flat_map(|r|(0..4).map(move|l|(r,l))).chain([(4,3),(5,2),(5,3),(25,2),(25,3),(26,2),(26,3),(28,3)]){draw(&r,&o);let fields=wire(row,lane);let y=180+row*72+lane*18;let before=[pixels[y*1080..(y+18)*1080].to_vec(),pixels[n+y*1080..n+(y+18)*1080].to_vec()];d.real.wire_row(row,lane,&fields.iter().map(|v|(*v,8)).collect::<Vec<_>>());for b in 0..2{assert_eq!(before[b],pixels[b*n+y*1080..b*n+(y+18)*1080],"independent full18scanline fullwidth field rendering");}}
+ for (row,lane)in(6..=15).flat_map(|r|(0..4).map(move|l|(r,l))).chain([(4,3),(5,2),(5,3),(25,2),(25,3),(26,2),(26,3),(28,3)]){draw(&r,&o);let fields=wire(row,lane);let y=180+row*72+lane*18;let before=[pixels[y*1080..(y+18)*1080].to_vec(),pixels[n+y*1080..n+(y+18)*1080].to_vec()];for b in 0..2{pixels[b*n+y*1080..b*n+(y+18)*1080].fill(0x00122b52);}d.real.wire_row(row,lane,&fields.iter().map(|v|(*v,8)).collect::<Vec<_>>());for b in 0..2{assert_eq!(before[b],pixels[b*n+y*1080..b*n+(y+18)*1080],"independent full18scanline fullwidth field rendering");}}
  draw(&r,&o);let actual=pixels.to_vec();r.show_elf_full_control_outcome(&d,&o);for row in[2,3,16,17,18,19,20,21,22,23,24,25,27,28]{let y=180+row*72;for b in 0..2{assert_eq!(&actual[b*n+y*1080..b*n+(y+72)*1080],&pixels[b*n+y*1080..b*n+(y+72)*1080],"independent unchanged fullparent row");}}draw(&r,&o);
  if let Ok(path)=std::env::var("SUNFISH_RECEIPT_LEDGER_PPM"){let mut out=b"P6\n1080 2340\n255\n".to_vec();for v in &pixels[..n]{out.extend([(v>>16)as u8,(v>>8)as u8,*v as u8]);}std::fs::write(path,out).unwrap();}
  let saved=o.rx.as_mut().unwrap().records[1];o.rx.as_mut().unwrap().records[1]=None;draw(&r,&o);assert_eq!(wire(6,1),[3,30,60,90,120,u32::MAX,u32::MAX,u32::MAX,u32::MAX]);assert_eq!(wire(19,1)[0],3);o.rx.as_mut().unwrap().records[1]=saved;
@@ -59,9 +59,17 @@ class Panel(unittest.TestCase):
 '''
   with tempfile.TemporaryDirectory()as tmp:
    d=Path(tmp);file=d/'panel.rs';file.write_text(code);args=captured['args'].copy();args=[a.replace(str(Path(next(x for x in args if str(x).endswith('/panel.rs'))).parent),str(d)) for a in args];args[args.index('-o')+1]=str(d/'panel');args=[str(file)if str(a).endswith('/panel.rs')else a for a in args]+['--cfg','feature="sunfish-elf-receipt-cost-ledger"']
+   binary=d/'panel';out=None
    if capture:=os.getenv('SUNFISH_RECEIPT_LEDGER_CAPTURE'):
-    out=Path(capture);out.mkdir(parents=True,exist_ok=True);shutil.copy2(file,out/'panel.rs');args+=['--emit',f'link,dep-info={out/"panel.d"}'];(out/'compiled-source.json').write_text(json.dumps({'path':str(out/'panel.rs'),'sha256':hashlib.sha256(code.encode()).hexdigest(),'compiler_args':args},indent=2)+'\n')
+    out=Path(capture);out.mkdir(parents=True,exist_ok=True);shutil.copy2(file,out/'panel.rs');args=[str(out/'panel.rs')if a==str(file)else a for a in args];binary=out/'panel';args[args.index('-o')+1]=str(binary);args+=['--emit',f'link,dep-info={out/"panel.d"}']
+   def inputs(dep):
+    paths={Path(f).resolve()for f in shlex.split(dep.read_text().splitlines()[0].split(': ',1)[1])};return {str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in sorted(paths)}
+   before=None
+   if out:
+    pre=args.copy();pre[pre.index('--emit')+1]=f'dep-info={out/"panel-pre.d"}';pre=pre[:-2]+['--emit',f'dep-info={out/"panel-pre.d"}'];z=subprocess.run(pre,capture_output=True,text=True);self.assertEqual(z.returncode,0,z.stderr);before=inputs(out/'panel-pre.d')
    z=subprocess.run(args,capture_output=True,text=True);self.assertEqual(z.returncode,0,z.stderr)
-   if capture:shutil.copy2(d/'panel',Path(capture)/'panel')
-   z=subprocess.run([str(d/'panel')],capture_output=True,text=True);self.assertEqual(z.returncode,0,z.stderr);print(z.stdout)
+   if out:
+    self.assertIn(str(out/'panel.rs'),(out/'panel.d').read_text(),'persistent compiled fixture must be in real dep-info');after=inputs(out/'panel.d');self.assertEqual(before,after,'compiler inputs changed during build')
+    (out/'compiled-source.json').write_text(json.dumps({'path':str(out/'panel.rs'),'sha256':hashlib.sha256(code.encode()).hexdigest(),'compiler_args':args,'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'dependency_inputs':after,'entry_path':str(Path(os.getenv('SUNFISH_RECEIPT_LEDGER_ENTRY',str(ROOT/'rust/src/pixel_mpss_elf_writer_receipt.rs'))).resolve()),'entry_sha256':hashlib.sha256(entry.encode()).hexdigest()},indent=2)+'\n')
+   z=subprocess.run([str(binary)],capture_output=True,text=True);self.assertEqual(z.returncode,0,z.stderr);print(z.stdout,flush=True)
 if __name__=='__main__':unittest.main()

@@ -17,6 +17,6 @@ Ordinalholes/omissionsmustnotbecomeadjacentpacketdeltas. Unknown/saturated/regre
 **Files:** rust/src/pixel_mpss_elf_receipt_cost_ledger.rs; Cargo.toml, pixel_mpss_elf_writer_receipt.rs; tests/sunfish_elf_receipt_cost_ledger_{source,panel}_test.py and ancestorinverses/parsers; guide; native-elf-receipt-cost-ledger-v1controllers.
 **Interfaces:** show_elf_receipt_cost_ledger(Display,Owner), existingreadonlygetters.
 - [ ] Writeactualselectedphysicalfixtureandcounter/ordinal/phase/unknownoracles; runfunctionalRED againstoldselectedentry.
-- [ ] Implementdirectrenderer andfeatureentry; runGREEN, 8compilednegatives, all47Python/host/IRQ/Core andfreshunchangedcompleteprotocol/second-grantparities.
+- [ ] Implementdirectrenderer andfeatureentry; runGREEN, 9compilednegatives, all47Python/host/IRQ/Core andfreshunchangedcompleteprotocol/second-grantparities.
 - [ ] Native/stack/codegen,SDK8NC/304caps/package,cleancommittedbyteidentity.
 - [ ] Singlefreshwholechange review, oneImportantfixpass; mainpush, quietevidencecontrols/canonicalseal/independentverify0; exactmanualcoldfastbootcommand.

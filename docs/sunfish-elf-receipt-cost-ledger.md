@@ -18,8 +18,23 @@ The new **ELF RECEIPT COST LEDGER** panel displays measurements already collecte
 | 25–26 | Existing grant/normal-return state and eight detailed I/O times/call counts |
 | 27–28 | IPA, WLAN, WLFW, ELF, live protocol state, host credit and first post-ELF request |
 
-The four coarse I/O bins are status, cursor, read and write, in the existing collector's order. READ includes both receive reads and transmit readback. The eight detailed bins subdivide existing operations; nested durations must not be added twice. Cumulative and delta intervals may include intervening TX/service work and cover only enabled profiling intervals. They are not exclusive CPU time for one packet. The final accepted RX sample precedes its tail store and notification. The outer phase gap includes unmeasured work and scheduling; incomplete or invalid summaries remain unknown.
+The four coarse I/O bins are status, cursor, read and control, in the existing collector's order. READ includes both receive reads and transmit readback. CONTROL includes RX-length queries, TX payload writes, TX-head stores, RX-tail stores, barriers and peer notifications. Those are the first six detailed bins, in that order. Detailed bins six and seven are the nested barrier-domain timings before and after the operation. Nested durations must not be added twice. Cumulative and delta intervals may include intervening TX/service work and cover only enabled profiling intervals. They are not exclusive CPU time for one packet. The final accepted RX sample precedes its tail store and notification. The outer phase gap includes unmeasured work and scheduling; incomplete or invalid summaries remain unknown.
 
 RX retention is first four plus latest twenty; TX retention is first two plus latest six. Omission counters remain explicit. A delta requires adjacent retained ordinals, with ordinal 1 compared against the arm sample. Missing, saturated or regressed counters, ordinal gaps and zero clock frequency render as `FFFFFFFF`. Known zero stays zero. Source-derived ELF body matching does not assert equality to a captured Linux payload.
 
 Earlier completion-work, sample-callers, peer-snapshot, service-I/O and runtime-phase notes already cover this class of backlog. Unsafe validation merges have fault/order counterexamples, and unchanged peer bookkeeping is already skipped. This image exposes hidden cost measurements so the next boot can distinguish checked receive/control work from gaps between service passes. It does not establish working WiFi or an application deadline.
+
+## Review and decisions
+
+The fresh whole-change review found no critical transport defect. Its five important findings were addressed together: clean-background pixel comparisons (with a retained extra-glyph mutation), persistent compiled fixture dependencies, mandatory positive fixture execution in both release gates, exact sealed-parent comparison of all sixteen second-grant exchanges, and accurate CONTROL-bin terminology. Original review snapshots are preserved.
+
+Decisions made during preparation:
+
+- Display existing measurements directly, retaining the parent's transport policy. A different repaint/layout can still perturb wall time.
+- Include final coarse call counts and align costs and headers through missing retained entries. This consumes eight small fields on row 5.
+- Preserve all profiles and workspaces on the user's requested `main` branch. This uses additional disk space.
+- Stage the added Rust source before running the ancestor scope test, which enumerates `git diff` and excludes untracked files. This changes no production behavior.
+- Require a subsequent manual boot for timing, WLAN and WLFW outcomes. Those outcomes remain unproven for this image.
+- Complete the remaining build, package, rebuild, push and independent verification gates before reporting readiness. This adds preparation time.
+
+Deferred minor: the two RX display loops rescan at most 24 retained entries. A future single-pass iterator could reduce repaint work; no such optimization is included here.
