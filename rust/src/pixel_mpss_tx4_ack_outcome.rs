@@ -4,6 +4,11 @@ use super::*;
 impl RuntimeDomain{
  pub(super) fn show_tx4_ack_outcome(&self,d:&Display,owner:&ModemOwner){
   for n in 2..=28{d.replace_line(n,"");}/* TX4_POST_BURST_GATES_BEGIN */
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-predecessors")]
+ d.replace_line(1,"TX4 CREDIT PREDECESSORS");
+#[cfg(not(feature="sunfish-tx4-credit-predecessors"))]
+/* TX4_CREDIT_PREDECESSORS_END */
 #[cfg(feature="sunfish-tx4-post-burst-gates")]
  d.replace_line(1,"TX4 POST BURST GATES");
 #[cfg(not(feature="sunfish-tx4-post-burst-gates"))]{
@@ -32,7 +37,16 @@ d.replace_line(1,"TX4 ACK FOLLOWUP OUTCOME");/* TX4_POST_BURST_GATES_BEGIN */
 /* TX4_POST_BURST_GATES_BEGIN */
   #[cfg(feature="sunfish-tx4-post-burst-gates")]{
    let f=pair.and(owner.registry_control_work()).filter(|w|w.peer.node==0&&w.peer.port==9).map(|w|&w.post_burst);
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+   #[cfg(feature="sunfish-tx4-credit-predecessors")]{
+    d.header_label(5,"CREDIT SOURCE_NODE DEST_NODE PACK16_16");let nodes=::core::array::from_fn::<u32,8,_>(|i|f.and_then(|f|f.records[i]).and_then(|r|r.state).and_then(|s|s.credit).and_then(|c|if c.source.node<=0xffff&&c.destination.node<=0xffff{Some((c.source.node<<16)|c.destination.node)}else{None}).unwrap_or(u32::MAX));wire(5,2,&nodes);
+   }
+   #[cfg(not(feature="sunfish-tx4-credit-predecessors"))]{
+/* TX4_CREDIT_PREDECESSORS_END */
    d.header_label(5,"POST PATHS 0_NORMAL 1_EMPTY_RX 2_PLUS_FOLLOWUP");let paths=::core::array::from_fn::<u32,8,_>(|i|f.and_then(|f|f.records[i]).map_or(u32::MAX,|r|if r.guarded{1}else{r.followup.map_or(0,|p|2+u32::from(p))}));wire(5,2,&paths);
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+   }
+/* TX4_CREDIT_PREDECESSORS_END */
   }
   #[cfg(not(feature="sunfish-tx4-post-burst-gates"))]
 /* TX4_POST_BURST_GATES_END */
@@ -68,12 +82,30 @@ d.replace_line(1,"TX4 ACK FOLLOWUP OUTCOME");/* TX4_POST_BURST_GATES_BEGIN */
   #[cfg(feature="sunfish-tx4-post-burst-gates")]{
    let f=pair.and(owner.registry_control_work()).filter(|w|w.peer.node==0&&w.peer.port==9).map(|w|&w.post_burst);
    row(7,"POST CALLS OMIT ACTIVE FIN PAIR_CALLS MASK",&[f.map_or(u32::MAX,|f|f.calls),f.map_or(u32::MAX,|f|f.omitted),f.map_or(u32::MAX,|f|u32::from(f.active)),f.map_or(u32::MAX,|f|u32::from(f.finished)),p.map_or(u32::MAX,|p|p.calls),p.map_or(u32::MAX,|p|p.mask)]);
-   d.header_label(8,"US FROM STATE BACK REQ FIT GATES CMD PARAM RX");d.header_label(10,"POST BURST TAIL");
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+   #[cfg(feature="sunfish-tx4-credit-predecessors")]{d.header_label(8,"US FROM STATE CREDIT SRC DST REMOTE LEN SENT WIRE");d.header_label(10,"CREDIT PREDECESSOR TAIL");}
+   #[cfg(not(feature="sunfish-tx4-credit-predecessors"))]{
+/* TX4_CREDIT_PREDECESSORS_END */
+   d.header_label(8,"US FROM STATE BACK REQ FIT GATES CMD PARAM RX");d.header_label(10,"POST BURST TAIL");/* TX4_CREDIT_PREDECESSORS_BEGIN */
+   }
+/* TX4_CREDIT_PREDECESSORS_END */
+
    for(i,(n,lane))in[(8,2),(8,3),(9,0),(9,1),(9,2),(9,3),(10,2),(10,3)].into_iter().enumerate(){
     let r=f.and_then(|f|f.records[i]);let state=r.and_then(|r|r.state);let h=r.and_then(|r|r.header);
     let flags=r.zip(state).map_or(u32::MAX,|(r,s)|s.flags|(u32::from(r.guarded)<<17)|(u32::from(r.rx.is_some_and(|r|r.1!=0))<<21)|(u32::from(r.published_after.is_some())<<22)|(u32::from(r.published_after.unwrap_or(false))<<23)|(u32::from(r.result)<<24));
     let gates=r.map_or(u32::MAX,|r|(u32::from(r.priority.unwrap_or(255))<<8)|u32::from(r.grant.unwrap_or(255)));
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+    #[cfg(feature="sunfish-tx4-credit-predecessors")]{
+     let c=state.and_then(|s|s.credit);let credit=c.and_then(|c|if c.slot<=0xffff&&c.ready_count<=0xffff{Some((c.ready_count<<16)|c.slot)}else{None}).unwrap_or(u32::MAX);
+     let wire_kind=h.and_then(|h|r.and_then(|r|r.wire_qrtr).filter(|q|q[0]<=0xffff).map(|q|(u32::from(h.command)<<16)|q[0])).unwrap_or(u32::MAX);
+     let v=[age(h.and_then(|h|h.at)),r.and_then(|r|r.before).unwrap_or(u32::MAX),flags,credit,c.map_or(u32::MAX,|c|c.source.port),c.map_or(u32::MAX,|c|c.destination.port),c.map_or(u32::MAX,|c|c.remote),c.filter(|c|c.len<=0xffff).map_or(0xffff,|c|c.len),c.filter(|c|c.sent<=0xffff).map_or(0xffff,|c|c.sent),wire_kind];let mut fields=v.map(|v|(v,8));fields[7].1=4;fields[8].1=4;d.wire_row(n,lane,&fields);
+    }
+    #[cfg(not(feature="sunfish-tx4-credit-predecessors"))]{
+/* TX4_CREDIT_PREDECESSORS_END */
     let v=[age(h.and_then(|h|h.at)),r.and_then(|r|r.before).unwrap_or(u32::MAX),flags,state.and_then(|s|s.backing).unwrap_or(u32::MAX),state.map_or(u32::MAX,|s|s.requested),state.and_then(|s|s.fitting).unwrap_or(u32::MAX),gates,h.map_or(u32::MAX,|h|u32::from(h.command)),h.map_or(u32::MAX,|h|h.parameter),r.and_then(|r|r.rx).map_or(u32::MAX,|r|r.0)];let mut fields=v.map(|v|(v,8));fields[6].1=4;fields[7].1=4;d.wire_row(n,lane,&fields);
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+    }
+/* TX4_CREDIT_PREDECESSORS_END */
    }
   }
 /* TX4_POST_BURST_GATES_END */

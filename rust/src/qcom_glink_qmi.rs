@@ -15,6 +15,11 @@
 //! drivers/rpmsg/qcom_glink_native.c and net/qrtr/qrtr.c. This deliberately
 //! supports a narrower profile than the complete Linux transports.
 #![forbid(unsafe_code)]
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-predecessors")]
+#[path="qcom_tx4_credit_predecessors.rs"]mod tx4_credit_predecessors;
+#[cfg(feature="sunfish-tx4-credit-predecessors")]pub use tx4_credit_predecessors::Tx4CreditCandidate;
+/* TX4_CREDIT_PREDECESSORS_END */
 /* TX4_POST_BURST_GATES_BEGIN */
 #[cfg(feature="sunfish-tx4-post-burst-gates")]
 #[path="qcom_tx4_post_burst_gates.rs"]mod tx4_post_burst_gates;

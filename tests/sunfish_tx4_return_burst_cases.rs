@@ -72,3 +72,7 @@ include!("sunfish_tx4_post_burst_gates_cases.rs");
 #[cfg(any(feature="sunfish-tx4-post-burst-gates",tx4_post_burst_parity))]
 include!("sunfish_tx4_post_burst_parity_cases.rs");
 /* TX4_POST_BURST_GATES_END */
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-predecessors")]
+include!("sunfish_tx4_credit_predecessors_cases.rs");
+/* TX4_CREDIT_PREDECESSORS_END */

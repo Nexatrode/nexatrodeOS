@@ -2,7 +2,10 @@
 //! CPU-only all-writer snapshots after an exact return-burst RX yield.
 use super::*;
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
-pub struct Tx4PostBurstRecord{pub before:Option<u32>,pub after:Option<u32>,pub state:Option<core::Tx4PostBurstState>,pub guarded:bool,pub followup:Option<u8>,pub priority:Option<u8>,pub grant:Option<u8>,pub result:u8,pub header:Option<Tx4FallbackHeader>,pub published_after:Option<bool>,pub rx:Option<(u32,u32)>}
+pub struct Tx4PostBurstRecord{/* TX4_CREDIT_PREDECESSORS_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-predecessors")]pub wire_qrtr:Option<[u32;3]>,
+/* TX4_CREDIT_PREDECESSORS_END */
+pub before:Option<u32>,pub after:Option<u32>,pub state:Option<core::Tx4PostBurstState>,pub guarded:bool,pub followup:Option<u8>,pub priority:Option<u8>,pub grant:Option<u8>,pub result:u8,pub header:Option<Tx4FallbackHeader>,pub published_after:Option<bool>,pub rx:Option<(u32,u32)>}
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
 pub struct Tx4PostBurstTrace{pub calls:u32,pub omitted:u32,pub active:bool,pub finished:bool,pub records:[Option<Tx4PostBurstRecord>;8]}
 
@@ -28,9 +31,21 @@ impl<I:Io> Adapter<I>{
   let Some(b)=b else{return;};let state=if result.is_ok(){self.session.tx4_veto_fallback_state(b.handle)}else{None};let published=if state.is_some(){Some(self.session.reply_fully_published(&b.handle))}else{None};let rx=if result.is_ok(){self.tftp_rx_snapshot()}else{None};
   let Some(w)=self.ring.control_work.as_mut().filter(|w|w.handle==b.handle)else{return;};let after=w.trace.rx.checked_add(w.trace.tx).filter(|n|*n!=u32::MAX);
   let header=if result.is_ok()&&b.total.zip(after).is_some_and(|(a,z)|a.checked_add(1)==Some(z))&&b.tx!=u32::MAX&&b.tx.checked_add(1)==Some(w.trace.tx)&&b.bad!=u32::MAX&&b.bad==w.trace.unparsed{w.trace.headers.iter().rev().flatten().next().filter(|h|h.tx).map(|h|Tx4FallbackHeader{at:h.at,command:h.command,parameter:h.parameter})}else{None};
-  let t=&mut w.trace.post_burst;let Some(r)=t.records[b.slot].as_mut()else{return;};r.after=after;r.result=match result{Ok(Transmit::Idle)=>1,Ok(Transmit::AwaitingIntent)=>2,Ok(Transmit::Blocked{read_notification_sent:false})=>3,Ok(Transmit::Blocked{read_notification_sent:true})=>4,Ok(Transmit::Session(_))=>5,Err(_)=>6};r.header=header;r.published_after=published;r.rx=rx;if let Some((_,_,p,g))=state{r.priority=delta(b.priority,p);r.grant=delta(b.grant,g);}t.active=false;if published==Some(true){t.finished=true;}
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+  #[cfg(feature="sunfish-tx4-credit-predecessors")]
+  let wire_qrtr=header.and_then(|_|w.trace.headers.iter().rev().flatten().next().and_then(|h|h.qrtr));
+/* TX4_CREDIT_PREDECESSORS_END */
+  let t=&mut w.trace.post_burst;let Some(r)=t.records[b.slot].as_mut()else{return;};/* TX4_CREDIT_PREDECESSORS_BEGIN */
+  #[cfg(feature="sunfish-tx4-credit-predecessors")]{r.wire_qrtr=wire_qrtr;}
+/* TX4_CREDIT_PREDECESSORS_END */
+r.after=after;r.result=match result{Ok(Transmit::Idle)=>1,Ok(Transmit::AwaitingIntent)=>2,Ok(Transmit::Blocked{read_notification_sent:false})=>3,Ok(Transmit::Blocked{read_notification_sent:true})=>4,Ok(Transmit::Session(_))=>5,Err(_)=>6};r.header=header;r.published_after=published;r.rx=rx;if let Some((_,_,p,g))=state{r.priority=delta(b.priority,p);r.grant=delta(b.grant,g);}t.active=false;if published==Some(true){t.finished=true;}
  }
 }
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+#[cfg(feature="sunfish-tx4-credit-predecessors")]
+const _:()=assert!(::core::mem::size_of::<Tx4PostBurstTrace>()<=1536);
+#[cfg(not(feature="sunfish-tx4-credit-predecessors"))]
+/* TX4_CREDIT_PREDECESSORS_END */
 const _:()=assert!(::core::mem::size_of::<Tx4PostBurstTrace>()<=1024);
 /* TX4_POST_BURST_GATES_END */
 /* TX4_POST_BURST_GATES_BEGIN */

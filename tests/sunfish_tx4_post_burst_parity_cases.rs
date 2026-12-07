@@ -11,3 +11,16 @@
  }}
 }
 /* TX4_POST_BURST_GATES_END */
+/* TX4_CREDIT_PREDECESSORS_BEGIN */
+#[cfg(any(feature="sunfish-tx4-credit-predecessors",tx4_credit_predecessors_parity))]
+#[test]fn tx4_credit_predecessors_complete_checked_streams(){
+ for wrap in [0,0x3ff8]{for mode in 0..2{
+  let(a,_,three,four,id3,mut held)=post_burst_prefix();let(mut a,p)=attach(a.session,wrap);a.arm_registry_work(four);p.push(&crate::control(14,2,id3));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(three))));p.clear();let ids:Vec<_>=a.session.grant_available_ids().into_iter().flatten().collect();let mut wire=Vec::new();
+  for i in 0..=mode{let q=[0,6+i as u8,0,0x21,0,6,0,1,3,0,b'f',b'o',b'o'];p.push(&crate::data(ids[i],&packet(1,0x70+i as u32,crate::qcom_servreg::LOCAL_PORT,true,&q)));let e=a.poll_receive(1).unwrap();let Receive::Session(Event::Request(h))=e else{panic!("query {e:?}")};held.push(h);}
+  let mut id4=None;for _ in 0..24{let e=a.publish_next(1).unwrap();let b=p.take_tx();if let Transmit::Session(Published::Data{remote_intent,..})=e{if word(&b,20)==7{p.push(&crate::control(14,2,remote_intent));assert!(a.poll_receive(1).is_ok());}else{assert_eq!(&b[49..51],&4u16.to_le_bytes());id4=Some(remote_intent);}}wire.extend(b);if id4.is_some(){break;}}
+  for(id,h)in[(id4.unwrap(),four)]{p.push(&crate::control(14,2,id));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));}
+  for h in held{a.session.queue_reply(&h,core::Reply::Failure{error:3}).unwrap();let mut finished=false;for _ in 0..24{let e=a.publish_next(1).unwrap();wire.extend(p.take_tx());if let Transmit::Session(Published::Data{remote_intent,last_fragment:true})=e{p.push(&crate::control(14,2,remote_intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));finished=true;break;}}assert!(finished);}
+  assert_eq!(a.publish_next(1),Ok(Transmit::Idle));assert!(p.take_tx().is_empty());assert_eq!(a.session.in_flight(),0);let w=p.0.borrow().words;assert_eq!(w[0],w[1]);assert_eq!(w[2],w[3]);println!("TX4_CREDIT_EXCHANGE wrap={wrap} mode={mode} wire={wire:?} io={:?} idle=true in_flight=0",p.log());
+ }}
+}
+/* TX4_CREDIT_PREDECESSORS_END */
