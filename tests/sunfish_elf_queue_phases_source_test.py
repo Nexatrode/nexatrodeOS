@@ -5,6 +5,8 @@ ROOT=Path(__file__).resolve().parents[1];BASE='43f0a4d09e8c7c28193b127de98823ea9
 from sunfish_elf_admission_between_source_test import without_admission_between,ADMISSION_PATHS
 QUEUE_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_queue_phases.rs'}|ADMISSION_PATHS
 def without_queue(s):
+ s=re.sub(r'/\* ELF_CHECKED_SAMPLES_BEGIN \*/\n.*?/\* ELF_CHECKED_SAMPLES_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_CHECKED_SAMPLES_BEGIN\n.*?# ELF_CHECKED_SAMPLES_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  s=without_admission_between(s)

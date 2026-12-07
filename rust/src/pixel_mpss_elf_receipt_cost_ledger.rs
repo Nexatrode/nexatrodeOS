@@ -3,6 +3,10 @@
 use super::*;
 impl RuntimeDomain {
  pub(super)fn show_elf_receipt_cost_ledger(&self,d:&Display,owner:&ModemOwner){
+/* ELF_CHECKED_SAMPLES_BEGIN */
+  #[cfg(feature="sunfish-elf-checked-sample-costs")]
+  {self.show_elf_checked_sample_costs(d,owner);return;}
+/* ELF_CHECKED_SAMPLES_END */
 /* ELF_FULL_SERVICE_BEGIN */
   #[cfg(feature="sunfish-elf-full-service-costs")]
   d.replace_line(1,"ELF FULL SERVICE COSTS");

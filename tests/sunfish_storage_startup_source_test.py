@@ -12,6 +12,8 @@ STORAGE_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs',
  'tests/sunfish_linux_rmtfs_fixture.rs','tests/sunfish_storage_startup_cases.rs'}
 STORAGE_PATHS |= COST_PATHS
 def without_storage(s):
+ s=re.sub(r'/\* ELF_CHECKED_SAMPLES_BEGIN \*/\n.*?/\* ELF_CHECKED_SAMPLES_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_CHECKED_SAMPLES_BEGIN\n.*?# ELF_CHECKED_SAMPLES_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  s=without_costs(s)

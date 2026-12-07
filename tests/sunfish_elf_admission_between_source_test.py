@@ -5,6 +5,8 @@ ROOT=Path(__file__).resolve().parents[1];BASE='8ce5071d6cfdd59b42b3bef182d4ad929
 from sunfish_tx4_ack_outcome_source_test import without_ack_outcome,ACK_RUST_PATHS
 ADMISSION_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_admission_between.rs'}|ACK_RUST_PATHS
 def without_admission_between(s):
+ s=re.sub(r'/\* ELF_CHECKED_SAMPLES_BEGIN \*/\n.*?/\* ELF_CHECKED_SAMPLES_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_CHECKED_SAMPLES_BEGIN\n.*?# ELF_CHECKED_SAMPLES_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  s=without_ack_outcome(s)

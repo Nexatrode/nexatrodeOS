@@ -5,6 +5,8 @@ from sunfish_elf_queue_phases_source_test import QUEUE_PATHS
 ROOT=Path(__file__).resolve().parents[1];BASE='bd6716c21d10aa59e9d5be6073152046963b6caf'
 PHASE_PATHS={'rust/Cargo.toml','rust/src/pixel_mpss_runtime.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_elf_runtime_phases.rs','rust/src/pixel_mpss_elf_phase_ledger.rs'}|QUEUE_PATHS
 def without_phases(s):
+ s=re.sub(r'/\* ELF_CHECKED_SAMPLES_BEGIN \*/\n.*?/\* ELF_CHECKED_SAMPLES_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# ELF_CHECKED_SAMPLES_BEGIN\n.*?# ELF_CHECKED_SAMPLES_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_FULL_SERVICE_BEGIN\n.*?# ELF_FULL_SERVICE_END\n','',s,flags=re.S)
  from sunfish_elf_queue_phases_source_test import without_queue
