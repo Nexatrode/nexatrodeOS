@@ -23,6 +23,9 @@ fn elf_second_grant_return_reclaims_only_one_later_announcement(){
  assert_eq!(a.publish_next(1).unwrap(),Transmit::Session(Published::IntentRequestAck{granted:true}));assert_eq!(p.take_tx(),crate::control(8,1,1));
  p.push(&crate::control(7,2,108));assert!(a.poll_receive(1).is_ok());p.push(&crate::data(third,&announce()));assert!(a.poll_receive(1).is_ok());
  assert_eq!(a.publish_next(1).unwrap(),Transmit::Session(Published::ReceiveDone(third)));assert_eq!(p.take_tx(),crate::control(14,1,third),"never lend a third normal return");
+ p.push(&crate::data(third,&announce()));assert!(a.poll_receive(1).is_ok());
+ assert_eq!(a.publish_next(1).unwrap(),Transmit::Session(Published::ReceiveDone(third)));assert_eq!(p.take_tx(),crate::control(14,1,third),"eligible third return remains reusable after postACKyield");assert_eq!(a.elf_normal_announcement_trace().unwrap().attempts,2);assert!(a.session.unpublished_registry_reply(&elf));assert_eq!(a.session.in_flight(),3);
+
  }
 }
 
@@ -78,11 +81,30 @@ fn elf_second_grant_return_complete_checked_streams(){
    if announced<7&&available.is_some_and(|id|a.session.grant_available_ids().into_iter().flatten().any(|live|live==id)){let id=available.unwrap();p.push(&crate::data(id,&announce()));let got=a.poll_receive(1);assert!(got.is_ok());rx.push(got);announced+=1;}
    if matches!(e,Transmit::Idle){idle=true;break;}
   }
-  assert!(idle);assert_eq!(actual,Some(expected));assert_eq!(announced,7);assert_eq!(own,1);let t=*a.elf_normal_announcement_trace().unwrap();assert_eq!(t.attempts,if enabled{2}else{1});assert_eq!(t.result,1);
+  assert!(idle);assert_eq!(actual,Some(expected));assert_eq!(announced,7);let t=*a.elf_normal_announcement_trace().unwrap();assert_eq!(t.attempts,if enabled{2}else{1});assert_eq!(t.result,1);
   let elf_at=records.iter().position(|(c,_,k,t)|*c==9&&*k==1&&*t==5).unwrap();if confirm{assert!(records.iter().position(|(c,_,k,_)|*c==9&&*k==7).unwrap()<elf_at);}
-  assert_eq!(a.session.in_flight(),2);for(h,id)in older.iter().zip([0x66,0x67]){assert!(a.session.reply_fully_published(h));p.push(&crate::control(14,2,id));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(*h))));}
-  for _ in 0..64{let e=a.publish_next(1).unwrap();wire.extend(p.take_tx());if let Transmit::Session(Published::Data{remote_intent,..})=e{p.push(&crate::control(14,2,remote_intent));assert!(a.poll_receive(1).is_ok());}if matches!(e,Transmit::Idle){break;}}
+  assert_eq!(a.session.in_flight(),2);for(h,id)in older.iter().zip([0x66,0x67]){assert!(a.session.reply_fully_published(h));p.push(&crate::control(14,2,id));let receipt=a.poll_receive(1);assert_eq!(receipt,Ok(Receive::Session(Event::ReplyRxDone(*h))));rx.push(receipt);}
+  idle=false;
+  for _ in 0..64{let e=a.publish_next(1).unwrap();let b=p.take_tx();if b.first()==Some(&6)&&word(&b,4)==original{own+=1;}assert!(!(b.first()==Some(&14)&&word(&b,4)==original));if !b.is_empty(){let qt=if b[0]==9{word(&b,20)}else{u32::MAX};let txn=if qt==1&&b.len()>=53{u16::from_le_bytes([b[49],b[50]])}else{u16::MAX};records.push((b[0],word(&b,4),qt,txn));}wire.extend(b);if let Transmit::Session(Published::Data{remote_intent,..})=e{p.push(&crate::control(14,2,remote_intent));let got=a.poll_receive(1);assert!(got.is_ok());rx.push(got);}if matches!(e,Transmit::Idle){idle=true;break;}}
+  assert!(idle,"final drain must observe Idle, not exhaust its budget");assert_eq!(own,1,"exactly one original ordinary return across both drains");
   assert_eq!(a.session.in_flight(),0);let words=p.0.borrow().words;assert_eq!(words[0],words[1]);assert_eq!(words[2],words[3]);println!("SECOND_EXCHANGE wrap={wrap} confirm={confirm} clock={clock} enabled={enabled} records={records:?} elf_at={elf_at} wire={wire:?} io={:?} rx={rx:?} words={words:?} idle={idle} in_flight=0",p.log());
  }}}}
+}
+
+#[test]
+fn elf_second_grant_return_after_own_completion_matches_capture(){
+ for wrap in[0,0x3ff8]{let(mut s,id,elf,older)=normal_two_prefix(false,true);s.enable_elf_normal_announcement_return();s.enable_elf_second_grant_return();let original=s.elf_own_return_trace().unwrap().intent;let(mut a,p)=attach(s,wrap);let mut wire=Vec::new();let mut rx=Vec::new();
+ assert_eq!(a.publish_next(1).unwrap(),Transmit::Session(Published::ReceiveDone(id)));let b=p.take_tx();assert_eq!(b,crate::control(6,1,id));wire.extend(b);
+ assert!(matches!(a.publish_next(1).unwrap(),Transmit::Session(Published::ReceiveIntent(_))));let ad=p.take_tx();assert_eq!(ad[0],5);let fresh=word(&ad,12);wire.extend(ad);
+ assert_eq!(a.publish_next(1).unwrap(),Transmit::Session(Published::IntentRequestAck{granted:true}));let b=p.take_tx();assert_eq!(b,crate::control(8,1,1));wire.extend(b);
+ // A real credit DATA provides the ordinary fairness boundary, without editing
+ // internal selector state. This is not a reconstruction of every boot packet.
+ let credit=a.publish_next(1).unwrap();let b=p.take_tx();assert_eq!(b[0],9);assert_eq!(word(&b,20),7);let Transmit::Session(Published::Data{remote_intent,..})=credit else{panic!("credit")};wire.extend(b);p.push(&crate::control(14,2,remote_intent));let done=a.poll_receive(1);assert_eq!(done,Ok(Receive::Session(Event::TransmitDone)));rx.push(done);
+ let own=a.publish_next(1).unwrap();let b=p.take_tx();assert_eq!(own,Transmit::Session(Published::ReceiveDone(original)));assert_eq!(b,crate::control(6,1,original));wire.extend(b);
+ assert!(a.session.offer_receive(1).is_err(),"renewed physical pressure must remain full");
+ p.push(&crate::control(7,2,564));let event=a.poll_receive(1);assert_eq!(event,Ok(Receive::Session(Event::ReceiveIntentRequest{granted:false})));rx.push(event);p.push(&crate::data(fresh,&announce()));let event=a.poll_receive(1);assert!(event.is_ok());rx.push(event);
+ assert_eq!(a.publish_next(1).unwrap(),Transmit::Session(Published::ReceiveDone(fresh)));let b=p.take_tx();assert_eq!(b,crate::control(6,1,fresh));wire.extend(b);assert_eq!(a.elf_normal_announcement_trace().unwrap().attempts,2);assert!(a.session.unpublished_registry_reply(&elf));assert!(older.iter().all(|h|a.session.reply_fully_published(h)));assert_eq!(a.session.in_flight(),3);
+ println!("SECOND_OWN_PREFIX wrap={wrap} original={original} wire={wire:?} rx={rx:?} io={:?}",p.log());
+ }
 }
 /* ELF_SECOND_END */
