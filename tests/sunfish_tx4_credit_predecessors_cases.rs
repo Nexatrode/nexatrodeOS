@@ -30,3 +30,7 @@ fn credit_finish_after_old_receipt(a:&mut Adapter<Fake>,p:&Fake,four:core::Reque
  for bad in 0..3{let(mut a,p,_,_,_,_)=post_burst_prefix();let b=a.begin_tx4_post_burst(false,None);let mut h=RegistryWireHeader::read(&crate::control(8,1,1),true,None).unwrap();h.command=9;h.qrtr=Some([7,0x5000,0x80]);a.ring.record_registry_work(Some(h),true);match bad{0=>a.ring.record_registry_work(Some(h),true),1=>a.ring.record_registry_work(Some(h),false),_=>a.ring.control_work.as_mut().unwrap().trace.unparsed+=1};a.end_tx4_post_burst(b,&Ok(Transmit::Session(Published::Data{remote_intent:103,last_fragment:true})));let r=a.registry_control_work().unwrap().post_burst.records[0].unwrap();assert_eq!(r.header,None);assert_eq!(r.wire_qrtr,None);p.push(&crate::control(13,0,0));assert_eq!(a.publish_tx4_credit_ack_guarded(1),Ok(Transmit::Idle));assert_eq!(a.registry_control_work().unwrap().post_burst.records[1].unwrap().wire_qrtr,None);}
 }
 /* TX4_CREDIT_PREDECESSORS_END */
+/* TX4_ORDINARY_CREDIT_BEGIN */
+#[cfg(any(feature="sunfish-tx4-ordinary-credit-turn",tx4_ordinary_credit_parity))]
+include!("sunfish_tx4_ordinary_credit_cases.rs");
+/* TX4_ORDINARY_CREDIT_END */

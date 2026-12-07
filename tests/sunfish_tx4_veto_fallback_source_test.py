@@ -4,6 +4,8 @@ import re,subprocess,tarfile,io,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='5df2b380200167794e5c2083ff84d5bc36178cce'
 def without_fallback(s):
+ s=re.sub(r'/\* TX4_ORDINARY_CREDIT_BEGIN \*/\n.*?/\* TX4_ORDINARY_CREDIT_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# TX4_ORDINARY_CREDIT_BEGIN\n.*?# TX4_ORDINARY_CREDIT_END\n','',s,flags=re.S)
  s=re.sub(r'/\* TX4_CREDIT_PREDECESSORS_BEGIN \*/\n.*?/\* TX4_CREDIT_PREDECESSORS_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# TX4_CREDIT_PREDECESSORS_BEGIN\n.*?# TX4_CREDIT_PREDECESSORS_END\n','',s,flags=re.S)
  s=re.sub(r'/\* TX4_POST_BURST_GATES_BEGIN \*/\n.*?/\* TX4_POST_BURST_GATES_END \*/\n','',s,flags=re.S)

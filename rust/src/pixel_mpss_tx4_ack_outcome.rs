@@ -6,6 +6,11 @@ impl RuntimeDomain{
   for n in 2..=28{d.replace_line(n,"");}/* TX4_POST_BURST_GATES_BEGIN */
 /* TX4_CREDIT_PREDECESSORS_BEGIN */
 #[cfg(feature="sunfish-tx4-credit-predecessors")]
+/* TX4_ORDINARY_CREDIT_BEGIN */
+#[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+ d.replace_line(1,"TX4 ORDINARY CREDIT TURN");
+#[cfg(not(feature="sunfish-tx4-ordinary-credit-turn"))]
+/* TX4_ORDINARY_CREDIT_END */
  d.replace_line(1,"TX4 CREDIT PREDECESSORS");
 #[cfg(not(feature="sunfish-tx4-credit-predecessors"))]
 /* TX4_CREDIT_PREDECESSORS_END */
@@ -39,7 +44,15 @@ d.replace_line(1,"TX4 ACK FOLLOWUP OUTCOME");/* TX4_POST_BURST_GATES_BEGIN */
    let f=pair.and(owner.registry_control_work()).filter(|w|w.peer.node==0&&w.peer.port==9).map(|w|&w.post_burst);
 /* TX4_CREDIT_PREDECESSORS_BEGIN */
    #[cfg(feature="sunfish-tx4-credit-predecessors")]{
+/* TX4_ORDINARY_CREDIT_BEGIN */
+#[cfg(feature="sunfish-tx4-ordinary-credit-turn")]{let c=pair.map(|p|p.ordinary_credit);row(5,"EARLY CREDIT ARM N RESULT SLOT REMOTE",&[c.map_or(u32::MAX,|c|u32::from(c.armed)),c.map_or(u32::MAX,|c|c.attempts),c.map_or(u32::MAX,|c|u32::from(c.result)),c.map_or(u32::MAX,|c|c.slot),c.map_or(u32::MAX,|c|c.remote)]);wire(5,3,&[c.map_or(u32::MAX,|c|c.source),c.map_or(u32::MAX,|c|c.destination)]);}
+#[cfg(not(feature="sunfish-tx4-ordinary-credit-turn"))]{
+/* TX4_ORDINARY_CREDIT_END */
     d.header_label(5,"CREDIT SOURCE_NODE DEST_NODE PACK16_16");let nodes=::core::array::from_fn::<u32,8,_>(|i|f.and_then(|f|f.records[i]).and_then(|r|r.state).and_then(|s|s.credit).and_then(|c|if c.source.node<=0xffff&&c.destination.node<=0xffff{Some((c.source.node<<16)|c.destination.node)}else{None}).unwrap_or(u32::MAX));wire(5,2,&nodes);
+/* TX4_ORDINARY_CREDIT_BEGIN */
+#[cfg(not(feature="sunfish-tx4-ordinary-credit-turn"))]{}
+}
+/* TX4_ORDINARY_CREDIT_END */
    }
    #[cfg(not(feature="sunfish-tx4-credit-predecessors"))]{
 /* TX4_CREDIT_PREDECESSORS_END */

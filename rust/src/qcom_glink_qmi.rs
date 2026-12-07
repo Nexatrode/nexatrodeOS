@@ -15,6 +15,11 @@
 //! drivers/rpmsg/qcom_glink_native.c and net/qrtr/qrtr.c. This deliberately
 //! supports a narrower profile than the complete Linux transports.
 #![forbid(unsafe_code)]
+/* TX4_ORDINARY_CREDIT_BEGIN */
+#[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+#[path="qcom_tx4_ordinary_credit_turn.rs"]mod tx4_ordinary_credit_turn;
+#[cfg(feature="sunfish-tx4-ordinary-credit-turn")]pub use tx4_ordinary_credit_turn::Tx4OrdinaryCreditTrace;
+/* TX4_ORDINARY_CREDIT_END */
 /* TX4_CREDIT_PREDECESSORS_BEGIN */
 #[cfg(feature="sunfish-tx4-credit-predecessors")]
 #[path="qcom_tx4_credit_predecessors.rs"]mod tx4_credit_predecessors;
@@ -851,6 +856,10 @@ enum PublishChoice {
 }
 
 struct Transmit {
+/* TX4_ORDINARY_CREDIT_BEGIN */
+    #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+    tx4_ordinary_credit_state:u8,
+/* TX4_ORDINARY_CREDIT_END */
 /* TX4_RETURN_BURST_BEGIN */
     #[cfg(feature="sunfish-tx4-return-burst")]
     tx4_return_burst_used:bool,
@@ -918,6 +927,10 @@ impl Transmit {
 /* TX4_RETURN_BURST_BEGIN */
             #[cfg(feature="sunfish-tx4-return-burst")]
             tx4_return_burst_used:false,
+/* TX4_ORDINARY_CREDIT_BEGIN */
+            #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+            tx4_ordinary_credit_state:0,
+/* TX4_ORDINARY_CREDIT_END */
 /* TX4_RETURN_BURST_END */
             kind: TxKind::Resume,
             remote_slot: None,
@@ -1015,6 +1028,10 @@ pub struct RegistryConvertedGrantTrace {
 #[cfg(feature = "sunfish-registry-window-trace")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegistryWindowPair {
+/* TX4_ORDINARY_CREDIT_BEGIN */
+    #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+    pub ordinary_credit:Tx4OrdinaryCreditTrace,
+/* TX4_ORDINARY_CREDIT_END */
 /* TX4_RETURN_BURST_BEGIN */
     #[cfg(feature="sunfish-tx4-return-burst")]
     pub return_burst:Tx4ReturnBurstTrace,
@@ -7646,6 +7663,10 @@ impl Session {
                 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
                 let prearm_flags = self.registry_prearm_flags(*handle);
                 self.registry_window.target = Some(RegistryWindowPair {
+/* TX4_ORDINARY_CREDIT_BEGIN */
+                    #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+                    ordinary_credit:Tx4OrdinaryCreditTrace::default(),
+/* TX4_ORDINARY_CREDIT_END */
 /* TX4_ACK_OUTCOME_BEGIN */
                     #[cfg(feature="sunfish-tx4-ack-outcome")]
                     ack_followup: AckFollowupOutcome::default(),
@@ -8733,6 +8754,12 @@ impl Session {
         let priority_registration_done = if replay_credit { None } else { priority_registration_done };
         #[cfg(any(feature = "sunfish-tftp-oack-credit-early", all(test, feature = "sunfish-tftp-oack-credit-retry")))]
         let priority_data = if replay_credit { self.next_transmit_in_order([1]) } else { priority_data };
+/* TX4_ORDINARY_CREDIT_BEGIN */
+        #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+        let ordinary_credit=if priority_data.is_none()&&priority_wrq_done.is_none()&&priority_registration_done.is_none(){self.tx4_ordinary_credit_candidate(ordinary,conversion_wrq_return||conversion_tftp)}else{None};
+        #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+        let priority_data=priority_data.or(ordinary_credit.map(|(_,credit,remote)|(credit,remote)));
+/* TX4_ORDINARY_CREDIT_END */
         // Give a pending grant its own advertisement followed by the ACK.
         // After a successful ACK, ordinary traffic gets the next available turn.
         #[cfg(feature = "sunfish-wlan-intent-ack-turn")]
@@ -9356,7 +9383,17 @@ impl Session {
         #[cfg(feature="sunfish-elf-normal-announcement")]
         if let Some((slot,index))=normal_announcement{self.begin_normal_elf_announcement(slot,index);}
 /* ELF_NORMAL_END */
+/* TX4_ORDINARY_CREDIT_BEGIN */
+        #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+        let ordinary_credit=ordinary_credit.filter(|(_,credit,_)|matches!(&commit,Commit::Data(i,_,_)if i==credit));
+        #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+        if let Some(choice)=ordinary_credit{self.begin_tx4_ordinary_credit(choice);}
+/* TX4_ORDINARY_CREDIT_END */
         let result = writer(&record[..size]);
+/* TX4_ORDINARY_CREDIT_BEGIN */
+        #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+        if let Some((target,_,_))=ordinary_credit{self.finish_tx4_ordinary_credit(target,result);}
+/* TX4_ORDINARY_CREDIT_END */
 /* ELF_NORMAL_BEGIN */
         #[cfg(feature="sunfish-elf-normal-announcement")]
         if normal_announcement.is_some(){self.finish_normal_elf_announcement(result);}

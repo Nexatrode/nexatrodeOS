@@ -4,6 +4,8 @@ import io,re,subprocess,tarfile,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1]
 BASE='412df5824796f3adc06192aeef5cf2ad3af30983'
 def inverse(s):
+ s=re.sub(r'/\* TX4_ORDINARY_CREDIT_BEGIN \*/\n.*?/\* TX4_ORDINARY_CREDIT_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# TX4_ORDINARY_CREDIT_BEGIN\n.*?# TX4_ORDINARY_CREDIT_END\n','',s,flags=re.S)
  s=re.sub(r'/\* TX4_CREDIT_PREDECESSORS_BEGIN \*/\n.*?/\* TX4_CREDIT_PREDECESSORS_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# TX4_CREDIT_PREDECESSORS_BEGIN\n.*?# TX4_CREDIT_PREDECESSORS_END\n','',s,flags=re.S)
  for pat in [r'/\* TX4_POST_BURST_GATES_BEGIN \*/\n.*?/\* TX4_POST_BURST_GATES_END \*/\n',r'# TX4_POST_BURST_GATES_BEGIN\n.*?# TX4_POST_BURST_GATES_END\n']:s=re.sub(pat,'',s,flags=re.S)

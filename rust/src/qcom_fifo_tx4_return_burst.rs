@@ -15,7 +15,11 @@ impl<I:Io> Adapter<I>{
    match result{
     Err(e)=>{self.session.finish_tx4_return_burst(target,6);return Err(e);},
     Ok(Transmit::Session(_))=>{if published==Some(true){self.session.finish_tx4_return_burst(target,1);return Ok(commits);}},
-    Ok(Transmit::Idle)=>{self.session.finish_tx4_return_burst(target,2);return Ok(commits);},
+    Ok(Transmit::Idle)=>{self.session.finish_tx4_return_burst(target,2);/* TX4_ORDINARY_CREDIT_BEGIN */
+    #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
+    if rx.is_some_and(|r|r!=(0,0)){self.session.arm_tx4_ordinary_credit(target);}
+/* TX4_ORDINARY_CREDIT_END */
+return Ok(commits);},
     Ok(Transmit::AwaitingIntent)=>{self.session.finish_tx4_return_burst(target,4);return Ok(commits);},
     Ok(Transmit::Blocked{..})=>{self.session.finish_tx4_return_burst(target,3);return Ok(commits);},
    }

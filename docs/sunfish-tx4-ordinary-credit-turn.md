@@ -1,0 +1,11 @@
+# TX4 ordinary credit turn
+
+IMG_9982 retained one 52-byte Resume credit from 1:0x5000 to 0:0x21 in slot 5. At retained ordinal 0x2A the writer had ACK yield and no pending grant ACK/backing, yet committed an ordinary advertisement. The credit committed at 0x2C and transaction 4 at 0x2E. IPA and ELF completed; WLAN and WLFW remained zero. Four middle callbacks are omitted, so this identifies a scheduling opportunity, not every intervening operation.
+
+The new leaf arms one attempt for the exact live transaction-4 reservation only after its existing successful bounded return group yields to validated nonempty RX. It never arms from diagnostic traces. Once the normal writer is otherwise eligible, the normal first ready credit may precede an ordinary unbacked receive advertisement. Pending grant advertisements and ACKs, protected TFTP and existing priorities, normal credit order, FIFO validation, quarantine and ownership checks remain in force. There are no extra writer calls, hardware reads or clocks. The attempt is spent before the actual selected callback, including WouldBlock or uncertain publication. Existing fallback continues normally.
+
+The enabled/off replay deliberately changes `[ordinary AD, credit, TX4, idle]` to `[credit, TX4, ordinary AD, idle]`. It authenticates the actual binaries, checks every packet and IO operation, folds only validated contiguous circular-FIFO Write/ReadTx fragments, and compares subsequent receipts and cleanup exactly through zero in-flight and idle. Unaffected complete exchanges still require byte-for-byte wire and IO equality.
+
+The selected panel is **TX4 ORDINARY CREDIT TURN**. Row 5 shows arm, attempt count, callback result, slot and full remote ID; its small row shows full source and destination ports. Result 1 is local publication, 2 is WouldBlock, 3 is uncertain and 0 is no completed callback. It does not prove modem receipt. The existing retained writer journal, TX4/ELF timings, IPA/WLAN/WLFW outcomes remain visible.
+
+The next physical boot asks whether the earlier credit and TX4 publication shorten ELF startup, and whether WLAN requests or WLFW announcements appear. Working association has not been demonstrated. Preserve the parent native-tx4-credit-predecessors-v1 image and all captured evidence.
