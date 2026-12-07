@@ -55,7 +55,6 @@ fn ordinary_credit_finish(a:&mut Adapter<Fake>,p:&Fake,four:core::RequestHandle,
  }
 }
 /* TX4_ORDINARY_CREDIT_END */
-
 /* TX4_ORDINARY_CREDIT_BEGIN */
 #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
 #[test]fn tx4_ordinary_credit_physical_late_rx_spends_once_without_head_and_fallback_retires(){
