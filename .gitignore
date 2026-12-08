@@ -20,3 +20,6 @@ experiments/ghc-microkit/sqlite_vfs_probe/vault_storage_test
 experiments/ghc-microkit/sqlite_vfs_probe/vfs_test
 experiments/ghc-microkit/*.hi
 experiments/ghc-microkit/*.o
+
+# Durable private Wi-Fi inputs, toolchains and release evidence (not disposable cache)
+/.wifi/

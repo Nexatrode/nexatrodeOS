@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "profile": "native-elf-checked-sample-costs-v1",
+  "source_revision": "c97223762920f3fb6561847ebaf4a8f8078842ba",
+  "image_sha256": "0251072a9ab846a32e356573f7863d1c24a60b96cc487c3e3596e26ee4d24812",
+  "manifest_sha256": "42f8da0322f75426ad21768bac02985bb6bc36c4cdf4023629197ca8b750ef1d",
+  "snapshot_index_sha256": "b27ab79c777cc8d1109dca0e3a16a2cbcf8e31f14167a03056f140144c4795e1"
+}
