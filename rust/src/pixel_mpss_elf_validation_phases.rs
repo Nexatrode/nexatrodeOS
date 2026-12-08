@@ -1,14 +1,27 @@
 /* ELF_DOMAIN_PHASES_BEGIN */
 //! Read-only existing receipt-window costs. Never used by transport decisions.
 use super::*;
+/* RECEIPT_OPERATIONS_BEGIN */
+#[cfg(feature="sunfish-elf-receipt-operations")]
+#[path="qcom_elf_receipt_operations.rs"]mod receipt_operations;
+/* RECEIPT_OPERATIONS_END */
 impl RuntimeDomain {
  pub(super)fn show_elf_validation_phases(&self,d:&Display,owner:&ModemOwner){
+/* RECEIPT_OPERATIONS_BEGIN */
+  #[cfg(feature="sunfish-elf-receipt-operations")]
+  d.replace_line(1,"ELF RECEIPT OPERATIONS");
+  #[cfg(not(feature="sunfish-elf-receipt-operations"))]
+  {
+/* RECEIPT_OPERATIONS_END */
 /* ZERO_TABLE_GROUPS_BEGIN */
   #[cfg(feature="sunfish-elf-zero-table-groups")]
   d.replace_line(1,"ELF ZERO TABLE GROUPS");
   #[cfg(not(feature="sunfish-elf-zero-table-groups"))]
 /* ZERO_TABLE_GROUPS_END */
   d.replace_line(1,"ELF VALIDATION PHASES");
+/* RECEIPT_OPERATIONS_BEGIN */
+  }
+/* RECEIPT_OPERATIONS_END */
   let age=|t|self.time_from_us(Some(self.runtime_started),t);
   let span=|t|self.time_from_us(Some(0),t);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
@@ -45,7 +58,23 @@ impl RuntimeDomain {
   row(17,"POST PUB RX N OMIT FIN BAD NOCLK OVER",&[rx.map_or(u32::MAX,|w|w.count),rx.map_or(u32::MAX,|w|w.omitted),rx.map_or(u32::MAX,|w|u32::from(w.finished)),rx.map_or(u32::MAX,|w|w.unparsed),rx.map_or(u32::MAX,|w|w.unknown_samples),rx.map_or(u32::MAX,|w|u32::from(w.overflow))]);
   row(18,"POST RX ORD US CMD P LEN QT M0 M1 END",&[]);
   for i in 0..24{let r=rx.and_then(|w|w.records.iter().flatten().nth(i));let h=r.and_then(|r|r.header);let q=h.and_then(|h|h.qrtr);let meta=q.and_then(|q|if q[0]==6{h.and_then(|h|h.del_client)}else{Some([q[1],q[2]])});let v=[r.map_or(u32::MAX,|r|r.ordinal),age(h.and_then(|h|h.at)),h.map_or(u32::MAX,|h|(u32::from(h.channel)<<16)|u32::from(h.command)),h.map_or(u32::MAX,|h|h.parameter),r.map_or(u32::MAX,|r|r.size),q.map_or(u32::MAX,|q|q[0]),meta.map_or(u32::MAX,|m|m[0]),meta.map_or(u32::MAX,|m|m[1]),r.and_then(|r|r.bytes_end).and_then(|n|u32::try_from(n).ok()).unwrap_or(u32::MAX)];d.wire_row(19+i/4,i%4,&v.map(|v|(v,8)));}
+/* RECEIPT_OPERATIONS_BEGIN */
+  #[cfg(feature="sunfish-elf-receipt-operations")]
+  {
+   let details=owner.elf_checked_costs().map(|c|core::array::from_fn(|i|c.call_delta(i).unwrap_or(u32::MAX)));
+   let complete=rx.is_some_and(|r|r.finished)&&w.is_some_and(|w|w.pending.is_none()&&!w.invalid&&!w.overflow&&w.failures==0);
+   let ops=w.and_then(|w|receipt_operations::reconcile(Some(core::array::from_fn(|i|final_calls[i])),details,w.entries.iter().flatten().chain(core::iter::once(&w.other)).map(|b|(b.calls,b.attempts,b.failures,b.flags)),w.count,complete));
+   d.header_label(25,"OPS TOTAL SAMPLE READ BAR OTHER N S C B");
+   d.wire_row(25,2,&ops.unwrap_or([u32::MAX;9]).map(|v|(v,8)));
+   d.wire_row(25,3,&[]);
+  }
+  #[cfg(not(feature="sunfish-elf-receipt-operations"))]
+  {
+/* RECEIPT_OPERATIONS_END */
   d.header_label(25,"ELF GRANT6 TO B NORMAL RXDONE");let grants=publication.map_or([u32::MAX;12],|p|p.grant_gates);d.wire_row(25,2,&grants[6..].try_into().map(|v:[u32;6]|v.map(|v|(v,8))).unwrap());let normal=owner.elf_normal_announcement_trace();d.wire_row(25,3,&[u32::from(owner.elf_normal_announcement_enabled()),normal.map_or(u32::MAX,|t|t.control),normal.map_or(u32::MAX,|t|t.elf),normal.map_or(0,|t|t.attempts),normal.map_or(0,|t|t.committed),normal.map_or(0,|t|t.result),normal.map_or(u32::MAX,|t|u32::from(t.own_done))].map(|v|(v,8)));
+/* RECEIPT_OPERATIONS_BEGIN */
+  }
+/* RECEIPT_OPERATIONS_END */
   let costs=owner.elf_checked_costs();d.header_label(26,"POST ELF IO US0-7 / CALLS0-7");d.wire_row(26,2,&core::array::from_fn::<_,8,_>(|i|(span(costs.and_then(|c|c.time_delta(i))),8)));d.wire_row(26,3,&core::array::from_fn::<_,8,_>(|i|(costs.and_then(|c|c.call_delta(i)).unwrap_or(u32::MAX),8)));
   let query=self.wlan_query.snapshot(owner);let live=(0..64).filter(|i|owner.remote_server(*i).is_some()).count()as u32;row(27,"IPA PD WLAN WLFW LIVE ELF_DONE",&[u32::from(self.ipa_complete_seen),query[1],owner.tftp_wire_counts()[2],query[7],live,s.elf_exchange.map_or(u32::MAX,|e|u32::from(e.completed))]);
   let x=s.elf_exchange;let credit=x.and_then(|x|x.host_credit);let post=x.and_then(|x|x.first_tftp_request);let ipa=owner.linux_ipa_report();let flags=ipa.and_then(|r|r.protocol.map(|p|u32::from(p.modem_ready)|(u32::from(p.qmi_uc_ready)<<1)|(u32::from(p.indication_requested)<<2)|(u32::from(p.indication_sent)<<3)|(u32::from(r.protocol_complete)<<4)|(u32::from(r.failed)<<5)|(u32::from(r.pending_record)<<6)|(u32::from(r.record_queued)<<7)|(u32::from(r.held_response)<<8)|(u32::from(p.initial_boot)<<9)));

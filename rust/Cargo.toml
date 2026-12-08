@@ -15,6 +15,9 @@ sunfish-tx4-ordinary-credit-turn = ["sunfish-tx4-credit-predecessors"]
 sunfish-elf-queued-turn-outcome = ["sunfish-tx4-ordinary-credit-turn"]
 # ELF_QUEUED_OUTCOME_END
 # ELF_ADMISSION_DOMAIN_BEGIN
+# RECEIPT_OPERATIONS_BEGIN
+sunfish-elf-receipt-operations = ["sunfish-elf-admission-domain-phases"]
+# RECEIPT_OPERATIONS_END
 sunfish-elf-admission-domain-phases = ["sunfish-elf-zero-table-groups"]
 # ELF_ADMISSION_DOMAIN_END
 # ZERO_TABLE_GROUPS_BEGIN

@@ -3,6 +3,8 @@ from pathlib import Path
 import io,re,subprocess,tarfile,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='f2c2eefb069ac3306580dee4f5803a35b3ff82e6'
 def inverse(s):
+ s=re.sub(r'/\* RECEIPT_OPERATIONS_BEGIN \*/\n.*?/\* RECEIPT_OPERATIONS_END \*/\n','',s,flags=re.S)
+ s=re.sub(r'# RECEIPT_OPERATIONS_BEGIN\n.*?# RECEIPT_OPERATIONS_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_ADMISSION_DOMAIN_BEGIN \*/\n.*?/\* ELF_ADMISSION_DOMAIN_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ELF_ADMISSION_DOMAIN_BEGIN\n.*?# ELF_ADMISSION_DOMAIN_END\n','',s,flags=re.S)
 class Source(unittest.TestCase):

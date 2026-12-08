@@ -1,0 +1,17 @@
+# ELF receipt operations
+
+IMG_0008 finished the ELF exchange without a runtime fault. It recorded 639 native operations after publication and through the matching receipt: 132 status observations, 132 cursor snapshots, 66 reads, and 309 control operations. ELF completed, IPA remained complete, and both WLAN requests and WLFW servers remained zero. This is evidence of startup progress, not a Wi-Fi connection.
+
+The native FIFO sample performs a status observation, a combined cursor snapshot, and an acquire barrier with a paired observation. Thus the observed 132 samples account for 396 of the operations. The existing detailed control counters were `0, 15, 15, 14, 250, 15, 250, 250`: RX-length, TX-write, TX-head-store, RX-tail-store, barrier, notification, then nested barrier-domain pre/post observations. Only the first six sum to the 309 controls; the last two overlap them.
+
+The remaining 243 calls reconcile as 66 reads, 118 barriers outside the samples, and 59 writes, head/tail stores and notifications. Fifteen writes versus fourteen tail stores is consistent with this capture freezing at the matching receipt before that final record's tail store. These counts alone do not identify redundant operations. Reads include receive header/copy/readback and transmit readback; exact attribution requires the retained record and caller identities. An apparently repeated sample can protect a different fault, ownership or publication boundary.
+
+The new `sunfish-elf-receipt-operations` leaf selects **ELF RECEIPT OPERATIONS**. It reuses the already collected 32 caller bins, OTHER, validation phases, 24 receive records, detailed counters and completion/startup context. The previous admission meter remains compiled and collected. No collector, clock read, physical operation, FIFO check, grant order, scheduler decision or QRTR credit changes.
+
+Row 25, `OPS TOTAL SAMPLE READ BAR OTHER N S C B`, reports total calls, calls inside samples, reads, other barriers, other controls, sample attempts, and sampled status/cursor/control calls. It sums measured caller deltas including OTHER, rather than assuming three calls per attempt. Missing, failed, pending, unfinished, overflowing or inconsistent counters display `FFFFFFFF`; unknown time alone does not invalidate a known operation count. The final two detailed counters are deliberately excluded from the control sum. Raw counts and caller flags remain visible even when reconciliation is unknown.
+
+Rows 6–13 contain the 32 callers: file ID, line, attempts, failures, status calls, cursor calls, control calls, total time and flags. Row 15 includes OTHER; rows 19–24 retain the receive headers. Use the release's `caller-source-map.json` with that exact ELF/source revision to resolve IDs and line numbers. Neither a QRTR command prefix nor a receive intent ID alone identifies a service or TFTP peer.
+
+The next cold boot asks which real callers dominate those samples and which receive/control records require the intervening passes. It is a targeted accounting view. It does not claim a safe speed improvement or predict WLAN activation.
+
+Protected output: `.wifi/releases/native-elf-receipt-operations-v1/fastboot.img`. Its manifest binds the committed source, actual compiled tests, selected native ELF, boot payload, capability audit, stack bounds and immutable parent. Required firmware/toolchain inputs remain under `.wifi`; only the owned build scratch directory is disposable. No device action is part of preparation.
