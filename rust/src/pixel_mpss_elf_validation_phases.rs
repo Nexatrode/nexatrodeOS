@@ -3,6 +3,11 @@
 use super::*;
 impl RuntimeDomain {
  pub(super)fn show_elf_validation_phases(&self,d:&Display,owner:&ModemOwner){
+/* ZERO_TABLE_GROUPS_BEGIN */
+  #[cfg(feature="sunfish-elf-zero-table-groups")]
+  d.replace_line(1,"ELF ZERO TABLE GROUPS");
+  #[cfg(not(feature="sunfish-elf-zero-table-groups"))]
+/* ZERO_TABLE_GROUPS_END */
   d.replace_line(1,"ELF VALIDATION PHASES");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);
   let span=|t|self.time_from_us(Some(0),t);

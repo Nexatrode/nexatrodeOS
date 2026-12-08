@@ -1,0 +1,15 @@
+# ELF zero table groups
+
+The IMG_9995/IMG_9997 settled measurement covered 762 checked operations with valid phase coverage, no invalid timing and no runtime fault. Route validation accumulated 453001 us and table validation 445412 us, 90.52% of the measured validation phases. There are two full checks per operation: approximately 297.24 us per route check and 292.27 us per table check. These are overlapping wall-clock observations, not exclusive CPU costs or a whole-boot benchmark.
+
+The route census already reads each live S2CR entry once and retains fail-fast behavior. No route access is removed. Earlier Normal-NC table mappings, pair loads and four-pair groups remain in place; those changes are not new here.
+
+The default-off `sunfish-smmu-zero-table-groups` option derives one immutable 64-bit mask per expected 4096-byte table page after canonical staging, publication and full readback. Expected words and mask are owned together with no mutable accessors. A mask bit means that all eight expected words in that group are zero. The selected comparator still reads all four live 128-bit pairs in order, then checks their full OR against zero. Other groups retain the four exact expected comparisons. It stops at the same group boundary on corruption; a reader panic causes no later read. This adds 64 bytes across eight pages. It does not cache a successful live validation.
+
+Standalone tests compare results and read sequences against the previous comparator, corrupt every bit in zero and mixed pages, and exercise every reader panic and bad-pair boundary. Native tests retain all 4096-word corruption and fault/route/register quarantine cases. The synthetic native fixture has 439 zero groups among 512; the phone's distribution and speed improvement remain unmeasured. Nonzero groups incur a mask branch.
+
+The `sunfish-elf-zero-table-groups` release leaf retains the complete phase, checked-caller, receive, startup and unknown-value display under the title **ELF ZERO TABLE GROUPS**. The next cold boot should establish whether table cost per validation falls, whether ELF completion improves and whether WLAN firmware requests or WLFW advertisements appear. A successful image build does not establish working WiFi.
+
+FIFO validation, grant advertisement before ACK, QRTR credits, live fault and register reads, barriers, memory attributes and validation entry/exit boundaries remain intact. Source recovery removes only the marked new leaf and must reproduce revision `88e2167be7425edad765e97250d40c424c9b5be2` exactly. No Pixel commands are used to prepare the release.
+
+Required private inputs and sealed evidence live under `.wifi`; compiler scratch for this release is `.cache/sunfish-wifi-build/native-elf-zero-table-groups-v1/native`. Historical releases and workspaces are preserved. The final verifier authenticates current compiled positive fixtures and named corrupted variants, exact package inputs, selected native code generation and stack paths. Stack coverage retains its stated indirect-call, TLS and unrelated-descendant exclusions.
