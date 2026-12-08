@@ -247,6 +247,8 @@ pub trait Io {
     fn elf_admission_domain_calls(&self)->Option<[u32;4]>{None}
     #[cfg(feature="sunfish-elf-admission-domain-phases")]
     fn elf_admission_domain_clock(&self)->Option<fn()->u64>{None}
+    #[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_bounds(&self)->[Option<u64>;2]{[None;2]}
 /* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]

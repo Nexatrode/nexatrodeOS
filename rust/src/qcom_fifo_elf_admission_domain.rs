@@ -15,7 +15,7 @@ impl<I:Io> Adapter<I>{
   w.end=at;w.calls[1]=self.ring.io.elf_admission_domain_calls();w.clock_compatible&=matches!((w.clock,clock,self.ring.io.elf_admission_domain_clock()),(Some(a),Some(b),Some(c))if ::core::ptr::fn_addr_eq(a,b)&&::core::ptr::fn_addr_eq(a,c));w.finished=true;self.ring.io.elf_admission_domain_finish();
  }
  pub fn elf_admission_domain_summary(&self)->Option<AdmissionDomainSummary>{
-  let w=self.ring.elf_admission_domain?;Some(AdmissionDomainSummary{domain:self.ring.io.elf_admission_domain_costs(),start:w.start,end:w.end,calls:w.calls,finished:w.finished,clock_compatible:w.clock_compatible,saturated:self.ring.io.elf_admission_domain_saturated()})
+  let w=self.ring.elf_admission_domain?;Some(AdmissionDomainSummary{domain:self.ring.io.elf_admission_domain_costs(),start:w.start,end:w.end,calls:w.calls,finished:w.finished,clock_compatible:w.clock_compatible,outer:self.ring.io.elf_admission_domain_bounds(),saturated:self.ring.io.elf_admission_domain_saturated()})
  }
 }
 /* ELF_ADMISSION_DOMAIN_END */

@@ -454,6 +454,8 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> 
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
     fn elf_admission_domain_saturated(&self)->bool{self.admission_domain.saturated()}
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_bounds(&self)->[Option<u64>;2]{self.admission_domain.bounds()}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
     fn elf_admission_domain_calls(&self)->Option<[u32;4]>{self.admission_domain.calls()}
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
     fn elf_admission_domain_clock(&self)->Option<fn()->u64>{self.clock}

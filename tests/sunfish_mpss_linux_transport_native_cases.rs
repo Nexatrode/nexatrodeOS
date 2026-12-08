@@ -553,4 +553,12 @@ fn elf_admission_domain_native_rejects_mid_scope_clock_swap(){
  fn a()->u64{100}fn b()->u64{200}
  with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);boot.with_io(|io|{io.owner_timing_clock(a);io.elf_admission_domain_begin();io.observe().unwrap();io.owner_timing_clock(b);io.observe().unwrap();io.owner_timing_clock(a);io.elf_admission_domain_finish();let d=io.elf_admission_domain_costs().unwrap();assert!(d.bad&&!d.valid());assert!(!io.gate_quarantined());});});
 }
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[test]
+fn elf_admission_domain_native_scope_bounds_and_interoperation_regression(){
+ use crate::qcom_glink_fifo::{Io,AdmissionDomainSummary};
+ std::thread_local!{static N:std::cell::Cell<u64>=const{std::cell::Cell::new(0)};static MODE:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
+ fn tick()->u64{let n=N.replace(N.get()+1);if MODE.get()==2&&n>=20{n-20+1}else{100+n}}
+ for mode in 0..3{with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);N.set(0);MODE.set(mode);boot.with_io(|io|{io.owner_timing_clock(tick);io.owner_timing_enable(false);io.elf_admission_domain_begin();let a=io.elf_admission_domain_calls();assert!(io.observe().is_ok());if mode==2{assert!(io.observe().is_ok());}io.elf_admission_domain_finish();let s=AdmissionDomainSummary{domain:io.elf_admission_domain_costs(),start:Some(if mode==0{101}else{0}),end:Some(if mode==1{110}else{1000}),calls:[a,io.elf_admission_domain_calls()],finished:true,saturated:false,clock_compatible:true,outer:io.elf_admission_domain_bounds()};assert!(!s.valid(),"mode{mode} {s:?}");assert!(!io.gate_quarantined(),"diagnostic rejection preserves successful native I/O");});});}
+}
 /* ELF_ADMISSION_DOMAIN_END */
