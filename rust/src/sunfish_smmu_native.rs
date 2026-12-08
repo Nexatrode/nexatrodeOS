@@ -78,6 +78,28 @@ unsafe fn verify_normal_nc_table_pairs(
     }).then_some(()).ok_or(Error::Tables)
 }
 /* TABLE_BURSTS_END */
+/* ZERO_TABLE_GROUPS_BEGIN */
+#[cfg(feature="sunfish-smmu-zero-table-groups")]
+#[path="sunfish_smmu_zero_table_groups.rs"]
+mod zero_table_groups;
+
+/// Same retained, aligned Normal-NC RAM and no-writer obligation as the parent.
+/// Every live pair is read in order; mismatch stops at the same64-byte group.
+/// Prepared expected words/metadata are private, immutable and canonical.
+#[cfg(feature="sunfish-smmu-zero-table-groups")]
+#[inline(never)]
+unsafe fn verify_zero_table_groups(
+    pointer:*const u64,
+    expected:&zero_table_groups::PreparedPage,
+)->Result<(),Error>{
+    if pointer.is_null()||pointer as usize%16!=0{return Err(Error::Tables);}
+    const{assert!(LPAE_ENTRIES_PER_TABLE==512);}
+    zero_table_groups::verify_pairs(expected,|pair|{
+        // SAFETY: checked alignment, exactly256 ascending pairs in retained4KiB RAM.
+        unsafe{pointer.cast::<u128>().add(pair).read_volatile()}
+    }).then_some(()).ok_or(Error::Tables)
+}
+/* ZERO_TABLE_GROUPS_END */
 pub const PAGE_BYTES: usize = 4096;
 /// The stable cold census observed banks 0..3 retained and bank 4 eligible.
 /// Every boot still verifies no route reference, SCTLR.M=0 and no ASID conflict.
@@ -160,6 +182,12 @@ pub struct Native<'a, F: FnMut(usize) -> Result<(), Error>> {
     // Immutable CPU-owned expectation, derived from the validated canonical
     // receive plan before installation. Never populated from live table RAM.
     #[cfg(feature = "sunfish-smmu-retained-table-expectation")]
+/* ZERO_TABLE_GROUPS_BEGIN */
+    #[cfg(feature="sunfish-smmu-zero-table-groups")]
+    receive_table_expectation:Option<[zero_table_groups::PreparedPage;8]>,
+    #[cfg(feature="sunfish-smmu-retained-table-expectation")]
+    #[cfg(not(feature="sunfish-smmu-zero-table-groups"))]
+/* ZERO_TABLE_GROUPS_END */
     receive_table_expectation: Option<[[u64; LPAE_ENTRIES_PER_TABLE]; 8]>,
     receive: Option<ReceiveBacking<'a>>,
     receive_handoff_attempted: bool,
@@ -972,7 +1000,16 @@ impl<'a, F: FnMut(usize) -> Result<(), Error>> Native<'a, F> {
             // canonical image above, then published and read back in full.
             // All geometry/ownership inputs are private or immutably borrowed
             // for this adapter's lifetime. Only the live table RAM can change.
+/* ZERO_TABLE_GROUPS_BEGIN */
+            #[cfg(feature="sunfish-smmu-zero-table-groups")]
+            {self.receive_table_expectation=Some(core::array::from_fn(|page|zero_table_groups::PreparedPage::new(image[page])));}
+            #[cfg(not(feature="sunfish-smmu-zero-table-groups"))]
+            {
+/* ZERO_TABLE_GROUPS_END */
             self.receive_table_expectation = Some(core::array::from_fn(|page| image[page]));
+/* ZERO_TABLE_GROUPS_BEGIN */
+            }
+/* ZERO_TABLE_GROUPS_END */
         }
         self.tables_staged = true;
         self.staged_context = Some(context);
@@ -1274,6 +1311,12 @@ impl<'a, F: FnMut(usize) -> Result<(), Error>> Native<'a, F> {
             #[cfg(feature = "sunfish-smmu-normal-nc-table-pairs")]
             // SAFETY: these are the eight exclusively owned, page-aligned table
             // RAM frames; the opt-in SDK/mapping audit proves Normal-NC memory.
+/* ZERO_TABLE_GROUPS_BEGIN */
+            #[cfg(feature="sunfish-smmu-zero-table-groups")]
+            unsafe{verify_zero_table_groups(*pointer,values)?;}
+            #[cfg(feature="sunfish-smmu-normal-nc-table-pairs")]
+            #[cfg(not(feature="sunfish-smmu-zero-table-groups"))]
+/* ZERO_TABLE_GROUPS_END */
             unsafe { verify_normal_nc_table_pairs(*pointer, values)?; }
             #[cfg(all(feature = "sunfish-smmu-grouped-table-check", not(feature = "sunfish-smmu-normal-nc-table-pairs")))]
             {
@@ -3167,4 +3210,20 @@ mod tests {
         assert_eq!(native.load32(2, 0), 0);
         assert_eq!(native.load32(0, 0x800), 0);
     }
+/* ZERO_TABLE_GROUPS_BEGIN */
+    #[cfg(all(feature="sunfish-smmu-install-probe",feature="sunfish-smmu-zero-table-groups"))]
+    #[test]
+    fn native_zero_groups_prepared_geometry_covers_eight_verified_pages() {
+        let mut f=Fixture::new();let mut shared=super::shared_fixture::Fixture::new();
+        let data:[u64;32]=core::array::from_fn(|n|0xa3000000+n as u64*4096);
+        let mut ram=receive_ram();let mut extra:[Page;4]=core::array::from_fn(|_|Page([0xa5;512]));
+        let mut n=attach_receive(&mut f,&mut shared,&data,&mut ram);let plan=stage_receive(&mut n,&mut extra);
+        n.select(&plan).unwrap();n.install_experiment(&plan,8).unwrap();n.retained_receive_domain().unwrap();
+        let expected=n.receive_table_expectation.as_ref().unwrap();
+        assert_eq!(core::mem::size_of_val(expected),8*4104,"all eight expectations require immutable zero metadata");
+        let counts=expected.each_ref().map(|page|page.zero_groups().count_ones());
+        eprintln!("ZERO_TABLE_GEOMETRY {counts:?}");
+        assert_eq!(counts,[63,63,62,63,60,1,63,64],"independent native fixture geometry, including mixed and entirely zero pages");
+    }
+/* ZERO_TABLE_GROUPS_END */
 }
