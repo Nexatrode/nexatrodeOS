@@ -232,6 +232,22 @@ pub trait Io {
     /// Copy existing CPU-side counters only, with no hardware observation.
     #[cfg(feature = "sunfish-wlan-elf-phase-io")]
     fn elf_io_totals(&self) -> Option<[u64; 12]> { None }
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_begin(&mut self) {}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_finish(&mut self) {}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_reset(&mut self) {}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_costs(&self)->Option<RegistryDomainCosts>{None}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_saturated(&self)->bool{false}
+    #[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_calls(&self)->Option<[u32;4]>{None}
+    #[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_clock(&self)->Option<fn()->u64>{None}
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_begin(&mut self) {}
@@ -1267,6 +1283,14 @@ mod registry_domain_costs;
 #[cfg(feature="sunfish-registry-validation-phases")]
 pub use registry_domain_costs::RegistryDomainCosts;
 /* REGISTRY_PHASES_END */
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[path="qcom_elf_admission_domain.rs"]mod admission_domain;
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+pub use admission_domain::{AdmissionDomainCosts,AdmissionDomainSummary};
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[path="qcom_fifo_elf_admission_domain.rs"]mod admission_domain_watch;
+/* ELF_ADMISSION_DOMAIN_END */
 /// Counter-only snapshots around queueing and first writer/arming. No device reads.
 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -1721,6 +1745,10 @@ struct Ring<I> {
 /* RECEIPT_FIFO_BEGIN */
     #[cfg(feature="sunfish-registry-receipt-fifo")]
     elf_reply: Option<elf_receipt::ElfReplyWatch>,
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+    #[cfg(feature="sunfish-elf-admission-domain-phases")]
+    elf_admission_domain:Option<admission_domain_watch::Watch>,
+/* ELF_ADMISSION_DOMAIN_END */
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
@@ -2764,6 +2792,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* RECEIPT_FIFO_BEGIN */
                 #[cfg(feature="sunfish-registry-receipt-fifo")]
                 elf_reply: None,
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+                #[cfg(feature="sunfish-elf-admission-domain-phases")]
+                elf_admission_domain:None,
+/* ELF_ADMISSION_DOMAIN_END */
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]
@@ -5493,6 +5525,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         self.ring.io.elf_domain_reset();
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+        #[cfg(feature="sunfish-elf-admission-domain-phases")]
+        {self.ring.elf_admission_domain=None;self.ring.io.elf_admission_domain_reset();}
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */

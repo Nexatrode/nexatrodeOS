@@ -65,6 +65,10 @@ impl Session {
     #[cfg(feature="sunfish-elf-tx-slots")]
     pub(super) fn elf_window_request_matches(&self,h:RequestHandle)->bool{self.elf_window.as_ref().is_some_and(|w|w.request==h)}
     pub fn elf_window_trace(&self)->Option<&ElfWindowTrace>{self.elf_window.as_ref()}
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+    #[cfg(feature="sunfish-elf-admission-domain-phases")]
+    pub fn elf_admission_domain_state(&self,h:RequestHandle)->Option<bool>{if h.owner!=self.owner||h.generation!=self.generation{return None;}self.elf_window.as_ref().filter(|w|w.request==h).map(|w|w.admitted.is_some())}
+/* ELF_ADMISSION_DOMAIN_END */
     pub(super) fn start_elf_window(&mut self,h:RequestHandle,index:usize){
         if self.elf_window.is_some(){return;}
         let b=&self.receive[index].bytes;

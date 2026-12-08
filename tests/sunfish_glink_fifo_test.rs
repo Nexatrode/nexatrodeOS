@@ -74,6 +74,12 @@ struct Memory {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     elf_domain:Option<qcom_glink_fifo::RegistryDomainCosts>,
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    admission_domain:qcom_glink_fifo::AdmissionDomainCosts,
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    admission_clock:Option<fn()->u64>,
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
 /* ELF_SAMPLES_BEGIN */
     #[cfg(feature="sunfish-elf-sample-callers")]
@@ -131,6 +137,12 @@ impl Fake {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
             elf_domain:None,
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            admission_domain:Default::default(),
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            admission_clock:None,
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
 /* ELF_SAMPLES_BEGIN */
             #[cfg(feature="sunfish-elf-sample-callers")]
@@ -230,6 +242,22 @@ impl Fake {
 }
 
 impl Io for Fake {
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_begin(&mut self){self.0.borrow_mut().admission_domain.begin();}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_finish(&mut self){self.0.borrow_mut().admission_domain.finish();}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_reset(&mut self){self.0.borrow_mut().admission_domain.reset();}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_costs(&self)->Option<qcom_glink_fifo::RegistryDomainCosts>{self.0.borrow().admission_domain.snapshot()}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_saturated(&self)->bool{self.0.borrow().admission_domain.saturated()}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_calls(&self)->Option<[u32;4]>{self.0.borrow().admission_domain.calls()}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+ fn elf_admission_domain_clock(&self)->Option<fn()->u64>{self.0.borrow().admission_clock}
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_begin(&mut self){let mut d=qcom_glink_fifo::RegistryDomainCosts::default();d.begin();self.0.borrow_mut().elf_domain=Some(d);}

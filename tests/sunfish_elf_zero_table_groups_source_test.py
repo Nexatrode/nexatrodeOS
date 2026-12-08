@@ -3,6 +3,8 @@ from pathlib import Path
 import io,re,subprocess,tarfile,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='88e2167be7425edad765e97250d40c424c9b5be2'
 def inverse(s):
+ from sunfish_elf_admission_domain_source_test import inverse as without_admission
+ s=without_admission(s)
  s=re.sub(r'/\* ZERO_TABLE_GROUPS_BEGIN \*/\n.*?/\* ZERO_TABLE_GROUPS_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ZERO_TABLE_GROUPS_BEGIN\n.*?# ZERO_TABLE_GROUPS_END\n','',s,flags=re.S)
 class Source(unittest.TestCase):

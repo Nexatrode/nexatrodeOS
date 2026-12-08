@@ -246,6 +246,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* RECEIPT_FIFO_BEGIN */
                 #[cfg(feature="sunfish-registry-receipt-fifo")]
                 elf_reply: None,
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+                #[cfg(feature="sunfish-elf-admission-domain-phases")]
+                elf_admission_domain:None,
+/* ELF_ADMISSION_DOMAIN_END */
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]

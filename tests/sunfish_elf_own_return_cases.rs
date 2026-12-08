@@ -83,3 +83,7 @@ fn elf_own_return_enabled_unread_and_late_rx_preserve_cursor_and_checks(){
 #[cfg(feature="sunfish-elf-validation-phases")]
 include!("sunfish_elf_domain_lifecycle_cases.rs");
 /* ELF_DOMAIN_PHASES_END */
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+include!("sunfish_elf_admission_lifecycle_cases.rs");
+/* ELF_ADMISSION_DOMAIN_END */

@@ -32,3 +32,10 @@ fn elf_capacity_retry_no_remote_intent_uses_normal_writer_fallback(){
 #[cfg(feature="sunfish-elf-bounded-reserve")]
 include!("sunfish_elf_bounded_reserve_owner_cases.rs");
 /* ELF_BOUNDED_RESERVE_END */
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[test]
+fn elf_admission_domain_owner_waits_through_failure_and_freezes_only_success(){
+ for confirm in [false,true]{for clock in [false,true]{let(p,mut o,mut r,id)=capacity_setup(confirm,clock,16);let before=o.elf_admission_domain_summary().expect("first received ELF must start prequeue observer");assert!(!before.finished);assert_eq!(before.start.is_some(),clock);r.schedule().unwrap();assert_eq!(r.service_elf_capacity_retry(&mut o),Ok(None));assert_eq!(o.elf_admission_domain_summary(),Some(before));capacity_free(&p,&mut o,&mut r,id);r.schedule().unwrap();assert_eq!(r.service_elf_capacity_retry(&mut o),Ok(Some(qcom_modem_owner::ServiceProgress::ReplyQueued)));let frozen=o.elf_admission_domain_summary().unwrap();assert!(frozen.finished);assert_eq!(frozen.end.is_some(),clock);r.schedule().unwrap();r.service_elf_capacity_retry(&mut o).unwrap();assert_eq!(o.elf_admission_domain_summary(),Some(frozen));}}
+}
+/* ELF_ADMISSION_DOMAIN_END */

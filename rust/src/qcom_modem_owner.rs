@@ -2317,6 +2317,10 @@ impl<I: Io> Owner<I> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     pub fn elf_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.adapter.elf_domain_costs()}
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    pub fn elf_admission_domain_summary(&self)->Option<fifo::AdmissionDomainSummary>{self.adapter.elf_admission_domain_summary()}
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-admission-rx-work")]
@@ -3477,6 +3481,10 @@ impl<I: Io> Owner<I> {
                         {self.elf_queued_turn_trace.armed_at=elf.queued;}
                         #[cfg(feature = "sunfish-wlan-elf-phase-io")]
                         { elf.io.queued = self.adapter.elf_io_totals(); }
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+                        self.adapter.finish_elf_admission_domain(handle,elf.queued,self.rmtfs_event_clock);
+/* ELF_ADMISSION_DOMAIN_END */
                     }
                 }
                 #[cfg(feature = "sunfish-wlan-registry-txn4-timing")]
@@ -4093,6 +4101,10 @@ impl<I: Io> Owner<I> {
                 {
                     elf.io.received = self.adapter.elf_io_totals();
                 }
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+                if self.elf_lookup_handle==Some(handle){let at=self.service_registry_trace.elf.and_then(|e|e.received);self.adapter.begin_elf_admission_domain(handle,at,self.rmtfs_event_clock);}
+/* ELF_ADMISSION_DOMAIN_END */
                 let Some(slot) = self.requests.iter_mut().find(|slot| slot.is_none()) else {
                     #[cfg(feature = "sunfish-native-tftp-server-check")]
                     { self.queue_full_kind = 1; }

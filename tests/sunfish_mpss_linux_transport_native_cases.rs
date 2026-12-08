@@ -526,3 +526,31 @@ fn elf_native_domain_outer_clock_regression_invalidates_costs_without_changing_r
  with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);CLOCK.set(0);boot.with_io(|io|{io.owner_timing_clock(end_regresses);io.elf_domain_begin();assert!(io.observe().is_ok());io.elf_domain_finish();assert_eq!(CLOCK.get(),20,"test targets the final outer timestamp");let d=io.elf_domain_costs().unwrap();assert_eq!(d.operations,1);assert!(d.bad);assert!(!d.faults);assert!(!d.valid());assert!(!io.gate_quarantined());});});
 }
 /* ELF_DOMAIN_PHASES_END */
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[test]
+fn elf_admission_domain_native_coexists_with_receipt_registry_and_wrq(){
+ use crate::qcom_glink_fifo::{Barrier,Io};std::thread_local!{static C:std::cell::Cell<u64>=const{std::cell::Cell::new(1)};}fn tick()->u64{C.replace(C.get()+1)}
+ with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);let memory=peer.read(0x11d000,0x7c000);boot.with_io(|io|{io.owner_timing_clock(tick);io.elf_admission_domain_begin();io.elf_domain_begin();io.registry_prearm_timing(true);io.validation_cost_begin(Some(tick));io.observe().unwrap();io.cursor_snapshot().unwrap();io.barrier_observe(Barrier::Acquire).unwrap();let wrq=io.validation_cost_end().unwrap();assert!(wrq.iter().all(|a|a.windows(2).all(|w|w[0]<w[1])));io.elf_admission_domain_finish();io.elf_domain_finish();io.registry_prearm_timing(false);let a=io.elf_admission_domain_costs().expect("native admission capture must exist");assert!(a.valid(),"{a:?}");assert_eq!(a.operations,3);assert_eq!(io.elf_domain_costs(),Some(a));assert_eq!(io.registry_domain_costs(),Some(a));io.observe().unwrap();assert_eq!(io.elf_admission_domain_costs(),Some(a));io.elf_admission_domain_reset();io.elf_domain_reset();io.owner_timing_enable(false);let before=C.get();io.observe().unwrap();assert_eq!(C.get(),before);assert!(io.elf_admission_domain_costs().is_none());});assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(peer.free_lock(),0);});
+}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[test]
+fn elf_admission_domain_native_preserves_pre_post_fault_quarantine(){use crate::qcom_glink_fifo::Io;for post in [false,true]{with_native(|gate,peer,_,auth|{let(word,old)=gate.try_borrow_mut(|n|{let p=unsafe{n.table_pointers[0].add(511)};(p,unsafe{p.read()})}).unwrap();let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);let before=peer.read(0x11d000,0x7c000);if post{PAIR_TABLE_CHANGE.set(Some(word));}else{unsafe{word.write(old^1);}}boot.with_io(|io|{io.owner_timing_clock(||1);io.elf_admission_domain_begin();assert!(io.observe().is_err());io.elf_admission_domain_finish();let d=io.elf_admission_domain_costs().unwrap();assert!(d.faults&&!d.valid());assert_eq!(d.operations,1);assert!(io.gate_quarantined());});unsafe{word.write(old);}assert_eq!(peer.read(0x11d000,0x7c000),before);assert_eq!(peer.free_lock(),0);});}}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[test]
+fn elf_admission_domain_native_clock_mismatch_and_outer_regression_are_observer_only(){use crate::qcom_glink_fifo::{Barrier,Io};std::thread_local!{static C:std::cell::Cell<u64>=const{std::cell::Cell::new(0)};}fn a()->u64{C.replace(C.get()+1)}fn b()->u64{1000+C.replace(C.get()+1)}fn regress()->u64{let n=C.get()+1;C.set(n);if n==20{0}else{n}}for mode in 0..3{with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);boot.with_io(|io|{C.set(0);if mode!=0{io.owner_timing_clock(if mode==1{b}else{regress});}io.elf_admission_domain_begin();if mode<2{io.validation_cost_begin(Some(a));}assert!(io.observe().is_ok());if mode<2{io.cursor_snapshot().unwrap();io.barrier_observe(Barrier::Acquire).unwrap();assert!(io.validation_cost_end().is_some());}io.elf_admission_domain_finish();let d=io.elf_admission_domain_costs().unwrap();assert!(d.bad&&!d.faults&&!d.valid(),"mode{mode} {d:?}");assert!(!io.gate_quarantined());});});}}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[test]
+fn elf_admission_domain_native_counts_without_enabling_old_timing(){
+ use crate::qcom_glink_fifo::{Barrier,Io};
+ std::thread_local!{static C:std::cell::Cell<u64>=const{std::cell::Cell::new(1)};}fn tick()->u64{C.replace(C.get()+1)}
+ with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);boot.with_io(|io|{io.owner_timing_clock(tick);io.owner_timing_enable(false);let old=io.elf_io_calls();io.elf_admission_domain_begin();assert_eq!(io.elf_admission_domain_calls(),Some([0;4]));io.observe().unwrap();io.cursor_snapshot().unwrap();io.barrier_observe(Barrier::Acquire).unwrap();io.elf_admission_domain_finish();assert_eq!(io.elf_admission_domain_calls(),Some([1,1,0,1]));assert_eq!(io.elf_io_calls(),old,"existing disabled counters stay untouched");assert_eq!(io.elf_admission_domain_costs().unwrap().operations,3);});});
+}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[test]
+fn elf_admission_domain_native_rejects_mid_scope_clock_swap(){
+ use crate::qcom_glink_fifo::Io;
+ fn a()->u64{100}fn b()->u64{200}
+ with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);boot.with_io(|io|{io.owner_timing_clock(a);io.elf_admission_domain_begin();io.observe().unwrap();io.owner_timing_clock(b);io.observe().unwrap();io.owner_timing_clock(a);io.elf_admission_domain_finish();let d=io.elf_admission_domain_costs().unwrap();assert!(d.bad&&!d.valid());assert!(!io.gate_quarantined());});});
+}
+/* ELF_ADMISSION_DOMAIN_END */

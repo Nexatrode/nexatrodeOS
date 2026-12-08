@@ -43,6 +43,12 @@ pub struct Retained<'memory, F: FnMut(usize) -> Result<(), domain::Error>> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     elf_domain:fifo::RegistryDomainCosts,
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    admission_domain:fifo::AdmissionDomainCosts,
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    admission_clock:Option<fn()->u64>,
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
     #[cfg(feature = "sunfish-wrq-validation-path")]
     validation_clock: Option<fn()->u64>,
@@ -83,6 +89,12 @@ pub fn start_live<'m, F: FnMut(usize) -> Result<(), domain::Error>>(
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
             elf_domain:fifo::RegistryDomainCosts::default(),
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            admission_domain:fifo::AdmissionDomainCosts::default(),
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            admission_clock:None,
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
             #[cfg(feature = "sunfish-wrq-validation-path")] validation_clock:None,
             #[cfg(feature = "sunfish-wrq-validation-path")] validation_samples:[[None;4];3],
@@ -142,6 +154,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         let enabled=enabled||self.elf_domain.active();
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        let enabled=enabled||self.admission_domain.active();
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
         let started = self.clock.filter(|_| enabled).map(|clock| (clock, clock()));
@@ -158,6 +174,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         let mut elf_bounds=[None;2];
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        let mut admission_bounds=[None;2];
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         let result = self.run(action,
             #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
@@ -169,6 +189,12 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
             &mut elf_bounds,
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            &mut admission_bounds,
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            category,
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         );
 /* REGISTRY_PHASES_BEGIN */
@@ -182,6 +208,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         if result.is_err(){self.elf_domain.note_fault();}
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        if result.is_err(){self.admission_domain.note_fault();}
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
         if let Some((clock, started)) = started {
@@ -189,7 +219,14 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             #[cfg(feature="sunfish-registry-validation-phases")]
 /* ELF_DOMAIN_PHASES_BEGIN */
             #[cfg(feature="sunfish-elf-validation-phases")]
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(not(feature="sunfish-elf-admission-domain-phases"))]
+/* ELF_ADMISSION_DOMAIN_END */
             let elapsed={let ended=clock();result=self.prearm_domain.close_outer(result,[Some(started),Some(ended)],registry_bounds);result=self.elf_domain.close_outer(result,[Some(started),Some(ended)],elf_bounds);ended.wrapping_sub(started)};
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            let elapsed={let ended=clock();result=self.prearm_domain.close_outer(result,[Some(started),Some(ended)],registry_bounds);result=self.elf_domain.close_outer(result,[Some(started),Some(ended)],elf_bounds);result=self.admission_domain.close_outer(result,[Some(started),Some(ended)],admission_bounds);ended.wrapping_sub(started)};
+/* ELF_ADMISSION_DOMAIN_END */
             #[cfg(feature="sunfish-registry-validation-phases")]
             #[cfg(not(feature="sunfish-elf-validation-phases"))]
 /* ELF_DOMAIN_PHASES_END */
@@ -223,6 +260,12 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         elf_bounds:&mut[Option<u64>;2],
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        admission_bounds:&mut[Option<u64>;2],
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        admission_category:usize,
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
     ) -> Result<T, fifo::Fault> {
         if self.failed {
@@ -247,6 +290,12 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         let elf_phase_clock=self.clock.filter(|_|self.elf_domain.active());
 #[cfg(feature="sunfish-elf-validation-phases")]
         let validation_clock=validation_clock.or(elf_phase_clock);
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        let admission_phase_clock=self.clock.filter(|_|self.admission_domain.active());
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        let validation_clock=validation_clock.or(admission_phase_clock);
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         #[cfg(feature = "sunfish-wrq-validation-path")]
         let mut validation_samples=[None;4];
@@ -308,6 +357,13 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             else{self.elf_domain.record([None;4],[None;2]);}
         }
 /* ELF_DOMAIN_PHASES_END */
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+        if self.admission_domain.active(){
+            if registry_clocks_match(self.admission_clock,validation_clock)&&registry_clocks_match(admission_phase_clock,validation_clock){*admission_bounds=[validation_samples[0],validation_samples[3]];self.admission_domain.record(admission_category,validation_samples,parts.map(|p|p.complete()));}
+            else{self.admission_domain.record(admission_category,[None;4],[None;2]);}
+        }
+/* ELF_ADMISSION_DOMAIN_END */
         #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
         self.timing.record_barrier_domains(samples);
         #[cfg(feature = "sunfish-wrq-validation-path")]
@@ -366,6 +422,12 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::BootIo for Retained<'_,
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
             &mut[None;2],
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            &mut[None;2],
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+            4,
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         )
     }
@@ -380,6 +442,22 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> 
     fn elf_domain_reset(&mut self){self.elf_domain=Default::default();}
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.elf_domain.seen.then_some(self.elf_domain)}
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_begin(&mut self){self.admission_clock=self.clock;self.admission_domain.begin();}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_finish(&mut self){self.admission_domain.finish();}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_reset(&mut self){self.admission_clock=None;self.admission_domain.reset();}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.admission_domain.snapshot()}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_saturated(&self)->bool{self.admission_domain.saturated()}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_calls(&self)->Option<[u32;4]>{self.admission_domain.calls()}
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+    fn elf_admission_domain_clock(&self)->Option<fn()->u64>{self.clock}
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
 /* ORDINARY_WORK_BEGIN */
 #[cfg(feature="sunfish-ordinary-return-work")]
