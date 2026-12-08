@@ -10,6 +10,7 @@ fn words(kind: usize) -> [u64; 512] {
     })
 }
 fn oracle(words: &[u64; 512], pair: usize) -> u128 {
+    assert!(pair < 256, "attempted live pair {pair}");
     let mut bytes = [0u8; 16];
     bytes[..8].copy_from_slice(&words[pair * 2].to_ne_bytes());
     bytes[8..].copy_from_slice(&words[pair * 2 + 1].to_ne_bytes());
