@@ -238,6 +238,8 @@ pub trait Io {
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_finish(&mut self) {}
 #[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_reset(&mut self) {}
+#[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_costs(&self)->Option<RegistryDomainCosts>{None}
 /* ELF_DOMAIN_PHASES_END */
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
@@ -5488,6 +5490,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* RECEIPT_FIFO_BEGIN */
         #[cfg(feature="sunfish-registry-receipt-fifo")]
         { self.ring.elf_reply = None; }
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+        self.ring.io.elf_domain_reset();
+/* ELF_DOMAIN_PHASES_END */
 /* RECEIPT_FIFO_END */
 /* EFS_REPLY_FIFO_BEGIN */
 #[cfg(feature="sunfish-efs-reply-fifo")]

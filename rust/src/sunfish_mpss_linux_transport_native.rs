@@ -377,6 +377,8 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> 
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_finish(&mut self){self.elf_domain.finish();}
 #[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_reset(&mut self){self.elf_domain=Default::default();}
+#[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.elf_domain.seen.then_some(self.elf_domain)}
 /* ELF_DOMAIN_PHASES_END */
 /* ORDINARY_WORK_BEGIN */

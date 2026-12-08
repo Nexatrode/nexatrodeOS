@@ -236,6 +236,8 @@ impl Io for Fake {
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_finish(&mut self){if let Some(d)=self.0.borrow_mut().elf_domain.as_mut(){d.finish();}}
 #[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_reset(&mut self){self.0.borrow_mut().elf_domain=None;}
+#[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_costs(&self)->Option<qcom_glink_fifo::RegistryDomainCosts>{self.0.borrow().elf_domain}
 /* ELF_DOMAIN_PHASES_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */

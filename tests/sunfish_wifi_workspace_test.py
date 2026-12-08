@@ -78,4 +78,26 @@ class Workspace(unittest.TestCase):
    r=Path(t);self.assertEqual(m.release_path(r,'test-v1'),r/'.wifi/releases/test-v1');self.assertEqual(m.target_path(r,'test-v1'),r/'.cache/sunfish-wifi-build/test-v1')
    for label in ['../escape','/absolute','a/b','']:
     with self.assertRaises(ValueError):m.release_path(r,label)
+ def test_unrelated_journal_is_never_overwritten(self):
+  m=self.load()
+  with tempfile.TemporaryDirectory()as t:
+   r=Path(t);d=r/'.wifi';d.mkdir();f=d/'storage-registry.json';f.write_bytes(b'unrelated user data')
+   with self.assertRaises((ValueError,FileExistsError,json.JSONDecodeError)):m.prepare(r)
+   self.assertEqual(f.read_bytes(),b'unrelated user data')
+ def test_snapshot_refuses_symlinked_index_directory_before_writing(self):
+  m=self.load()
+  with tempfile.TemporaryDirectory()as t:
+   r=Path(t);p=self.fixture(r);outside=r/'outside';outside.mkdir();(r/'.wifi').mkdir();(r/'.wifi/snapshots').symlink_to(outside,target_is_directory=True)
+   with self.assertRaises(ValueError):m.snapshot(r,p)
+   self.assertEqual(list(outside.iterdir()),[])
+ def test_racing_snapshot_index_install_cannot_replace_other_bytes(self):
+  from unittest.mock import patch
+  m=self.load()
+  with tempfile.TemporaryDirectory()as t:
+   r=Path(t);p=self.fixture(r);original=m.atomic_json;victim=r/'.wifi/snapshots/example.json'
+   def race(f,value,*a,**kw):
+    if Path(f).resolve()==victim.resolve():victim.parent.mkdir(parents=True,exist_ok=True);victim.write_bytes(b'concurrent user data')
+    return original(f,value,*a,**kw)
+   with patch.object(m,'atomic_json',race),self.assertRaises(FileExistsError):m.snapshot(r,p)
+   self.assertEqual(victim.read_bytes(),b'concurrent user data')
 if __name__=='__main__':unittest.main()

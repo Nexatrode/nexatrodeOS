@@ -26,12 +26,13 @@ RELOCATIONS = {
 def digest(f):
  with Path(f).open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
-def atomic_json(f,value):
+def atomic_json(f,value,*,exclusive=False):
  f=Path(f);f.parent.mkdir(parents=True,exist_ok=True)
  fd,name=tempfile.mkstemp(prefix='.wifi-',dir=f.parent)
  try:
   with os.fdopen(fd,'w')as stream:json.dump(value,stream,indent=2);stream.write('\n');stream.flush();os.fsync(stream.fileno())
-  os.replace(name,f)
+  if exclusive:rename_noreplace(name,f)
+  else:os.replace(name,f)
  finally:
   if os.path.exists(name):os.unlink(name)
 
@@ -61,6 +62,12 @@ def rename_noreplace(src,dst):
 
 def prepare(root):
  root=Path(root).resolve();vault=root/'.wifi';check_parents(root,vault);check_parents(root,root/'.cache')
+ journal=vault/'storage-registry.json';check_parents(root,journal)
+ if journal.exists():
+  existing=json.loads(journal.read_text())
+  if not isinstance(existing,dict):raise ValueError('unrecognized storage ownership journal')
+  allowed={str(root/'.cache'/name)for name in RELOCATIONS}
+  if existing!={'version':1,'pending':existing.get('pending'),'relocations':RELOCATIONS}or existing.get('pending')not in allowed|{None}:raise ValueError('unrecognized storage ownership journal')
  pairs=[]
  # Validate the complete move set before changing any source directory.
  for old,new in RELOCATIONS.items():
@@ -71,15 +78,15 @@ def prepare(root):
   elif src.exists() and not src.is_dir():raise ValueError('cache source is not a directory: '+old)
   if dst.exists()and not dst.is_dir():raise ValueError('durable destination is not a directory')
   pairs.append((src,dst,src.lstat()if src.exists()and not src.is_symlink()else None))
- vault.mkdir(mode=0o700,exist_ok=True);vault.chmod(0o700);journal=vault/'storage-registry.json'
+ vault.mkdir(mode=0o700,exist_ok=True);vault.chmod(0o700)
+ if not journal.exists():atomic_json(journal,{'version':1,'pending':None,'relocations':RELOCATIONS},exclusive=True)
  for src,dst,before in pairs:
   if src.exists()and not src.is_symlink():
    current=src.lstat()
    if before is None or(current.st_dev,current.st_ino)!=(before.st_dev,before.st_ino):raise ValueError('cache source changed during preparation')
-   dst.parent.mkdir(parents=True,exist_ok=True);atomic_json(journal,{'version':1,'pending':str(src),'relocations':RELOCATIONS});rename_noreplace(src,dst)
+   dst.parent.mkdir(parents=True,exist_ok=True);rename_noreplace(src,dst)
   if dst.is_dir()and not src.is_symlink():
    src.parent.mkdir(parents=True,exist_ok=True);src.symlink_to(dst,target_is_directory=True)
- atomic_json(journal,{'version':1,'pending':None,'relocations':RELOCATIONS})
  return vault
 
 def collect_bindings(p,manifest,add,load):
@@ -115,7 +122,7 @@ def snapshot(root,profile):
   bindings[key]=expected
  add(p/'manifest.json',digest(p/'manifest.json'))
  collect_bindings(p,manifest,add,lambda f:json.loads(f.read_text()))
- vault=root/'.wifi';check_parents(root,vault);objects=vault/'objects/sha256';objects.mkdir(parents=True,exist_ok=True);vault.chmod(0o700);inventory={}
+ vault=root/'.wifi';check_parents(root,vault);objects=vault/'objects/sha256';check_parents(root,objects);check_parents(root,vault/'snapshots');objects.mkdir(parents=True,exist_ok=True);vault.chmod(0o700);inventory={}
  for f,h in bindings.items():
   src=Path(f);dst=objects/h;check_parents(root,dst)
   if dst.exists():
@@ -128,13 +135,14 @@ def snapshot(root,profile):
     else:result=1
     if result:shutil.copyfile(src,name)
     if digest(name)!=h:raise ValueError('input changed while snapshotting: '+f)
-    Path(name).chmod(0o400);os.replace(name,dst)
+    Path(name).chmod(0o400);rename_noreplace(name,dst)
    finally:
     if os.path.exists(name):os.unlink(name)
   inventory[h]={'bytes':src.stat().st_size}
  index=vault/'snapshots'/(label(p.name)+'.json');value={'version':1,'purpose':'archived byte integrity, not fresh execution','profile':str(p),'source_revision':manifest['source_revision'],'manifest_sha256':bindings[str(p/'manifest.json')],'bindings':bindings,'objects':inventory}
  if index.exists()and json.loads(index.read_text())!=value:raise FileExistsError('immutable snapshot index already exists')
- if not index.exists():atomic_json(index,value)
+ check_parents(root,index)
+ if not index.exists():atomic_json(index,value,exclusive=True)
  verify_snapshot(root,index);return index
 
 def verify_snapshot(root,index):
