@@ -9,7 +9,16 @@ impl RuntimeDomain {
  pub(super)fn show_elf_validation_phases(&self,d:&Display,owner:&ModemOwner){
 /* RECEIPT_OPERATIONS_BEGIN */
   #[cfg(feature="sunfish-elf-receipt-operations")]
+/* PREPARED_REGISTERS_BEGIN */
+  {
+   #[cfg(feature="sunfish-elf-prepared-registers")]
+   d.replace_line(1,"ELF PREPARED REGISTERS");
+   #[cfg(not(feature="sunfish-elf-prepared-registers"))]
+/* PREPARED_REGISTERS_END */
   d.replace_line(1,"ELF RECEIPT OPERATIONS");
+/* PREPARED_REGISTERS_BEGIN */
+  }
+/* PREPARED_REGISTERS_END */
   #[cfg(not(feature="sunfish-elf-receipt-operations"))]
   {
 /* RECEIPT_OPERATIONS_END */

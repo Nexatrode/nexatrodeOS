@@ -6,7 +6,8 @@ class Source(unittest.TestCase):
  def test_default_off_and_transport_unchanged(self):
   names=['rust/Cargo.toml','rust/src/pixel_mpss_elf_checked_sample_costs.rs','rust/src/pixel_mpss_elf_validation_phases.rs']
   for name in names:
-   now=(ROOT/name).read_text();old=subprocess.check_output(['git','show',BASE+':'+name],cwd=ROOT,text=True)
+   from sunfish_smmu_prepared_registers_source_test import without_prepared
+   now=without_prepared((ROOT/name).read_text());old=subprocess.check_output(['git','show',BASE+':'+name],cwd=ROOT,text=True)
    if name.endswith('Cargo.toml'):now=re.sub(r'# RECEIPT_OPERATIONS_BEGIN\n.*?# RECEIPT_OPERATIONS_END\n','',now,flags=re.S)
    else:now=re.sub(r'/\* RECEIPT_OPERATIONS_BEGIN \*/\n.*?/\* RECEIPT_OPERATIONS_END \*/\n','',now,flags=re.S)
    self.assertEqual(now,old,name)

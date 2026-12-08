@@ -15,6 +15,10 @@ sunfish-tx4-ordinary-credit-turn = ["sunfish-tx4-credit-predecessors"]
 sunfish-elf-queued-turn-outcome = ["sunfish-tx4-ordinary-credit-turn"]
 # ELF_QUEUED_OUTCOME_END
 # ELF_ADMISSION_DOMAIN_BEGIN
+# PREPARED_REGISTERS_BEGIN
+sunfish-smmu-prepared-registers = []
+sunfish-elf-prepared-registers = ["sunfish-elf-receipt-operations", "sunfish-smmu-prepared-registers"]
+# PREPARED_REGISTERS_END
 # RECEIPT_OPERATIONS_BEGIN
 sunfish-elf-receipt-operations = ["sunfish-elf-admission-domain-phases"]
 # RECEIPT_OPERATIONS_END

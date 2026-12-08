@@ -101,6 +101,16 @@ unsafe fn verify_zero_table_groups(
 }
 /* ZERO_TABLE_GROUPS_END */
 pub const PAGE_BYTES: usize = 4096;
+/* PREPARED_REGISTERS_BEGIN */
+#[cfg(feature="sunfish-smmu-prepared-registers")]
+#[path="sunfish_smmu_prepared_registers.rs"]mod prepared_registers;
+#[cfg(feature="sunfish-smmu-prepared-registers")]
+fn prepared_register_key(step:InstallStep)->Option<prepared_registers::WriteKey>{
+ let InstallStep::Write{block,index,offset,width,..}=step else{return None};
+ if block==RegisterBlock::ContextBank&&[regs::CB_S1_TLBIASID,regs::CB_TLBSYNC].contains(&offset){return None;}
+ Some(prepared_registers::WriteKey{block:block as u8,index,offset,width:width as u8})
+}
+/* PREPARED_REGISTERS_END */
 /// The stable cold census observed banks 0..3 retained and bank 4 eligible.
 /// Every boot still verifies no route reference, SCTLR.M=0 and no ASID conflict.
 pub const CONTEXT_BANK: usize = 4;
@@ -201,6 +211,10 @@ pub struct Native<'a, F: FnMut(usize) -> Result<(), Error>> {
     slot: Option<usize>,
     peer_slot: Option<usize>,
     plan: Option<SmmuInstallPlan>,
+/* PREPARED_REGISTERS_BEGIN */
+    #[cfg(feature="sunfish-smmu-prepared-registers")]
+    prepared_registers:Option<prepared_registers::PreparedRegisters>,
+/* PREPARED_REGISTERS_END */
     next_step: usize,
     staged_context: Option<crate::sunfish_smmu_lpae::LpaeContextRegisters>,
     tables_staged: bool,
@@ -312,6 +326,10 @@ impl<'a, F: FnMut(usize) -> Result<(), Error>> Native<'a, F> {
             slot: None,
             peer_slot: None,
             plan: None,
+/* PREPARED_REGISTERS_BEGIN */
+            #[cfg(feature="sunfish-smmu-prepared-registers")]
+            prepared_registers:None,
+/* PREPARED_REGISTERS_END */
             next_step: 0,
             staged_context: None,
             tables_staged: false,
@@ -1106,6 +1124,15 @@ impl<'a, F: FnMut(usize) -> Result<(), Error>> Native<'a, F> {
             self.peer_slot = Some(peer.slot());
         }
         self.slot = Some(route.slot());
+/* PREPARED_REGISTERS_BEGIN */
+        #[cfg(feature="sunfish-smmu-prepared-registers")]
+        {
+            const {assert!(regs::MAX_SMMU_INSTALL_STEP_COUNT<=prepared_registers::PreparedRegisters::LIMIT);}
+            let mut keys=[None;regs::MAX_SMMU_INSTALL_STEP_COUNT];
+            for(at,step)in plan.steps().iter().enumerate(){keys[at]=prepared_register_key(*step);}
+            self.prepared_registers=Some(prepared_registers::PreparedRegisters::new(&keys[..plan.steps().len()]).ok_or(Error::State)?);
+        }
+/* PREPARED_REGISTERS_END */
         self.plan = Some(*plan);
         self.selected = true;
         Ok(())
@@ -1206,6 +1233,10 @@ impl<'a, F: FnMut(usize) -> Result<(), Error>> Native<'a, F> {
                 return Err(Error::ContextReferenced { slot });
             }
         }
+/* PREPARED_REGISTERS_BEGIN */
+        #[cfg(feature="sunfish-smmu-prepared-registers")]
+        let prepared=self.prepared_registers.as_ref().ok_or(Error::State)?;
+/* PREPARED_REGISTERS_END */
         for (at, step) in plan.steps().iter().enumerate() {
             if let InstallStep::Write {
                 block,
@@ -1218,6 +1249,12 @@ impl<'a, F: FnMut(usize) -> Result<(), Error>> Native<'a, F> {
                 // Installation first disables the bank, then enables it.
                 // Observe the final planned value of each stable register,
                 // rather than requiring superseded intermediate values.
+/* PREPARED_REGISTERS_BEGIN */
+                #[cfg(feature="sunfish-smmu-prepared-registers")]
+                if !prepared.includes(at){continue;}
+                #[cfg(not(feature="sunfish-smmu-prepared-registers"))]
+                {
+/* PREPARED_REGISTERS_END */
                 if plan.steps()[at + 1..].iter().any(|later| {
                     matches!(*later,
                     InstallStep::Write{block:b,index:i,offset:o,width:w,..}
@@ -1230,6 +1267,9 @@ impl<'a, F: FnMut(usize) -> Result<(), Error>> Native<'a, F> {
                 {
                     continue;
                 }
+/* PREPARED_REGISTERS_BEGIN */
+                }
+/* PREPARED_REGISTERS_END */
                 progress(RetainedDomainStage::Register, at);
                 let page = self.resolve(block, index, offset, width == AccessWidth::U64, false)?;
                 let actual = match width {
@@ -1791,6 +1831,10 @@ mod tests {
         capture, capture_context_bank_preimage, plan_wlan_alias_route_from_snapshot,
     };
 
+/* PREPARED_REGISTERS_BEGIN */
+    #[cfg(all(feature="sunfish-smmu-prepared-registers",feature="sunfish-smmu-install-probe"))]
+    mod prepared_cases {use super::*;include!("../../tests/sunfish_smmu_prepared_native_cases.rs");}
+/* PREPARED_REGISTERS_END */
     #[repr(align(4096))]
     struct Page([u64; 512]);
     #[repr(align(4096))]
