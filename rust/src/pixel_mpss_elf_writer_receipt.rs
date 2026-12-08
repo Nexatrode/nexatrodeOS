@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+#[cfg(feature="sunfish-elf-admission-domain-phases")]
+#[path="pixel_mpss_elf_admission_domain.rs"]mod elf_admission_domain;
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
 #[path="pixel_mpss_elf_validation_phases.rs"]mod elf_validation_phases;

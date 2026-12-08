@@ -3,6 +3,10 @@
 use super::*;
 impl RuntimeDomain {
  pub(super)fn show_elf_checked_sample_costs(&self,d:&Display,owner:&ModemOwner){
+/* ELF_ADMISSION_DOMAIN_BEGIN */
+  #[cfg(feature="sunfish-elf-admission-domain-phases")]
+  {self.show_elf_admission_domain(d,owner);return;}
+/* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_BEGIN */
   #[cfg(feature="sunfish-elf-validation-phases")]
   {self.show_elf_validation_phases(d,owner);return;}
