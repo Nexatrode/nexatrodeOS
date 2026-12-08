@@ -2314,6 +2314,10 @@ impl<I: Io> Owner<I> {
 /* RECEIPT_FIFO_BEGIN */
     #[cfg(feature="sunfish-registry-receipt-fifo")]
     pub fn elf_reply_fifo(&self) -> Option<fifo::ElfReplyFifo> { self.adapter.elf_reply_fifo() }
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+    pub fn elf_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.adapter.elf_domain_costs()}
+/* ELF_DOMAIN_PHASES_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-admission-rx-work")]
     pub fn elf_receive_work(&self)->Option<&fifo::ElfReceiveWork>{self.adapter.elf_receive_work()}

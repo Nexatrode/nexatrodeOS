@@ -3,6 +3,10 @@
 use super::*;
 impl RuntimeDomain {
  pub(super)fn show_elf_checked_sample_costs(&self,d:&Display,owner:&ModemOwner){
+/* ELF_DOMAIN_PHASES_BEGIN */
+  #[cfg(feature="sunfish-elf-validation-phases")]
+  {self.show_elf_validation_phases(d,owner);return;}
+/* ELF_DOMAIN_PHASES_END */
   d.replace_line(1,"ELF CHECKED SAMPLE COSTS");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);
   let span=|t|self.time_from_us(Some(0),t);

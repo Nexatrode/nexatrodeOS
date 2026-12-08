@@ -71,6 +71,10 @@ enum Op {
 }
 
 struct Memory {
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+    elf_domain:Option<qcom_glink_fifo::RegistryDomainCosts>,
+/* ELF_DOMAIN_PHASES_END */
 /* ELF_SAMPLES_BEGIN */
     #[cfg(feature="sunfish-elf-sample-callers")]
     sample_counter_hook:Option<fn(&mut Memory,&Op)>,
@@ -124,6 +128,10 @@ include!("sunfish_ipa_close_fifo_fixture.rs");
 impl Fake {
     fn new(tx: u32, rx: u32) -> Self {
         Self(Rc::new(RefCell::new(Memory {
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+            elf_domain:None,
+/* ELF_DOMAIN_PHASES_END */
 /* ELF_SAMPLES_BEGIN */
             #[cfg(feature="sunfish-elf-sample-callers")]
             sample_counter_hook:None,
@@ -222,6 +230,14 @@ impl Fake {
 }
 
 impl Io for Fake {
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_begin(&mut self){let mut d=qcom_glink_fifo::RegistryDomainCosts::default();d.begin();self.0.borrow_mut().elf_domain=Some(d);}
+#[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_finish(&mut self){if let Some(d)=self.0.borrow_mut().elf_domain.as_mut(){d.finish();}}
+#[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_costs(&self)->Option<qcom_glink_fifo::RegistryDomainCosts>{self.0.borrow().elf_domain}
+/* ELF_DOMAIN_PHASES_END */
 /* ELF_QUEUE_IO_COSTS_BEGIN */
     #[cfg(feature="sunfish-elf-queue-io-costs")]
     fn elf_io_detail_calls(&self)->Option<[u32;8]>{self.0.borrow().elf_cost_counts}

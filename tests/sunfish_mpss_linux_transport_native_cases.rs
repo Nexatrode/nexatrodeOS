@@ -483,3 +483,46 @@ fn native_wrq_cost_scope_preserves_pre_and_post_fault_quarantine() {
         assert_eq!(peer.read(0x11d000,0x7c000),before);assert_eq!(peer.free_lock(),0);
     });}
 }
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+#[test]
+fn elf_native_domain_phases_are_exact_scoped_and_freeze_without_extra_io(){
+ use crate::qcom_glink_fifo::{Barrier,Io};
+ std::thread_local!{static CLOCK:std::cell::Cell<u64>=const{std::cell::Cell::new(1)};}
+ fn tick()->u64{CLOCK.replace(CLOCK.get()+1)}
+ with_native(|gate,peer,apcs,auth|{
+  let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);let before=peer.read(0x11d000,0x7c000);let door=unsafe{apcs.read()};
+  boot.with_io(|io|{assert!(io.elf_domain_costs().is_none());io.owner_timing_clock(tick);io.owner_timing_enable(true);io.observe().unwrap();assert!(io.elf_domain_costs().is_none());io.elf_domain_begin();assert!(!io.elf_domain_costs().unwrap().valid());io.observe().unwrap();io.cursor_snapshot().unwrap();io.barrier_observe(Barrier::Acquire).unwrap();io.elf_domain_finish();let d=io.elf_domain_costs().unwrap();assert!(d.valid(),"all native phases must be complete: {d:?}");assert_eq!(d.operations,3);assert!(d.phases.iter().all(|n|*n>0));assert!(d.spans.iter().all(|n|*n>0));io.observe().unwrap();assert_eq!(io.elf_domain_costs(),Some(d));io.elf_domain_begin();assert_eq!(io.elf_domain_costs().unwrap().operations,0);});
+  assert_eq!(peer.read(0x11d000,0x7c000),before);assert_eq!(unsafe{apcs.read()},door);assert_eq!(peer.free_lock(),0);
+ });
+}
+#[cfg(feature="sunfish-elf-validation-phases")]
+#[test]
+fn elf_native_domain_phases_preserve_pre_and_post_fault_quarantine(){
+ use crate::qcom_glink_fifo::Io;
+ for post in [false,true]{with_native(|gate,peer,_,auth|{
+  let(word,old)=gate.try_borrow_mut(|n|{let p=unsafe{n.table_pointers[0].add(511)};(p,unsafe{p.read()})}).unwrap();let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);let before=peer.read(0x11d000,0x7c000);
+  if post{PAIR_TABLE_CHANGE.set(Some(word));}else{unsafe{word.write(old^1);}}
+  boot.with_io(|io|{io.owner_timing_clock(||1);io.elf_domain_begin();assert!(io.observe().is_err());io.elf_domain_finish();let d=io.elf_domain_costs().unwrap();assert!(!d.valid());assert!(d.faults);assert_eq!(d.operations,1);});unsafe{word.write(old);}
+  boot.with_io(|io|{assert!(io.cursor_snapshot().is_err());assert!(io.gate_quarantined());assert!(!io.elf_domain_costs().unwrap().valid());});assert_eq!(peer.read(0x11d000,0x7c000),before);assert_eq!(peer.free_lock(),0);
+ });}
+}
+#[cfg(feature="sunfish-elf-validation-phases")]
+#[test]
+fn elf_native_domain_phases_keep_wrq_clock_and_mark_missing_or_incompatible_unknown(){
+ use crate::qcom_glink_fifo::{Barrier,Io};
+ std::thread_local!{static A:std::cell::Cell<u64>=const{std::cell::Cell::new(1)};static B:std::cell::Cell<u64>=const{std::cell::Cell::new(1000)};}
+ fn a()->u64{A.replace(A.get()+1)}fn b()->u64{B.replace(B.get()+100)}
+ for missing in [false,true]{with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);
+  boot.with_io(|io|{if !missing{io.owner_timing_clock(b);}io.elf_domain_begin();io.validation_cost_begin(Some(a));io.observe().unwrap();io.cursor_snapshot().unwrap();io.barrier_observe(Barrier::Acquire).unwrap();let wrq=io.validation_cost_end().expect("original WRQ capture survives");assert!(wrq.iter().all(|v|v.windows(2).all(|w|w[0]<w[1])));io.elf_domain_finish();let d=io.elf_domain_costs().unwrap();assert_eq!(d.operations,3);assert!(d.bad);assert!(!d.valid());});
+ });}
+}
+#[cfg(feature="sunfish-elf-validation-phases")]
+#[test]
+fn elf_native_domain_outer_clock_regression_invalidates_costs_without_changing_result(){
+ use crate::qcom_glink_fifo::Io;
+ std::thread_local!{static CLOCK:std::cell::Cell<u64>=const{std::cell::Cell::new(0)};}
+ fn end_regresses()->u64{let n=CLOCK.get()+1;CLOCK.set(n);if n==20{0}else{n}}
+ with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);CLOCK.set(0);boot.with_io(|io|{io.owner_timing_clock(end_regresses);io.elf_domain_begin();assert!(io.observe().is_ok());io.elf_domain_finish();assert_eq!(CLOCK.get(),20,"test targets the final outer timestamp");let d=io.elf_domain_costs().unwrap();assert_eq!(d.operations,1);assert!(d.bad);assert!(!d.faults);assert!(!d.valid());assert!(!io.gate_quarantined());});});
+}
+/* ELF_DOMAIN_PHASES_END */

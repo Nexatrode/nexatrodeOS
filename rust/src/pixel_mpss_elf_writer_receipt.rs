@@ -1,4 +1,8 @@
 //! Existing exact writer records and FIFO receipt bounds; no new observations.
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+#[path="pixel_mpss_elf_validation_phases.rs"]mod elf_validation_phases;
+/* ELF_DOMAIN_PHASES_END */
 /* STORAGE_GAP_BEGIN */
 /* FAST_RECEIPT_BEGIN */
 #[cfg(not(feature="sunfish-fast-storage-receipt"))]

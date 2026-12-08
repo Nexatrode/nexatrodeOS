@@ -7,6 +7,8 @@ PEER_PATHS={'rust/Cargo.toml','rust/src/qcom_glink_fifo.rs','rust/src/qcom_glink
 from sunfish_skip_elf_startup_source_test import STARTUP_PATHS,without_skip_startup
 PEER_PATHS |= STARTUP_PATHS
 def without_peer_snapshot(s):
+ from sunfish_elf_validation_phases_source_test import inverse as without_elf_domain
+ s=without_elf_domain(s)
  s=without_skip_startup(s)
  s=re.sub(r'/\* PEER_SNAPSHOT_BEGIN \*/\n.*?/\* PEER_SNAPSHOT_END \*/\n','',s,flags=re.S)
  return re.sub(r'# PEER_SNAPSHOT_BEGIN\n.*?# PEER_SNAPSHOT_END\n','',s,flags=re.S)

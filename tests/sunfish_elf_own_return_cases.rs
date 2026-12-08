@@ -79,3 +79,7 @@ fn elf_own_return_status_binds_at_admission_before_writer_or_checked_error(){
 fn elf_own_return_enabled_unread_and_late_rx_preserve_cursor_and_checks(){
  for wrap in[0,0x3ff8]{for late in[false,true]{let(mut s,_,elf,old)=between_prefix(false,false);s.enable_elf_own_return_turn();let(mut a,p)=attach(s,wrap);let start=p.0.borrow().words[2];if late{p.0.borrow_mut().append_notification_on_write=true;}else{p.push(&crate::control(13,0,0));p.push(&crate::control(13,0,0));assert_eq!(a.poll_receive(1).unwrap(),Receive::ReadNotification);}let before=p.0.borrow().words[2];let e=a.publish_next(1).unwrap();let bytes=p.take_tx();assert_eq!(bytes[0],6);assert!(matches!(e,Transmit::Session(Published::ReceiveDone(i))if i==a.elf_own_return_trace().unwrap().intent));assert_eq!(p.0.borrow().words[2],before,"writer must not consume unread RX");assert_ne!(p.0.borrow().words[2],p.0.borrow().words[3]);assert_eq!(a.poll_receive(1).unwrap(),Receive::ReadNotification);assert_eq!(p.0.borrow().words[2],p.0.borrow().words[3]);assert!(a.session.unpublished_registry_reply(&elf));assert!(a.session.reply_fully_published(&old));assert_eq!(a.session.in_flight(),2);assert!(p.log().iter().any(|op|matches!(op,Op::ReadTx(..))));let _=start;}}
 }
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+include!("sunfish_elf_domain_lifecycle_cases.rs");
+/* ELF_DOMAIN_PHASES_END */

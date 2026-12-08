@@ -6,6 +6,8 @@ from sunfish_registry_validation_phases_source_test import PHASE_PATHS, without_
 BASE='6322ed0a84147a34d230cc2fbf75cd9d9d57f485'
 TABLE_PATHS={'rust/Cargo.toml','rust/src/sunfish_smmu_native.rs','rust/src/sunfish_smmu_table_bursts.rs','rust/src/pixel_mpss_registry_burst_costs.rs'} | PHASE_PATHS
 def without_tables(s):
+ from sunfish_elf_validation_phases_source_test import inverse as without_elf_domain
+ s=without_elf_domain(s)
  s=without_phases(s)
  s=re.sub(r'/\* TABLE_BURSTS_BEGIN \*/\n.*?/\* TABLE_BURSTS_END \*/\n','',s,flags=re.S)
  return re.sub(r'# TABLE_BURSTS_BEGIN\n.*?# TABLE_BURSTS_END\n','',s,flags=re.S)

@@ -7,6 +7,8 @@ BASE='ce9a90ef5b9df5b1d469ae2f0bfeb6f3c0d531a0'
 COST_PATHS={'rust/Cargo.toml','rust/src/sunfish_linux_rmtfs.rs','rust/src/sunfish_linux_rmtfs_native.rs','rust/src/sunfish_linux_rmtfs_server.rs','rust/src/sunfish_linux_rmtfs_owner.rs','rust/src/qcom_owner_storage_trace.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_storage_costs.rs','rust/src/sunfish_rmtfs_native_costs.rs','rust/src/sunfish_rmtfs_startup_costs.rs','tests/sunfish_linux_rmtfs_fixture.rs','tests/sunfish_rmtfs_startup_costs_test.rs','tests/sunfish_storage_costs_cases.rs'}
 COST_PATHS |= GAP_PATHS
 def without_costs(s):
+ from sunfish_elf_validation_phases_source_test import inverse as without_elf_domain
+ s=without_elf_domain(s)
  s=re.sub(r'/\* ELF_CHECKED_SAMPLES_BEGIN \*/\n.*?/\* ELF_CHECKED_SAMPLES_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_CHECKED_SAMPLES_BEGIN\n.*?# ELF_CHECKED_SAMPLES_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)

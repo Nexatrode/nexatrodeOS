@@ -13,8 +13,11 @@ ACK_RUST_PATHS|={'rust/src/qcom_elf_second_grant.rs','rust/src/qcom_modem_owner.
 ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_receipt_cost_ledger.rs'}
 ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_service_io.rs'}
 ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_checked_sample_costs.rs'}
-ACK_PATHS=ACK_RUST_PATHS|{'tests/sunfish_elf_normal_announcement_cases.rs','tests/sunfish_elf_second_grant_cases.rs'}|{'tests/sunfish_tx4_ordinary_credit_cases.rs'}|{'tests/sunfish_tx4_credit_predecessors_cases.rs'}|{'tests/sunfish_tx4_post_burst_gates_cases.rs','tests/sunfish_tx4_post_burst_parity_cases.rs'}|{'tests/sunfish_tx4_return_burst_cases.rs','tests/sunfish_tx4_credit_ack_cases.rs','tests/sunfish_tx4_ack_outcome_cases.rs'}
+ACK_RUST_PATHS|={'rust/src/pixel_mpss_elf_validation_phases.rs','rust/src/qcom_fifo_elf_receipt.rs','rust/src/sunfish_mpss_linux_transport_native.rs'}
+ACK_PATHS=ACK_RUST_PATHS|{'tests/sunfish_glink_fifo_test.rs', 'tests/sunfish_elf_domain_lifecycle_cases.rs', 'tests/sunfish_mpss_linux_transport_native_cases.rs', 'tests/sunfish_elf_own_return_cases.rs'}|{'tests/sunfish_elf_normal_announcement_cases.rs','tests/sunfish_elf_second_grant_cases.rs'}|{'tests/sunfish_tx4_ordinary_credit_cases.rs'}|{'tests/sunfish_tx4_credit_predecessors_cases.rs'}|{'tests/sunfish_tx4_post_burst_gates_cases.rs','tests/sunfish_tx4_post_burst_parity_cases.rs'}|{'tests/sunfish_tx4_return_burst_cases.rs','tests/sunfish_tx4_credit_ack_cases.rs','tests/sunfish_tx4_ack_outcome_cases.rs'}
 def without_ack_outcome(s):
+ from sunfish_elf_validation_phases_source_test import inverse as without_elf_domain
+ s=without_elf_domain(s)
  s=re.sub(r'/\* ELF_CHECKED_SAMPLES_BEGIN \*/\n.*?/\* ELF_CHECKED_SAMPLES_END \*/\n','',s,flags=re.S)
  s=re.sub(r'# ELF_CHECKED_SAMPLES_BEGIN\n.*?# ELF_CHECKED_SAMPLES_END\n','',s,flags=re.S)
  s=re.sub(r'/\* ELF_FULL_SERVICE_BEGIN \*/\n.*?/\* ELF_FULL_SERVICE_END \*/\n','',s,flags=re.S)

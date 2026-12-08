@@ -14,6 +14,9 @@ sunfish-tx4-ordinary-credit-turn = ["sunfish-tx4-credit-predecessors"]
 # ELF_QUEUED_OUTCOME_BEGIN
 sunfish-elf-queued-turn-outcome = ["sunfish-tx4-ordinary-credit-turn"]
 # ELF_QUEUED_OUTCOME_END
+# ELF_DOMAIN_PHASES_BEGIN
+sunfish-elf-validation-phases = ["sunfish-elf-checked-sample-costs"]
+# ELF_DOMAIN_PHASES_END
 # ELF_CHECKED_SAMPLES_BEGIN
 sunfish-elf-checked-sample-costs = ["sunfish-elf-full-service-costs"]
 # ELF_CHECKED_SAMPLES_END

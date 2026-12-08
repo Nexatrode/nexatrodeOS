@@ -232,6 +232,14 @@ pub trait Io {
     /// Copy existing CPU-side counters only, with no hardware observation.
     #[cfg(feature = "sunfish-wlan-elf-phase-io")]
     fn elf_io_totals(&self) -> Option<[u64; 12]> { None }
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_begin(&mut self) {}
+#[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_finish(&mut self) {}
+#[cfg(feature="sunfish-elf-validation-phases")]
+    fn elf_domain_costs(&self)->Option<RegistryDomainCosts>{None}
+/* ELF_DOMAIN_PHASES_END */
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     fn registry_prearm_timing(&mut self,_enabled:bool) {}
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
@@ -2650,6 +2658,10 @@ pub struct Adapter<I> {
 impl<I: Io> Adapter<I> {
     #[cfg(feature = "sunfish-wlan-elf-phase-io")]
     pub fn elf_io_totals(&self) -> Option<[u64; 12]> { self.ring.io.elf_io_totals() }
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+    pub fn elf_domain_costs(&self)->Option<RegistryDomainCosts>{self.ring.elf_reply.as_ref()?;self.ring.io.elf_domain_costs()}
+/* ELF_DOMAIN_PHASES_END */
 
     #[allow(dead_code)] // Consumed by the combined runtime when it is enabled.
     pub fn with_io<T>(&mut self, action: impl FnOnce(&mut I) -> T) -> T {

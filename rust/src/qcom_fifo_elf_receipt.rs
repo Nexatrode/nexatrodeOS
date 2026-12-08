@@ -103,6 +103,10 @@ impl<I:Io> Adapter<I> {
 /* ELF_ADMISSION_RX_WORK_END */
             request,remote_intent,armed_at:at,unread_at_arm:unread as u32,core_done_at:None,
         });
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+        self.ring.io.elf_domain_begin();
+/* ELF_DOMAIN_PHASES_END */
     }
     pub(super) fn observe_elf_reply_receipt(&mut self,event:&Receive,size:usize) {
         let Some(w)=self.ring.elf_reply.as_mut().filter(|w|!w.window.trace.finished)else{return;};
@@ -126,6 +130,10 @@ impl<I:Io> Adapter<I> {
         // Accept only the normal decoder's generation/session-bound receipt.
         // A remote-intent number alone can be reused and is not an identity.
         if !matches!(event,Receive::Session(Event::ReplyRxDone(h))if *h==w.request){return;}
+/* ELF_DOMAIN_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-validation-phases")]
+        self.ring.io.elf_domain_finish();
+/* ELF_DOMAIN_PHASES_END */
         let Some(length)=self.ring.rx_bytes else{return;};
         w.core_done_at=self.session.elf_window_trace()
             .and_then(|t|t.receipts.iter().flatten().find(|r|r.target)).and_then(|r|r.at);

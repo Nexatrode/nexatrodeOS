@@ -6,6 +6,8 @@ from sunfish_registry_metadata_words_source_test import WORD_PATHS, without_word
 BASE='8e34ef167797c0ce461ecfbe43a5aac952b1ec00'
 PHASE_PATHS={'rust/Cargo.toml','rust/src/qcom_registry_domain_costs.rs','rust/src/qcom_glink_fifo.rs','rust/src/qcom_modem_owner.rs','rust/src/sunfish_mpss_linux_transport_native.rs','rust/src/qcom_tx4_control_work.rs','rust/src/pixel_mpss_elf_writer_receipt.rs','rust/src/pixel_mpss_registry_validation_phases.rs'} | WORD_PATHS
 def without_phases(s):
+ from sunfish_elf_validation_phases_source_test import inverse as without_elf_domain
+ s=without_elf_domain(s)
  s=without_words(s)
  s=re.sub(r'/\* REGISTRY_PHASES_BEGIN \*/\n.*?/\* REGISTRY_PHASES_END \*/\n','',s,flags=re.S)
  return re.sub(r'# REGISTRY_PHASES_BEGIN\n.*?# REGISTRY_PHASES_END\n','',s,flags=re.S)
