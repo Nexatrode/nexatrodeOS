@@ -12,7 +12,16 @@ impl RuntimeDomain {
 /* PREPARED_REGISTERS_BEGIN */
   {
    #[cfg(feature="sunfish-elf-prepared-registers")]
+/* TABLE_VECTORS_BEGIN */
+   {
+    #[cfg(feature="sunfish-elf-table-vectors")]
+    d.replace_line(1,"ELF TABLE VECTORS");
+    #[cfg(not(feature="sunfish-elf-table-vectors"))]
+/* TABLE_VECTORS_END */
    d.replace_line(1,"ELF PREPARED REGISTERS");
+/* TABLE_VECTORS_BEGIN */
+   }
+/* TABLE_VECTORS_END */
    #[cfg(not(feature="sunfish-elf-prepared-registers"))]
 /* PREPARED_REGISTERS_END */
   d.replace_line(1,"ELF RECEIPT OPERATIONS");

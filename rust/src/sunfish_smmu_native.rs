@@ -94,6 +94,15 @@ unsafe fn verify_zero_table_groups(
 )->Result<(),Error>{
     if pointer.is_null()||pointer as usize%16!=0{return Err(Error::Tables);}
     const{assert!(LPAE_ENTRIES_PER_TABLE==512);}
+/* TABLE_VECTORS_BEGIN */
+    #[cfg(all(feature="sunfish-smmu-table-vectors",target_arch="aarch64"))]
+    return zero_table_groups::verify_vector_pairs(expected,|pair|{
+        // SAFETY: identical256 ascending volatile16-byte pair reads in the
+        // already guarded, exclusively retained Normal-NC tableRAM page.
+        unsafe{pointer.cast::<core::arch::aarch64::uint64x2_t>().add(pair).read_volatile()}
+    }).then_some(()).ok_or(Error::Tables);
+    #[cfg(not(all(feature="sunfish-smmu-table-vectors",target_arch="aarch64")))]
+/* TABLE_VECTORS_END */
     zero_table_groups::verify_pairs(expected,|pair|{
         // SAFETY: checked alignment, exactly256 ascending pairs in retained4KiB RAM.
         unsafe{pointer.cast::<u128>().add(pair).read_volatile()}
@@ -3271,3 +3280,7 @@ mod tests {
     }
 /* ZERO_TABLE_GROUPS_END */
 }
+/* TABLE_VECTORS_BEGIN */
+#[cfg(all(test,feature="sunfish-smmu-table-vectors",target_arch="aarch64"))]
+#[path="../../tests/sunfish_smmu_table_vectors_native_cases.rs"]mod table_vector_native_cases;
+/* TABLE_VECTORS_END */

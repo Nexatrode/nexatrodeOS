@@ -50,3 +50,9 @@ fn packed(words: &[u64; 512], pair: usize) -> u128 {
 #[path = "../../tests/sunfish_smmu_zero_table_groups_cases.rs"]
 mod tests;
 /* ZERO_TABLE_GROUPS_END */
+/* TABLE_VECTORS_BEGIN */
+#[cfg(all(feature="sunfish-smmu-table-vectors",target_arch="aarch64"))]
+#[path="sunfish_smmu_table_vectors.rs"]mod vectors;
+#[cfg(all(feature="sunfish-smmu-table-vectors",target_arch="aarch64"))]
+pub(super)use vectors::verify_pairs as verify_vector_pairs;
+/* TABLE_VECTORS_END */

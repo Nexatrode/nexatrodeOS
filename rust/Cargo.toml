@@ -616,6 +616,10 @@ sunfish-mcfg-close-cleanup = ["sunfish-post-elf-outcome", "sunfish-tftp-wlan-clo
 sunfish-elf-queued-handoff = ["sunfish-post-elf-mcfg-trace"]
 sunfish-post-elf-mcfg-trace = ["sunfish-post-elf-startup-panel", "sunfish-wrq-post-return-callers", "sunfish-ipa-registration-reply-headers"]
 
+# TABLE_VECTORS_BEGIN
+sunfish-smmu-table-vectors = ["sunfish-smmu-zero-table-groups"]
+sunfish-elf-table-vectors = ["sunfish-elf-prepared-registers", "sunfish-smmu-table-vectors"]
+# TABLE_VECTORS_END
 [[bin]]
 name = "rust_sunfish_native_startup_preflight"
 path = "src/sunfish_native_startup_preflight.rs"
