@@ -34,13 +34,17 @@ impl RuntimeDomain{
   let calls=|i:usize|tx.and_then(|t|t.window_call_delta()).map(|v|v[i]);
 /* ELF_WINDOW_COVERAGE_END */
   let coverage=receipt.is_some_and(|d|(0..4).try_fold(0u32,|n,i|n.checked_add(calls(i)?))==Some(d.operations));
+/* ELF_WINDOW_COVERAGE_BEGIN */
+  #[cfg(feature="sunfish-elf-window-coverage")]
+  let coverage=coverage && receipt.is_some_and(|d|d.operations!=u32::MAX);
+/* ELF_WINDOW_COVERAGE_END */
   let sums=receipt.and_then(|d|{let sum=d.phases.into_iter().try_fold(0u64,u64::checked_add)?;let env=d.spans[0].checked_add(d.spans[2])?;Some([sum,env,env.checked_sub(sum)?])});
   let valid=coverage&&receipt.is_some_and(|d|d.valid()&&d.phases.into_iter().chain(d.spans).all(|n|span(Some(n))!=u32::MAX))&&sums.is_some_and(|s|s.into_iter().all(|n|span(Some(n))!=u32::MAX));
   d.header_label(18,"RCPT FAULT ASID ROUTE REGS SETUP TABLE");wire(18,2,&core::array::from_fn::<_,6,_>(|i|if valid{span(Some(receipt.unwrap().phases[i]))}else{u32::MAX}));wire(18,3,&receipt.map_or([u32::MAX;7],|d|[d.operations,u32::from(d.bad),u32::from(d.faults),u32::from(d.finished),u32::from(d.seen),u32::from(coverage),u32::from(valid)]));
   d.header_label(19,"RECEIPT PRE BODY POST SUM ENV GAP");let mut v=[u32::MAX;6];if valid{let d=receipt.unwrap();let sum=sums.unwrap();for i in 0..3{v[i]=span(Some(d.spans[i]));v[i+3]=span(Some(sum[i]));}}wire(19,2,&v);wire(19,3,&core::array::from_fn::<_,4,_>(|i|calls(i).unwrap_or(u32::MAX)));
 /* ELF_WINDOW_COVERAGE_BEGIN */
   #[cfg(feature="sunfish-elf-window-coverage")]
-  {let raw=tx.and_then(|t|t.arm_calls.zip(t.last_rx_calls)).and_then(|(a,b)|{let mut n=0u32;for i in 0..4{if a[i]==u32::MAX||b[i]==u32::MAX{return None;}n=n.checked_add(b[i].checked_sub(a[i])?)?;}Some(n)});let aligned=tx.and_then(|t|t.window_call_delta()).and_then(|v|v.into_iter().try_fold(0u32,u32::checked_add));let gap=tx.and_then(|t|t.unprofiled_call_delta());wire(19,3,&[calls(0).unwrap_or(u32::MAX),calls(1).unwrap_or(u32::MAX),calls(2).unwrap_or(u32::MAX),calls(3).unwrap_or(u32::MAX),raw.unwrap_or(u32::MAX),aligned.unwrap_or(u32::MAX),gap.and_then(|v|v.into_iter().try_fold(0u32,u32::checked_add)).unwrap_or(u32::MAX),u32::from(coverage)]);wire(22,3,&gap.unwrap_or([u32::MAX;4]));}
+  {let raw=tx.and_then(|t|t.arm_calls.zip(t.last_rx_calls)).and_then(|(a,b)|{let mut n=0u32;for i in 0..4{if a[i]==u32::MAX||b[i]==u32::MAX{return None;}n=n.checked_add(b[i].checked_sub(a[i])?)?;}Some(n)});let aligned=tx.and_then(|t|t.window_call_delta()).and_then(|v|v.into_iter().try_fold(0u32,u32::checked_add));let gap=tx.and_then(|t|t.unprofiled_call_delta());wire(19,3,&[calls(0).unwrap_or(u32::MAX),calls(1).unwrap_or(u32::MAX),calls(2).unwrap_or(u32::MAX),calls(3).unwrap_or(u32::MAX),raw.unwrap_or(u32::MAX),aligned.unwrap_or(u32::MAX),gap.and_then(|v|v.into_iter().try_fold(0u32,u32::checked_add)).unwrap_or(u32::MAX),u32::from(coverage)]);}
 /* ELF_WINDOW_COVERAGE_END */
   let f=owner.elf_reply_fifo();let b=f.and_then(|f|f.fifo.completion);
   row(20,"ELF READ ABS VIS AHEAD CORE OWNER",&[age(f.and_then(|f|f.fifo.peer_tail_at)),age(b.and_then(|b|b.last_absent)),age(b.and_then(|b|b.first_visible)),b.and_then(|b|b.bytes_ahead).unwrap_or(u32::MAX),age(f.and_then(|f|f.core_done_at)),age(e.and_then(|e|e.done))]);
@@ -48,6 +52,10 @@ impl RuntimeDomain{
 
   let time=|i:usize|rx.and_then(|r|r.arm_io).zip(rx.and_then(|r|r.records.iter().flatten().last()).and_then(|r|r.io)).and_then(|(a,b)|(a[i]!=u64::MAX&&b[i]!=u64::MAX).then(||b[i].checked_sub(a[i])).flatten());
   row(22,"RX IO STATUS CUR READ CTL / TX N OMIT",&[span(time(0)),span(time(1)),span(time(2)),span(time(3)),tx.map_or(u32::MAX,|t|t.count),tx.map_or(u32::MAX,|t|t.omitted)]);
+/* ELF_WINDOW_COVERAGE_BEGIN */
+  #[cfg(feature="sunfish-elf-window-coverage")]
+  wire(22,3,&tx.and_then(|t|t.unprofiled_call_delta()).unwrap_or([u32::MAX;4]));
+/* ELF_WINDOW_COVERAGE_END */
   d.header_label(23,"ELF GRANT6 TO B NORMAL RXDONE");let grants=publication.map_or([u32::MAX;12],|p|p.grant_gates);d.wire_row(23,2,&grants[6..].try_into().map(|v:[u32;6]|v.map(|v|(v,8))).unwrap());let normal=owner.elf_normal_announcement_trace();d.wire_row(23,3,&[u32::from(owner.elf_normal_announcement_enabled()),normal.map_or(u32::MAX,|t|t.control),normal.map_or(u32::MAX,|t|t.elf),normal.map_or(0,|t|t.attempts),normal.map_or(0,|t|t.committed),normal.map_or(0,|t|t.result),normal.map_or(u32::MAX,|t|u32::from(t.own_done))].map(|v|(v,8)));
 
   d.header_label(24,"RUNTIME RX ROUTER SERVICE GAP / CALLS");let phases=self.elf_runtime_phases.summary();wire(24,2,&core::array::from_fn::<_,4,_>(|i|span(phases.map(|p|p[i]))));wire(24,3,&[self.elf_runtime_phases.calls[0],self.elf_runtime_phases.calls[1],u32::from(self.elf_runtime_phases.invalid)]);

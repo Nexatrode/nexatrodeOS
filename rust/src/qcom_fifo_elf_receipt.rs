@@ -121,10 +121,6 @@ bytes:Some(0),arm_calls:self.ring.io.elf_io_calls(),..Default::default()},
 /* ELF_TX4_IO_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-tx4-io-work")]
         {w.tx_work.last_rx_calls=self.ring.io.elf_io_calls();}
-/* ELF_WINDOW_COVERAGE_BEGIN */
-#[cfg(feature="sunfish-elf-window-coverage")]
-{w.tx_work.window_calls[1]=self.ring.io.ordinary_return_io_calls();}
-/* ELF_WINDOW_COVERAGE_END */
 /* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-admission-rx-work")]
@@ -138,6 +134,10 @@ bytes:Some(0),arm_calls:self.ring.io.elf_io_calls(),..Default::default()},
         // Accept only the normal decoder's generation/session-bound receipt.
         // A remote-intent number alone can be reused and is not an identity.
         if !matches!(event,Receive::Session(Event::ReplyRxDone(h))if *h==w.request){return;}
+/* ELF_WINDOW_COVERAGE_BEGIN */
+#[cfg(feature="sunfish-elf-window-coverage")]
+{w.tx_work.window_calls[1]=self.ring.io.ordinary_return_io_calls();}
+/* ELF_WINDOW_COVERAGE_END */
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         self.ring.io.elf_domain_finish();
