@@ -90,7 +90,11 @@ impl<I:Io> Adapter<I> {
 /* ELF_QUEUE_IO_COSTS_END */
 /* ELF_TX4_IO_WORK_BEGIN */
             #[cfg(feature="sunfish-elf-tx4-io-work")]
-            tx_work:ElfTransmitWork{bytes:Some(0),arm_calls:self.ring.io.elf_io_calls(),..Default::default()},
+            tx_work:ElfTransmitWork{/* ELF_WINDOW_COVERAGE_BEGIN */
+#[cfg(feature="sunfish-elf-window-coverage")]
+window_calls:[self.ring.io.ordinary_return_io_calls(),None],
+/* ELF_WINDOW_COVERAGE_END */
+bytes:Some(0),arm_calls:self.ring.io.elf_io_calls(),..Default::default()},
 /* ELF_TX4_IO_WORK_END */
 /* ELF_SAMPLES_BEGIN */
             #[cfg(feature="sunfish-elf-sample-callers")]
@@ -117,6 +121,10 @@ impl<I:Io> Adapter<I> {
 /* ELF_TX4_IO_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-tx4-io-work")]
         {w.tx_work.last_rx_calls=self.ring.io.elf_io_calls();}
+/* ELF_WINDOW_COVERAGE_BEGIN */
+#[cfg(feature="sunfish-elf-window-coverage")]
+{w.tx_work.window_calls[1]=self.ring.io.ordinary_return_io_calls();}
+/* ELF_WINDOW_COVERAGE_END */
 /* ELF_TX4_IO_WORK_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-admission-rx-work")]

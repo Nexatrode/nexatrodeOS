@@ -8,6 +8,9 @@ publish = false
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(mpss_glink_tests)', 'cfg(mpss_glink_transport_tests)'] }
 
 [features]
+# ELF_WINDOW_COVERAGE_BEGIN
+sunfish-elf-window-coverage = ["sunfish-elf-table-vectors", "sunfish-ordinary-return-work"]
+# ELF_WINDOW_COVERAGE_END
 # TX4_ORDINARY_CREDIT_BEGIN
 sunfish-tx4-ordinary-credit-turn = ["sunfish-tx4-credit-predecessors"]
 # TX4_ORDINARY_CREDIT_END

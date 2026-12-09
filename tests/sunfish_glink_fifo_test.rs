@@ -277,6 +277,10 @@ impl Io for Fake {
 /* ELF_TX4_IO_WORK_BEGIN */
     #[cfg(feature="sunfish-elf-tx4-io-work")]
     fn elf_io_calls(&self)->Option<[u32;4]>{self.0.borrow().elf_calls}
+/* ELF_WINDOW_COVERAGE_BEGIN */
+    #[cfg(feature="sunfish-elf-window-coverage")]
+    fn ordinary_return_io_calls(&self)->Option<[u32;4]>{self.0.borrow().elf_calls}
+/* ELF_WINDOW_COVERAGE_END */
 /* ELF_TX4_IO_WORK_END */
     #[cfg(feature = "sunfish-wlan-elf-phase-io")]
     fn elf_io_totals(&self) -> Option<[u64; 12]> {

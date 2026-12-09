@@ -12,7 +12,8 @@ class Source(unittest.TestCase):
    else:now=re.sub(r'/\* RECEIPT_OPERATIONS_BEGIN \*/\n.*?/\* RECEIPT_OPERATIONS_END \*/\n','',now,flags=re.S)
    self.assertEqual(now,old,name)
   for name in ['qcom_glink_fifo.rs','qcom_fifo_elf_receipt.rs','qcom_elf_sample_costs.rs','qcom_elf_checked_costs.rs','qcom_modem_owner.rs','sunfish_mpss_linux_transport_native.rs','sunfish_smmu.rs']:
-   self.assertEqual((ROOT/'rust/src'/name).read_bytes(),subprocess.check_output(['git','show',BASE+':rust/src/'+name],cwd=ROOT))
+   from sunfish_elf_window_coverage_source_test import without_coverage
+   self.assertEqual(without_coverage((ROOT/'rust/src'/name).read_text()).encode(),subprocess.check_output(['git','show',BASE+':rust/src/'+name],cwd=ROOT))
  def test_added_modules_vanish(self):
   from sunfish_elf_admission_domain_source_test import inverse
   for name in ['rust/src/qcom_elf_receipt_operations.rs','tests/sunfish_elf_receipt_operations_cases.rs']:self.assertEqual(inverse((ROOT/name).read_text()),'')

@@ -3,6 +3,11 @@
 use super::*;
 impl RuntimeDomain{
  pub(super)fn show_elf_admission_domain(&self,d:&Display,owner:&ModemOwner){
+/* ELF_WINDOW_COVERAGE_BEGIN */
+  #[cfg(feature="sunfish-elf-window-coverage")]
+  d.replace_line(1,"ELF WINDOW AND ADMISSION");
+  #[cfg(not(feature="sunfish-elf-window-coverage"))]
+/* ELF_WINDOW_COVERAGE_END */
   d.replace_line(1,"ELF ADMISSION PHASES");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);let span=|t|self.time_from_us(Some(0),t);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
@@ -24,11 +29,19 @@ impl RuntimeDomain{
   row(9,"TRIES OMIT RECEIPTS OMIT LAST FLAGS",&[window.map_or(u32::MAX,|w|w.attempts),window.map_or(u32::MAX,|w|w.ledger_omitted),window.map_or(u32::MAX,|w|w.receipt_count),window.map_or(u32::MAX,|w|w.receipt_omitted),window.and_then(|w|w.last_before_admission).map_or(u32::MAX,u32::from),window.map_or(u32::MAX,|w|w.flags)]);
   for i in 0..8{let a=window.and_then(|w|w.ledger[i]);d.header_label(10+i,"TRY AT SEQ WHY COUNT GATES / OWNERS");wire(10+i,2,&[age(a.and_then(|a|a.at)),a.map_or(u32::MAX,|a|a.sequence),a.map_or(u32::MAX,|a|u32::from(a.reason)),a.map_or(u32::MAX,|a|u32::from(a.count)),a.map_or(u32::MAX,|a|u32::from(a.gates))]);let left=a.and_then(|a|a.entries[0]);let right=a.and_then(|a|a.entries[1]);wire(10+i,3,&[left.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),left.map_or(u32::MAX,|v|v.remote_intent),right.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),right.map_or(u32::MAX,|v|v.remote_intent)]);}
   let receipt=owner.elf_domain_costs();let calls=|i:usize|tx.and_then(|t|t.arm_calls.zip(t.last_rx_calls)).and_then(|(a,b)|(a[i]!=u32::MAX&&b[i]!=u32::MAX).then(||b[i].checked_sub(a[i])).flatten());
+/* ELF_WINDOW_COVERAGE_BEGIN */
+  #[cfg(feature="sunfish-elf-window-coverage")]
+  let calls=|i:usize|tx.and_then(|t|t.window_call_delta()).map(|v|v[i]);
+/* ELF_WINDOW_COVERAGE_END */
   let coverage=receipt.is_some_and(|d|(0..4).try_fold(0u32,|n,i|n.checked_add(calls(i)?))==Some(d.operations));
   let sums=receipt.and_then(|d|{let sum=d.phases.into_iter().try_fold(0u64,u64::checked_add)?;let env=d.spans[0].checked_add(d.spans[2])?;Some([sum,env,env.checked_sub(sum)?])});
   let valid=coverage&&receipt.is_some_and(|d|d.valid()&&d.phases.into_iter().chain(d.spans).all(|n|span(Some(n))!=u32::MAX))&&sums.is_some_and(|s|s.into_iter().all(|n|span(Some(n))!=u32::MAX));
   d.header_label(18,"RCPT FAULT ASID ROUTE REGS SETUP TABLE");wire(18,2,&core::array::from_fn::<_,6,_>(|i|if valid{span(Some(receipt.unwrap().phases[i]))}else{u32::MAX}));wire(18,3,&receipt.map_or([u32::MAX;7],|d|[d.operations,u32::from(d.bad),u32::from(d.faults),u32::from(d.finished),u32::from(d.seen),u32::from(coverage),u32::from(valid)]));
   d.header_label(19,"RECEIPT PRE BODY POST SUM ENV GAP");let mut v=[u32::MAX;6];if valid{let d=receipt.unwrap();let sum=sums.unwrap();for i in 0..3{v[i]=span(Some(d.spans[i]));v[i+3]=span(Some(sum[i]));}}wire(19,2,&v);wire(19,3,&core::array::from_fn::<_,4,_>(|i|calls(i).unwrap_or(u32::MAX)));
+/* ELF_WINDOW_COVERAGE_BEGIN */
+  #[cfg(feature="sunfish-elf-window-coverage")]
+  {let raw=tx.and_then(|t|t.arm_calls.zip(t.last_rx_calls)).and_then(|(a,b)|{let mut n=0u32;for i in 0..4{if a[i]==u32::MAX||b[i]==u32::MAX{return None;}n=n.checked_add(b[i].checked_sub(a[i])?)?;}Some(n)});let aligned=tx.and_then(|t|t.window_call_delta()).and_then(|v|v.into_iter().try_fold(0u32,u32::checked_add));let gap=tx.and_then(|t|t.unprofiled_call_delta());wire(19,3,&[calls(0).unwrap_or(u32::MAX),calls(1).unwrap_or(u32::MAX),calls(2).unwrap_or(u32::MAX),calls(3).unwrap_or(u32::MAX),raw.unwrap_or(u32::MAX),aligned.unwrap_or(u32::MAX),gap.and_then(|v|v.into_iter().try_fold(0u32,u32::checked_add)).unwrap_or(u32::MAX),u32::from(coverage)]);wire(22,3,&gap.unwrap_or([u32::MAX;4]));}
+/* ELF_WINDOW_COVERAGE_END */
   let f=owner.elf_reply_fifo();let b=f.and_then(|f|f.fifo.completion);
   row(20,"ELF READ ABS VIS AHEAD CORE OWNER",&[age(f.and_then(|f|f.fifo.peer_tail_at)),age(b.and_then(|b|b.last_absent)),age(b.and_then(|b|b.first_visible)),b.and_then(|b|b.bytes_ahead).unwrap_or(u32::MAX),age(f.and_then(|f|f.core_done_at)),age(e.and_then(|e|e.done))]);
   row(21,"POST PUB RX N OMIT FIN BAD NOCLK OVER",&[rx.map_or(u32::MAX,|w|w.count),rx.map_or(u32::MAX,|w|w.omitted),rx.map_or(u32::MAX,|w|u32::from(w.finished)),rx.map_or(u32::MAX,|w|w.unparsed),rx.map_or(u32::MAX,|w|w.unknown_samples),rx.map_or(u32::MAX,|w|u32::from(w.overflow))]);

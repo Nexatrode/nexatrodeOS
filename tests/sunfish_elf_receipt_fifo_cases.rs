@@ -125,11 +125,27 @@ fn sent(a:&mut Adapter<Fake>,peer:&Fake)->u32 {
 #[test]fn elf_tx_work_complete_wire_io_parity(){let(mut a,peer,h)=pending(false,4096);let intent=sent(&mut a,&peer);peer.take_tx();advertised(&mut a,&peer);peer.push(&control(13,0,0));peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));println!("ELF_TX_WORK_IO {:?}",peer.log());println!("ELF_TX_WORK_WIRE {:?}",peer.take_tx());}
 #[cfg(feature="sunfish-elf-tx4-io-work")]
 #[test]fn elf_tx_work_positive_counter_snapshots_bind_arm_write_rx_and_freeze(){
- let(mut a,peer,h)=pending(true,4096);peer.0.borrow_mut().elf_calls=Some([10,20,30,40]);let intent=sent(&mut a,&peer);peer.take_tx();assert_eq!(a.elf_transmit_work().unwrap().arm_calls,Some([10,20,30,40]));
+ let(mut a,peer,h)=pending(true,4096);peer.0.borrow_mut().elf_calls=Some([10,20,30,40]);let intent=sent(&mut a,&peer);peer.take_tx();assert_eq!(a.elf_transmit_work().unwrap().arm_calls,Some([10,20,30,40]));/* ELF_WINDOW_COVERAGE_BEGIN */
+#[cfg(feature="sunfish-elf-window-coverage")]
+assert_eq!(a.elf_transmit_work().unwrap().window_calls,[Some([10,20,30,40]),None]);
+/* ELF_WINDOW_COVERAGE_END */
+
  let log=peer.log();let _=a.elf_transmit_work();assert_eq!(peer.log(),log,"getter is CPU-only");peer.0.borrow_mut().elf_calls=Some([11,22,33,44]);advertised(&mut a,&peer);assert_eq!(a.elf_transmit_work().unwrap().records[0].unwrap().calls,Some([11,22,33,44]));
- peer.0.borrow_mut().elf_calls=Some([13,26,39,52]);peer.push(&control(13,0,0));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert_eq!(a.elf_transmit_work().unwrap().last_rx_calls,Some([13,26,39,52]));
- peer.0.borrow_mut().elf_calls=Some([17,34,51,68]);peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));assert_eq!(a.elf_transmit_work().unwrap().last_rx_calls,Some([17,34,51,68]));
- peer.0.borrow_mut().elf_calls=Some([19,38,57,76]);peer.push(&control(13,0,0));a.poll_receive(1).unwrap();advertised(&mut a,&peer);let w=a.elf_transmit_work().unwrap();assert_eq!((w.arm_calls,w.last_rx_calls,w.count),(Some([10,20,30,40]),Some([17,34,51,68]),1));
+ peer.0.borrow_mut().elf_calls=Some([13,26,39,52]);peer.push(&control(13,0,0));assert_eq!(a.poll_receive(1),Ok(Receive::ReadNotification));assert_eq!(a.elf_transmit_work().unwrap().last_rx_calls,Some([13,26,39,52]));/* ELF_WINDOW_COVERAGE_BEGIN */
+#[cfg(feature="sunfish-elf-window-coverage")]
+assert_eq!(a.elf_transmit_work().unwrap().window_calls,[Some([10,20,30,40]),Some([13,26,39,52])]);
+/* ELF_WINDOW_COVERAGE_END */
+
+ peer.0.borrow_mut().elf_calls=Some([17,34,51,68]);peer.push(&control(14,2,intent));assert_eq!(a.poll_receive(1),Ok(Receive::Session(Event::ReplyRxDone(h))));assert_eq!(a.elf_transmit_work().unwrap().last_rx_calls,Some([17,34,51,68]));/* ELF_WINDOW_COVERAGE_BEGIN */
+#[cfg(feature="sunfish-elf-window-coverage")]
+assert_eq!(a.elf_transmit_work().unwrap().window_calls,[Some([10,20,30,40]),Some([17,34,51,68])]);
+/* ELF_WINDOW_COVERAGE_END */
+
+ peer.0.borrow_mut().elf_calls=Some([19,38,57,76]);peer.push(&control(13,0,0));a.poll_receive(1).unwrap();advertised(&mut a,&peer);let w=a.elf_transmit_work().unwrap();assert_eq!((w.arm_calls,w.last_rx_calls,w.count),(Some([10,20,30,40]),Some([17,34,51,68]),1));/* ELF_WINDOW_COVERAGE_BEGIN */
+#[cfg(feature="sunfish-elf-window-coverage")]
+assert_eq!(w.window_calls,[Some([10,20,30,40]),Some([17,34,51,68])]);
+/* ELF_WINDOW_COVERAGE_END */
+
 }
 #[cfg(feature="sunfish-elf-tx4-io-work")]
 #[test]fn elf_tx_work_full_fifo_does_not_count_blocked_packet(){
