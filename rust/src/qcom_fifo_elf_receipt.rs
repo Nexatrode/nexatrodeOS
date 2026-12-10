@@ -83,6 +83,10 @@ impl<I:Io> Adapter<I> {
         // Reuse the successful checked writer's validated cursor pair.
         let unread=ring_distance(self.ring.words[2],self.ring.words[3],length);
         let at=self.ring.first_server_check_clock.map(|clock|clock());
+/* ELF_QUEUED_WORK_BEGIN */
+        #[cfg(feature="sunfish-elf-queued-work")]
+        self.finish_elf_queued_work(request,at,self.ring.first_server_check_clock);
+/* ELF_QUEUED_WORK_END */
         self.ring.elf_reply=Some(ElfReplyWatch {
 /* ELF_QUEUE_IO_COSTS_BEGIN */
             #[cfg(feature="sunfish-elf-queue-io-costs")]

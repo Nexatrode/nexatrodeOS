@@ -2320,6 +2320,10 @@ impl<I: Io> Owner<I> {
 /* ELF_ADMISSION_DOMAIN_BEGIN */
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
     pub fn elf_admission_domain_summary(&self)->Option<fifo::AdmissionDomainSummary>{self.adapter.elf_admission_domain_summary()}
+/* ELF_QUEUED_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-queued-work")]
+    pub fn elf_queued_work(&self)->Option<&fifo::QueuedWork>{self.adapter.elf_queued_work()}
+/* ELF_QUEUED_WORK_END */
 /* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
 /* ELF_ADMISSION_RX_WORK_BEGIN */

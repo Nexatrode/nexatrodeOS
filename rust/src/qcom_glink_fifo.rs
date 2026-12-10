@@ -1292,6 +1292,12 @@ pub use registry_domain_costs::RegistryDomainCosts;
 pub use admission_domain::{AdmissionDomainCosts,AdmissionDomainSummary};
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
 #[path="qcom_fifo_elf_admission_domain.rs"]mod admission_domain_watch;
+/* ELF_QUEUED_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-queued-work")]
+#[path="qcom_elf_queued_work.rs"]mod queued_work;
+#[cfg(feature="sunfish-elf-queued-work")]
+pub use queued_work::{QueuedWork,Snapshot as QueuedSnapshot};
+/* ELF_QUEUED_WORK_END */
 /* ELF_ADMISSION_DOMAIN_END */
 /// Counter-only snapshots around queueing and first writer/arming. No device reads.
 #[cfg(feature = "sunfish-registry-prearm-io-trace")]
