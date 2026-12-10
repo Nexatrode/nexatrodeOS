@@ -26,4 +26,29 @@ fn elf_admission_domain_adapter_binds_marker_and_native_clock_sources(){
  fn a()->u64{100}fn b()->u64{200}
  for reset in [false,true]{let(s,h)=admission_pending();let(mut adapter,p)=attach(s,0);p.0.borrow_mut().admission_clock=Some(a);p.0.borrow_mut().elf_calls=Some([0;4]);p.0.borrow_mut().elf_cost_values=Some(Some([0;12]));adapter.set_registry_ack_clock(a);adapter.begin_elf_admission_domain(h,Some(1),Some(a));let reply=crate::qcom_servreg::respond(crate::qcom_servreg::Query{service_name:b"kernel/elf_loader",domain_offset:0});adapter.queue_reply(1,&h,core::Reply::Success{optional_tlvs:reply.optional_tlvs()}).unwrap();adapter.finish_elf_admission_domain(h,Some(10),Some(a));if reset{p.0.borrow_mut().observation.generation=2;adapter.reset_after_transport_reset(2).unwrap();assert!(adapter.elf_queued_work().is_none());adapter.finish_elf_queued_work(h,Some(99),Some(a));assert!(adapter.elf_queued_work().is_none());continue;}adapter.set_registry_ack_clock(b);adapter.observe_elf_reply(&h);for _ in 0..40{adapter.publish_next(1).unwrap();p.take_tx();if adapter.session.reply_fully_published(&h){break;}}let q=adapter.elf_queued_work().unwrap();assert!(q.finished);assert!(!q.compatible);assert_eq!(q.calls(),Some([0;4]));assert_eq!(q.summary(),None);}
 }
+
+#[cfg(feature="sunfish-elf-queued-work")]
+struct IndependentQueuedIo{inner:Fake,all:std::rc::Rc<std::cell::Cell<[u32;4]>>}
+#[cfg(feature="sunfish-elf-queued-work")]
+impl Io for IndependentQueuedIo{
+ fn ordinary_return_io_calls(&self)->Option<[u32;4]>{Some(self.all.get())}
+ fn elf_io_calls(&self)->Option<[u32;4]>{self.inner.elf_io_calls()}
+ fn elf_io_totals(&self)->Option<[u64;12]>{self.inner.elf_io_totals()}
+ fn elf_admission_domain_clock(&self)->Option<fn()->u64>{self.inner.elf_admission_domain_clock()}
+ fn observe(&mut self)->Result<Observation,Fault>{self.inner.observe()}
+ fn descriptor(&mut self,w:usize)->Result<u32,Fault>{self.inner.descriptor(w)}
+ fn cursor_snapshot(&mut self)->Result<(Option<usize>,[u32;8]),Fault>{self.inner.cursor_snapshot()}
+ fn read_rx(&mut self,o:usize,b:&mut[u8])->Result<(),Fault>{self.inner.read_rx(o,b)}
+ fn read_tx(&mut self,o:usize,b:&mut[u8])->Result<(),Fault>{self.inner.read_tx(o,b)}
+ fn write_tx(&mut self,o:usize,b:&[u8])->Result<(),Fault>{self.inner.write_tx(o,b)}
+ fn store_tx_head(&mut self,v:u32)->Result<(),Fault>{self.inner.store_tx_head(v)}
+ fn store_rx_tail(&mut self,v:u32)->Result<(),Fault>{self.inner.store_rx_tail(v)}
+ fn barrier(&mut self,b:Barrier)->Result<(),Fault>{self.inner.barrier(b)}
+ fn notify_peer(&mut self)->Result<(),Fault>{self.inner.notify_peer()}
+}
+#[cfg(feature="sunfish-elf-queued-work")]
+#[test]fn queued_work_independent_getters_paused_profile_at_exact_publication(){
+ fn tick()->u64{100}
+ for wrap in [0,0x3ff8]{let(s,h)=admission_pending();let p=Fake::new(wrap,wrap);let all=std::rc::Rc::new(std::cell::Cell::new([10,20,30,40]));let io=IndependentQueuedIo{inner:p.clone(),all:all.clone()};let mut a=Adapter::attach(io,crate::session(),1).unwrap();a.session=s;a.set_registry_ack_clock(tick);p.0.borrow_mut().admission_clock=Some(tick);p.0.borrow_mut().elf_calls=Some([1,2,3,4]);p.0.borrow_mut().elf_cost_values=Some(Some([0;12]));a.begin_elf_admission_domain(h,Some(1),Some(tick));let reply=crate::qcom_servreg::respond(crate::qcom_servreg::Query{service_name:b"kernel/elf_loader",domain_offset:0});a.queue_reply(1,&h,core::Reply::Success{optional_tlvs:reply.optional_tlvs()}).unwrap();p.clear();a.finish_elf_admission_domain(h,Some(10),Some(tick));assert!(p.log().is_empty(),"counter snapshots perform no physical IO");all.set([12,23,34,45]);p.0.borrow_mut().elf_calls=Some([2,3,4,5]);let mut costs=[0;12];costs[..4].copy_from_slice(&[7,11,13,17]);p.0.borrow_mut().elf_cost_values=Some(Some(costs));a.observe_elf_reply(&h);for _ in 0..40{a.publish_next(1).unwrap();p.take_tx();if a.session.reply_fully_published(&h){break;}}let q=a.elf_queued_work().unwrap();assert!(q.finished);assert_eq!(q.calls(),Some([2,3,4,5]));assert_eq!(q.profile_calls(),Some([1;4]));assert_eq!(q.gap(),Some([1,2,3,4]));assert!(!q.covered());assert_eq!(q.times(),None);assert_eq!(q.summary(),None);}
+}
 /* ELF_QUEUED_WORK_END */

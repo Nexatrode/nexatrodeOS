@@ -40,7 +40,11 @@ impl RuntimeDomain{
   #[cfg(feature="sunfish-elf-queued-work")]
   if i>0&&i<7{continue;}
 /* ELF_QUEUED_WORK_END */
-let a=window.and_then(|w|w.ledger[i]);d.header_label(10+i,"TRY AT SEQ WHY COUNT GATES / OWNERS");wire(10+i,2,&[age(a.and_then(|a|a.at)),a.map_or(u32::MAX,|a|a.sequence),a.map_or(u32::MAX,|a|u32::from(a.reason)),a.map_or(u32::MAX,|a|u32::from(a.count)),a.map_or(u32::MAX,|a|u32::from(a.gates))]);let left=a.and_then(|a|a.entries[0]);let right=a.and_then(|a|a.entries[1]);wire(10+i,3,&[left.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),left.map_or(u32::MAX,|v|v.remote_intent),right.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),right.map_or(u32::MAX,|v|v.remote_intent)]);}
+let a=window.and_then(|w|w.ledger[i]);/* ELF_QUEUED_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-queued-work")]
+let a=if i==7{window.and_then(|w|w.ledger.iter().rev().flatten().next()).copied()}else{a};
+/* ELF_QUEUED_WORK_END */
+d.header_label(10+i,"TRY AT SEQ WHY COUNT GATES / OWNERS");wire(10+i,2,&[age(a.and_then(|a|a.at)),a.map_or(u32::MAX,|a|a.sequence),a.map_or(u32::MAX,|a|u32::from(a.reason)),a.map_or(u32::MAX,|a|u32::from(a.count)),a.map_or(u32::MAX,|a|u32::from(a.gates))]);let left=a.and_then(|a|a.entries[0]);let right=a.and_then(|a|a.entries[1]);wire(10+i,3,&[left.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),left.map_or(u32::MAX,|v|v.remote_intent),right.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),right.map_or(u32::MAX,|v|v.remote_intent)]);}
   let receipt=owner.elf_domain_costs();let calls=|i:usize|tx.and_then(|t|t.arm_calls.zip(t.last_rx_calls)).and_then(|(a,b)|(a[i]!=u32::MAX&&b[i]!=u32::MAX).then(||b[i].checked_sub(a[i])).flatten());
 /* ELF_WINDOW_COVERAGE_BEGIN */
   #[cfg(feature="sunfish-elf-window-coverage")]
