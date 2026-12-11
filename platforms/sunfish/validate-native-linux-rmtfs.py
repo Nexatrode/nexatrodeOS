@@ -20,7 +20,7 @@ base.PROFILE['rmtfs_scm']=(None,0x77301000,0x1000,'rw',False)
 base.EXTRA_PHYSICAL_SYMBOLS+=('native_rmtfs','rmtfs_scm')
 base.EXTRA_GUARD_PAGES+=(0x77000000,0x77201000,0x77300000,0x77302000)
 base.CONTIGUOUS_PRIVATE_REGIONS+=('rmtfs_scm',)
-REFERENCE=ROOT/'.cache/sunfish-mobian-comparison/artifacts/sm7150-google-sunfish.dtb'
+REFERENCE=ROOT/'.wifi/evidence/sunfish-mobian-comparison/artifacts/sm7150-google-sunfish.dtb'
 REFERENCE_SHA='4254865b9f6b71d4f9ff0edd76c5ffdccb3a5fb08562b8b6549c5f0f305f752d'
 
 def audit(system,model,report,dtbs=(),reference=REFERENCE):
