@@ -1,8 +1,16 @@
 /* ELF_RETRY_WORK_BEGIN */
 //! Passive retry boundaries and revalidation attribution, separate from authority.
 use super::*;
+/* ELF_PUBLICATION_RECEIPT_BEGIN */
+#[cfg(feature="sunfish-elf-publication-receipt")]
+#[path="pixel_mpss_elf_publication_receipt.rs"]mod publication_receipt_view;
+/* ELF_PUBLICATION_RECEIPT_END */
 impl RuntimeDomain{
  pub(super)fn show_elf_retry_work(&self,d:&Display,owner:&ModemOwner){
+/* ELF_PUBLICATION_RECEIPT_BEGIN */
+#[cfg(feature="sunfish-elf-publication-receipt")]
+  {self.show_elf_publication_receipt(d,owner);return;}
+/* ELF_PUBLICATION_RECEIPT_END */
   d.replace_line(1,"ELF RETRY AND REVALIDATE");
   let age=|t|self.time_from_us(Some(self.runtime_started),t);let span=|t|self.time_from_us(Some(0),t);
   let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};

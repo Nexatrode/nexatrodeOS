@@ -2,6 +2,8 @@ from pathlib import Path
 import re,subprocess,tarfile,io,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='cc9e87348113a9192d4335480a048960ad83ddf7'
 def without_retry(s):
+ from sunfish_elf_publication_receipt_source_test import without_publication_receipt
+ s=without_publication_receipt(s)
  s=re.sub(r'/\* ELF_RETRY_WORK_BEGIN \*/\n.*?/\* ELF_RETRY_WORK_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ELF_RETRY_WORK_BEGIN\n.*?# ELF_RETRY_WORK_END\n','',s,flags=re.S)
 class Source(unittest.TestCase):
