@@ -2,6 +2,8 @@ from pathlib import Path
 import re,io,tarfile,subprocess,tomllib,unittest
 ROOT=Path(__file__).resolve().parents[1];BASE='f028124d6ef28bc352f3e3dbb751086a3183d6db'
 def without_queue(s):
+ from sunfish_elf_retry_work_source_test import without_retry
+ s=without_retry(s)
  s=re.sub(r'/\* ELF_QUEUED_WORK_BEGIN \*/\n.*?/\* ELF_QUEUED_WORK_END \*/\n','',s,flags=re.S)
  return re.sub(r'# ELF_QUEUED_WORK_BEGIN\n.*?# ELF_QUEUED_WORK_END\n','',s,flags=re.S)
 class Source(unittest.TestCase):

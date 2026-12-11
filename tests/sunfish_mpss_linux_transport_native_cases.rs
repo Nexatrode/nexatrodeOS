@@ -574,3 +574,7 @@ fn elf_window_native_disabled_profile_sample_accounts_for_exact_three_operations
  assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(unsafe{apcs.read()},door);assert_eq!(peer.free_lock(),0);});
 }
 /* ELF_WINDOW_COVERAGE_END */
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+#[path="sunfish_elf_retry_work_native_cases.rs"]mod retry_work;
+/* ELF_RETRY_WORK_END */

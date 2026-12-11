@@ -10,6 +10,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mpss_smp2p_tests)', 'cfg(m
 [features]
 # ELF_QUEUED_WORK_BEGIN
 sunfish-elf-queued-work = ["sunfish-elf-window-coverage"]
+# ELF_RETRY_WORK_BEGIN
+sunfish-elf-retry-work = ["sunfish-elf-queued-work"]
+# ELF_RETRY_WORK_END
 # ELF_QUEUED_WORK_END
 # ELF_WINDOW_COVERAGE_BEGIN
 sunfish-elf-window-coverage = ["sunfish-elf-table-vectors", "sunfish-ordinary-return-work"]

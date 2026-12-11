@@ -1,8 +1,16 @@
 /* ELF_ADMISSION_DOMAIN_BEGIN */
 //! Read-only early admission and independent receipt costs. No transport decisions.
 use super::*;
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+#[path="pixel_mpss_elf_retry_work.rs"]mod retry_view;
+/* ELF_RETRY_WORK_END */
 impl RuntimeDomain{
  pub(super)fn show_elf_admission_domain(&self,d:&Display,owner:&ModemOwner){
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+  {self.show_elf_retry_work(d,owner);return;}
+/* ELF_RETRY_WORK_END */
 /* ELF_WINDOW_COVERAGE_BEGIN */
   #[cfg(feature="sunfish-elf-window-coverage")]
 /* ELF_QUEUED_WORK_BEGIN */

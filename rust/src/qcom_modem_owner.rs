@@ -2323,6 +2323,10 @@ impl<I: Io> Owner<I> {
 /* ELF_QUEUED_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-queued-work")]
     pub fn elf_queued_work(&self)->Option<&fifo::QueuedWork>{self.adapter.elf_queued_work()}
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+    pub fn elf_retry_work(&self)->Option<&fifo::ElfRetryWork>{self.adapter.elf_retry_work()}
+/* ELF_RETRY_WORK_END */
 /* ELF_QUEUED_WORK_END */
 /* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */

@@ -2,7 +2,11 @@
 //! CPU-only identity watch; it owns no transport lease and changes no scheduler.
 use super::*;
 #[derive(Clone,Copy,Debug)]
-pub(super)struct Watch{/* ELF_QUEUED_WORK_BEGIN */
+pub(super)struct Watch{/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+work:ElfRetryWork,
+/* ELF_RETRY_WORK_END */
+/* ELF_QUEUED_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-queued-work")]
 queued:Option<QueuedWork>,
 /* ELF_QUEUED_WORK_END */
@@ -11,7 +15,11 @@ impl<I:Io> Adapter<I>{
  pub fn begin_elf_admission_domain(&mut self,request:core::RequestHandle,at:Option<u64>,clock:Option<fn()->u64>){
   if self.ring.elf_admission_domain.is_some()||self.session.elf_admission_domain_state(request)!=Some(false){return;}
   self.ring.io.elf_admission_domain_begin();
-  self.ring.elf_admission_domain=Some(Watch{/* ELF_QUEUED_WORK_BEGIN */
+  self.ring.elf_admission_domain=Some(Watch{/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+work:ElfRetryWork::default(),
+/* ELF_RETRY_WORK_END */
+/* ELF_QUEUED_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-queued-work")]
 queued:None,
 /* ELF_QUEUED_WORK_END */
@@ -46,3 +54,27 @@ impl<I:Io> Adapter<I>{
  }
 }
 /* ELF_QUEUED_WORK_END */
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+impl<I:Io> Adapter<I>{
+ pub fn elf_retry_work(&self)->Option<&ElfRetryWork>{self.ring.elf_admission_domain.as_ref().map(|w|&w.work)}
+ pub(super)fn record_elf_retry_attempt(&mut self,request:core::RequestHandle){
+  if !self.ring.elf_admission_domain.as_ref().is_some_and(|w|w.request==request&&!w.finished){return;}
+  let Some(s)=self.session.elf_window_trace().and_then(|w|w.admitted.or(w.last_failure))else{return;};
+  let calls=self.ring.io.elf_admission_domain_calls();
+  let checked=self.ring.io.elf_admission_domain_costs().filter(|d|d.seen&&!d.bad&&!d.faults&&calls.and_then(|c|c.into_iter().try_fold(0u32,u32::checked_add))==Some(d.operations)).and_then(|d|d.spans.into_iter().try_fold(0u64,u64::checked_add));
+  self.ring.elf_admission_domain.as_mut().unwrap().work.record(ElfRetryAttempt{sequence:s.sequence,at:s.at,reason:s.reason,gates:s.gates,calls,checked});
+ }
+ pub(super)fn begin_elf_retry_revalidate(&self)->Option<(core::RequestHandle,usize,ElfRetryCounters)>{
+  let w=self.ring.elf_admission_domain.as_ref()?;
+  let stage=if !w.finished{0}else if w.queued.as_ref().is_some_and(|q|!q.finished){1}else{return None;};
+  Some((w.request,stage,ElfRetryCounters{all:self.ring.io.ordinary_return_io_calls(),profile:self.ring.io.elf_io_calls()}))
+ }
+ pub(super)fn finish_elf_retry_revalidate(&mut self,before:Option<(core::RequestHandle,usize,ElfRetryCounters)>,site:[u32;2],failed:bool){
+  let Some((request,stage,first))=before else{return;};
+  let Some((current,current_stage,last))=self.begin_elf_retry_revalidate()else{return;};
+  if current!=request||stage!=current_stage{return;}
+  self.ring.elf_admission_domain.as_mut().unwrap().work.revalidate(stage,first,last,site,failed);
+ }
+}
+/* ELF_RETRY_WORK_END */

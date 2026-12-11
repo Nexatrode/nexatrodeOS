@@ -3637,6 +3637,11 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         reply: Reply<'_>,
     ) -> Result<(), Error> {
         self.gate(generation)?;
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+        {let result=self.session.queue_reply(handle,reply);self.record_elf_retry_attempt(*handle);result?;}
+#[cfg(not(feature="sunfish-elf-retry-work"))]
+/* ELF_RETRY_WORK_END */
         self.session.queue_reply(handle, reply)?;
         #[cfg(feature = "sunfish-registry-prearm-io-trace")]
         if self.ring.prearm_io.is_none() && self.session.registry_prearm_queue_matches(handle) {
@@ -3658,6 +3663,11 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         reply: Reply<'_>,
     ) -> Result<(), Error> {
         self.gate(generation)?;
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+        {let result=self.session.queue_elf_third_reply(handle,reply);self.record_elf_retry_attempt(*handle);result?;}
+#[cfg(not(feature="sunfish-elf-retry-work"))]
+/* ELF_RETRY_WORK_END */
         self.session.queue_elf_third_reply(handle, reply)?;
         #[cfg(feature = "sunfish-registry-prearm-io-trace")]
         if self.ring.prearm_io.is_none() && self.session.registry_prearm_queue_matches(handle) {
@@ -3754,6 +3764,11 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     /// Read-only lifecycle/cursor check for the serialized IRQ owner.
     #[cfg_attr(feature="sunfish-wrq-post-return-callers",track_caller)]
     pub fn revalidate(&mut self, generation: u64) -> Result<(), Error> {
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+        {let before=self.begin_elf_retry_revalidate();let site=SampleSite::caller();let result=self.gate(generation);self.finish_elf_retry_revalidate(before,[site.file,site.line],result.is_err());return result;}
+#[cfg(not(feature="sunfish-elf-retry-work"))]
+/* ELF_RETRY_WORK_END */
         self.gate(generation)
     }
 
@@ -6207,3 +6222,9 @@ impl<I:Io> Adapter<I>{
  pub fn enable_elf_second_grant_return(&mut self){self.session.enable_elf_second_grant_return();}
 }
 /* ELF_SECOND_END */
+/* ELF_RETRY_WORK_BEGIN */
+#[cfg(feature="sunfish-elf-retry-work")]
+#[path="qcom_elf_retry_work.rs"]mod retry_work;
+#[cfg(feature="sunfish-elf-retry-work")]
+pub use retry_work::{RetryWork as ElfRetryWork,Attempt as ElfRetryAttempt,Counters as ElfRetryCounters};
+/* ELF_RETRY_WORK_END */
