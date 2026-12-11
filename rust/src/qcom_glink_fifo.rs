@@ -3766,7 +3766,7 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     pub fn revalidate(&mut self, generation: u64) -> Result<(), Error> {
 /* ELF_RETRY_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-retry-work")]
-        {let before=self.begin_elf_retry_revalidate();let site=SampleSite::caller();let result=self.gate(generation);self.finish_elf_retry_revalidate(before,[site.file,site.line],result.is_err());return result;}
+        {let before=self.begin_elf_retry_revalidate(generation);let site=SampleSite::caller();let result=self.gate(generation);self.finish_elf_retry_revalidate(before,[site.file,site.line],result.is_err());return result;}
 #[cfg(not(feature="sunfish-elf-retry-work"))]
 /* ELF_RETRY_WORK_END */
         self.gate(generation)
