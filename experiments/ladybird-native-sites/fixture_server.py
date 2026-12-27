@@ -452,9 +452,13 @@ window.addEventListener('load',()=>{
     const cancelled=new XMLHttpRequest(),cancelEvents=[];
     cancelled.addEventListener('abort',()=>cancelEvents.push('abort'));
     cancelled.addEventListener('loadend',()=>cancelEvents.push('loadend'));
-    cancelled.onloadend=()=>{
-     const abortOk=cancelled.readyState===0&&cancelled.status===0&&cancelEvents.join(',')==='abort,loadend';
-     check('xhr-abort',abortOk,JSON.stringify([cancelled.readyState,cancelled.status,cancelEvents]));
+    // abort() dispatches loadend in DONE, then resets to UNSENT before returning.
+    let endState;
+    cancelled.onloadend=()=>{endState=cancelled.readyState;};
+    cancelled.open('GET','/xhr-native-response.txt');cancelled.send();cancelled.abort();
+    {
+     const abortOk=endState===4&&cancelled.readyState===0&&cancelled.status===0&&cancelEvents.join(',')==='abort,loadend';
+     check('xhr-abort',abortOk,JSON.stringify([endState,cancelled.readyState,cancelled.status,cancelEvents]));
      const recovery=new XMLHttpRequest();recovery.onload=()=>{
       const recoveryOk=recovery.status===200&&recovery.responseText==='XHR GET response';
       check('xhr-after-abort',recoveryOk,JSON.stringify([recovery.status,recovery.responseText]));
@@ -474,8 +478,7 @@ window.addEventListener('load',()=>{
       timed.open('GET','/xhr-native-slow.txt');timed.send();
      };recovery.onerror=()=>check('xhr-after-abort',false,'network error');
      recovery.open('GET','/xhr-native-response.txt');recovery.send();
-    };
-    cancelled.open('GET','/xhr-native-response.txt');cancelled.send();cancelled.abort();
+    }
    };json.onerror=()=>check('xhr-response-type-json',false,'network error');
    json.open('GET','/xhr-native-json.json');json.send();
   };

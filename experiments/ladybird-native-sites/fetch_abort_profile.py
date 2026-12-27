@@ -16,6 +16,16 @@ def adapt_abort(source: str) -> str:
     }
 """
     source = source.replace(marker, marker + "\n" + cancellation, 1)
+    # XHR timeout and open() use terminate(), not abort(). Mark the controller
+    # first so a synchronous stop cannot deliver a late successful response.
+    terminated = "    m_state = State::Terminated;"
+    assert source.count(terminated) == 1
+    source = source.replace(terminated, terminated + """
+    if (m_pending_request) {
+        auto request = move(m_pending_request);
+        request->stop();
+    }
+""", 1)
     pending_marker = "    m_pending_request = request;"
     assert source.count(pending_marker) == 1
     return source.replace(pending_marker, pending_marker + '\n    printf("NFETCH|CONTROLLER-SET-REQUEST|present=%u\\n", request ? 1 : 0);', 1)

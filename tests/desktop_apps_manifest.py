@@ -73,6 +73,14 @@ def validate(path, directory, browser=False, ladybird=False, browser_storage=Fal
     if browser:
         frontend='ladybird_web' if ladybird else 'native_browser'
         expected=({'browser_frame','browser_heap','browser_gc_pool','browser_vm_stack','browser_input','browser_request','browser_response','ladybird_frame','image_decode_slot'} if ladybird else {'browser_frame','browser_heap','browser_input','browser_request','browser_response'})
+        if ladybird:
+            expected.add('https_upload')
+            assert int(system.find("memory_region[@name='https_upload']").get('size'),0)==16384
+            for owner,access in ((frontend,'rw'),('browser_https','r')):
+                upload=domains[owner].find("map[@mr='https_upload']")
+                assert upload.get('perms')==access and upload.get('setvar_vaddr')=='https_upload'
+            if locked:
+                assert 'https_upload' in maps('desktop_manager')
         if browser_storage:
             expected.add('browser_transfer')
             assert locked, 'encrypted browser storage requires the wrapped lock profile'

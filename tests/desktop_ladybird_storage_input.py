@@ -51,9 +51,9 @@ def validate_checks(output, labels):
     if "LADYBIRD|FAIL|" in output or "MON|ERROR" in output:
         raise AssertionError("browser runtime failed: " + output[-2500:])
     for label in labels:
+        if re.search(r"NHTTPS\|CHECK\|" + re.escape(label) + r"\|ok=0", output):
+            raise AssertionError(f"browser check failed: {label}: {output[-2500:]}")
         if not re.search(r"NHTTPS\|CHECK\|" + re.escape(label) + r"\|ok=1(?:\r?\n|$)", output):
-            if re.search(r"NHTTPS\|CHECK\|" + re.escape(label) + r"\|ok=0", output):
-                raise AssertionError(f"browser check failed: {label}: {output[-2500:]}")
             raise AssertionError(f"missing browser check: {label}: {output[-2500:]}")
     return tuple(labels)
 
@@ -70,6 +70,7 @@ def navigate_checked(driver, path, labels, timeout=60):
     start = driver.address(path)
     wait_checks(driver, start, labels, timeout)
     driver.idle(start)
+    validate_checks(driver.output()[start:], labels)
     return start
 
 

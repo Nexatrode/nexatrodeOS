@@ -26,6 +26,10 @@ void FetchController::abort(JS::Realm& realm, Optional<JS::Value> error)
     m_state = State::Aborted;
     save_abort_reason(realm, error);
 }
+void FetchController::terminate()
+{
+    m_state = State::Terminated;
+}
 '''
 
         adapted = adapt_abort(source)
@@ -35,6 +39,9 @@ void FetchController::abort(JS::Realm& realm, Optional<JS::Value> error)
         self.assertIn("NFETCH|CONTROLLER-ABORT", adapted)
         self.assertIn("NFETCH|CONTROLLER-SET-REQUEST", adapted)
         self.assertIn("save_abort_reason(realm, error);", adapted)
+        terminate = adapted.split("m_state = State::Terminated;", 1)[1]
+        self.assertIn("auto request = move(m_pending_request);", terminate)
+        self.assertIn("request->stop();", terminate)
 
 
 if __name__ == "__main__":

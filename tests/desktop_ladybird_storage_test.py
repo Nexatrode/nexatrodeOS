@@ -148,6 +148,11 @@ class LadybirdStorageDesktopTest(unittest.TestCase):
         self.assertEqual(system.find("memory_region[@name='browser_transfer']").get('size'),
                          '0x1000')
         frontend = pd('ladybird_web')
+        self.assertEqual(system.find("memory_region[@name='https_upload']").get('size'), '0x4000')
+        for domain, access in ((frontend, 'rw'), (pd('browser_https'), 'r')):
+            upload = domain.find("map[@mr='https_upload']")
+            self.assertEqual(upload.get('perms'), access)
+            self.assertEqual(upload.get('setvar_vaddr'), 'https_upload')
         self.assertEqual(frontend.find("map[@mr='browser_transfer']").get('perms'), 'rw')
         self.assertEqual(frontend.find("map[@mr='browser_transfer']").get('setvar_vaddr'),
                          'browser_transfer')

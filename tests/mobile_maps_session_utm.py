@@ -560,6 +560,22 @@ def main():
             until(lambda:serial_marker('NHTTPS|CHECK|module-script-sri|ok=1',trace()[integrity_start:]),60,awake=True)
             until(lambda:serial_marker('SITE|IDLE|pending=0',trace()[integrity_start:]),60,awake=True)
             checks.append('external ES module Subresource Integrity: matching SHA-384 executes and mismatched integrity is blocked before evaluation')
+            xhr_start=len(trace())
+            enter_address(fetch_fixture_origin+'/xhr-native.html')
+            for label in ('xhr-global','xhr-get','xhr-event-order','xhr-post','xhr-response-type-json',
+                          'xhr-abort','xhr-after-abort','xhr-timeout','xhr-timeout-event-order'):
+                until(lambda:serial_marker('NHTTPS|CHECK|'+label+'|ok=1',trace()[xhr_start:]),120,awake=True)
+            until(lambda:serial_marker('SITE|IDLE|pending=0',trace()[xhr_start:]),90,awake=True)
+            xhr_output=trace()[xhr_start:]
+            assert not re.search(r'NHTTPS\|CHECK\|xhr-[^|]+\|ok=0',xhr_output)
+            assert 'SCRIPT|UNHANDLED-EXCEPTION' not in xhr_output
+            checks.append('XMLHttpRequest GET, POST, JSON, abort, recovery and timeout event ordering')
+            encoding_start=len(trace())
+            enter_address(fetch_fixture_origin+'/text-encoding.html')
+            for label in ('text-encoding-global','text-encoder-utf8','text-encoder-encodeinto',
+                          'text-decoder-utf8','text-decoder-label','text-decoder-fatal','text-decoder-bom'):
+                until(lambda:serial_marker('NHTTPS|CHECK|'+label+'|ok=1',trace()[encoding_start:]),120,awake=True)
+            checks.append('TextEncoder and TextDecoder UTF-8, legacy label, fatal error and BOM handling')
             post_start=len(trace())
             post_form_url=fetch_fixture_origin+'/post-form.html'
             enter_address(post_form_url)

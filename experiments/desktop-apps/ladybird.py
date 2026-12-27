@@ -111,6 +111,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
         ('browser_vm_stack', 0x800000, 0x200000),
         ('browser_https_heap', 0x1000000, 0x200000),
         ('browser_request', 4096, 4096),
+        ('https_upload', 0x4000, 4096),
         ('browser_response', 0x205000, 4096),
         ('browser_tcp_io', 4096, 4096),
         ('image_decode_slot', 0x200000, 0x200000),
@@ -126,6 +127,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
         ('browser_vm_stack', 0x6c000000, 'rw', 'native_vm_stack'),
         ('browser_input', 0x70000000, 'rw', 'browser_input_queue'),
         ('browser_request', 0x71000000, 'rw', 'https_request'),
+        ('https_upload', 0x77000000, 'rw', 'https_upload'),
         ('browser_response', 0x72000000, 'r', 'https_response'),
         ('image_decode_slot', 0x75000000, 'rw', 'image_decode_slot'),
     ):
@@ -143,6 +145,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
     for name, address, perms, symbol in (
         ('browser_https_heap', 0x64000000, 'rw', 'https_heap'),
         ('browser_request', 0x68000000, 'r', 'https_request'),
+        ('https_upload', 0x72000000, 'r', 'https_upload'),
         ('browser_response', 0x69000000, 'rw', 'https_response'),
         ('browser_tcp_io', 0x70000000, 'rw', 'haskell_tcp_page'),
         (rtc, 0x71000000, 'r', 'https_rtc'),
