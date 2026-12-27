@@ -154,7 +154,7 @@ def exercise(q,trace,stage,boot,*args):
  assert state()['count']==32 and state()['index']==31
  result['history']['bounded_eviction']=True;result['checks'].append('34 native hyperlink navigations evict oldest entries at the 32-entry bound')
  old=state();start=address(origin+'/redirect');s=committed(start,origin+'/index.html','push');assert s['count']==32 and s['index']==31;result['history']['redirect_single_entry']=True;result['checks'].append('Redirect commits only the final URL as one bounded entry')
- start=address(origin+'/unsupported-svg.html');wait(r'SITE\|PAGE-ERROR',start);s=committed(start,origin+'/unsupported-svg.html','push');count=s['count'];s=reload();assert s['kind']=='replace' and s['count']==count;nav(-1)
+ start=address(origin+'/too-many-links.html');wait(r'SITE\|PAGE-ERROR',start);s=committed(start,origin+'/too-many-links.html','push');count=s['count'];s=reload();assert s['kind']=='replace' and s['count']==count;nav(-1)
  result['history']['safe_error_entry']=True;result['checks'].append('Safe error document commits once and Reload replaces it without duplicates')
  focus_tests()
  start=len(output());load('resource://ladybird-demo/first-page');key('f8');wait(r'WINDOW\|CHECK\|retired-realms-collected',start);wait(r'SCRIPT\|CHECK\|retired-sessions-collected',start)

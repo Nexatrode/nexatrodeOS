@@ -22,6 +22,11 @@
 #include <LibWeb/Layout/Viewport.h>
 #include <LibGfx/TextLayout.h>
 #include <LibWeb/Platform/FontPlugin.h>
+#ifdef NATIVE_LAYOUT_PAINTABLE_CANDIDATE
+#    include <LibWeb/Painting/ViewportPaintable.h>
+#    include <LibWeb/Painting/DisplayList.h>
+#    include <LibWeb/Painting/DisplayListResourceStorage.h>
+#endif
 #include <stdio.h>
 namespace NativeLayout {
 static bool real_elements=false;
@@ -126,6 +131,25 @@ void Document::run_native_layout() {
         context.run(Layout::AvailableSpace(Layout::AvailableSize::make_definite(rect.width()),Layout::AvailableSize::make_definite(rect.height())));
     }
     NativeLayout::record(state,*m_layout_root);
+#ifdef NATIVE_LAYOUT_PAINTABLE_CANDIDATE
+    state.commit(*m_layout_root);
+    VERIFY(unsafe_paintable());
+    // LayoutState::commit builds the upstream paintable tree, but scroll
+    // frames are assigned by the viewport paintable in a separate pass.
+    // Without this pass overflowing elements have no frame index, so wheel
+    // hit targets cannot route scrolling and PaintScrollBar has no geometry.
+    unsafe_paintable()->assign_scroll_frames();
+    unsafe_paintable()->assign_accumulated_visual_contexts();
+    printf("LIBWEB|PAINTABLE-TREE|committed\n");
+    printf("LIBWEB|CHECK|upstream-paintable-tree-committed\n");
+    Painting::DisplayListResourceStorage resources;
+    auto display_list = record_display_list(HTML::PaintConfig {}, resources);
+    VERIFY(display_list);
+    u32 display_list_commands = 0;
+    display_list->for_each_command_header([&](auto const&, auto) { ++display_list_commands; });
+    VERIFY(display_list_commands > 0 && display_list_commands < 32768);
+    printf("LIBWEB|CHECK|upstream-display-list-recorded|commands=%u\n", display_list_commands);
+#endif
     m_layout_root->for_each_in_inclusive_subtree([](auto& node){node.reset_needs_layout_update();return Web::TraversalDecision::Continue;});
     // LayoutState::commit creates paintables. Geometry-only tests stop before
     // that boundary; no fake paint tree or GPU completion is supplied.

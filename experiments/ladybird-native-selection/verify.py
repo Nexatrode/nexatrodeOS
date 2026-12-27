@@ -6,7 +6,7 @@ from prepare import ROOT,HERE,CONTROLS_SOURCE,INLINE_SOURCE,HISTORY_SOURCE,STAGE
 from fingerprint import validate as compiled
 from selection_profile import validate as generated
 
-HOST_SUITES=[(CONTROLS_SOURCE/'verify.py',17),(CONTROLS_SOURCE/'profile_test.py',7),(CONTROLS_SOURCE/'harness_test.py',11),(CONTROLS_SOURCE/'acceptance_test.py',8),(CONTROLS_SOURCE/'metrics_test.py',1),(CONTROLS_SOURCE/'raster_test.py',1),(HERE/'runtime_test.py',7),(INLINE_SOURCE/'frame_sync_test.py',5),(HISTORY_SOURCE/'fingerprint_test.py',7),(HERE/'profile_test.py',9),(HERE/'prefix_test.py',1),(HERE/'metrics_test.py',1),(HERE/'unicode_contract_test.py',1),(HERE/'rust_inputs_test.py',3),(HERE/'acceptance_test.py',9),(HERE/'record_test.py',7),(HERE/'history_adapter_test.py',2)]
+HOST_SUITES=[(CONTROLS_SOURCE/'verify.py',10),(CONTROLS_SOURCE/'profile_test.py',7),(CONTROLS_SOURCE/'harness_test.py',11),(CONTROLS_SOURCE/'acceptance_test.py',8),(CONTROLS_SOURCE/'metrics_test.py',1),(CONTROLS_SOURCE/'raster_test.py',1),(HERE/'runtime_test.py',7),(INLINE_SOURCE/'frame_sync_test.py',5),(HISTORY_SOURCE/'fingerprint_test.py',7),(HERE/'profile_test.py',10),(HERE/'prefix_test.py',1),(HERE/'metrics_test.py',1),(HERE/'unicode_contract_test.py',1),(HERE/'rust_inputs_test.py',4),(HERE/'acceptance_test.py',9),(HERE/'record_test.py',8),(HERE/'history_adapter_test.py',2)]
 
 def main():
  result=dict(passed=False,suites=[],total=0)

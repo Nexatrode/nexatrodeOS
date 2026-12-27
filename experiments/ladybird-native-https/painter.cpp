@@ -275,7 +275,7 @@ static char ascii(unsigned code,bool shifted){
 void input(unsigned kind,int a,int b,int flags){
  if(!active_document)return;
  if(kind==1){printf("BROWSER|POINTER-ACK\n");pointer_x=a/2;pointer_y=b/2;render(100,scroll_y);return;}
- if(kind==5){mouse_down_target=nullptr;address_focused=select_all=false;if(!page_id)focus_control(nullptr);return;}
+ if(kind==5){mouse_down_target=nullptr;printf("BROWSER|INPUT-RESET|address-focus-preserved=%d\n",address_focused);return;}
  if(kind==2){float x=pointer_x,y=pointer_y;
   if(!a){Web::DOM::Element* target=nullptr;if(!page_id && x>=52&&x<748&&y>=92&&y<438)for(auto const& hit:controls)if(x-52>=hit.x && x-52<hit.x+hit.w && y-92+scroll_y>=hit.y && y-92+scroll_y<hit.y+hit.h)target=active_document->get_element_by_id(MUST(FlyString::from_utf8(hit.id.bytes_as_string_view()))).ptr();release_control(target);return;}
   if(y>=62 && y<91){if(x>=714&&x<764){stop_loading();return;}if(x>=44&&x<85){back();return;}if(x>=87&&x<140){reload();printf("BROWSER|RELOAD\n");return;}if(x>=146&&x<711){address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");render(100,scroll_y);return;}}
@@ -295,7 +295,7 @@ void input(unsigned kind,int a,int b,int flags){
  if(b && a==63){script(*active_document,"(()=>{let link=document.getElementById('override');link.addEventListener('load',__fixtureStale);link.addEventListener('error',__fixtureStale);link.href='assets/green.css';return true})()"sv);printf("LINK|NAVIGATION-ARMED\n");load_page(page_id?0:1,true);return;}
  if(b && a==64){run_link_checks(*active_document);return;}
  if(b && a==87){if(flags&1)image_trial=14;else ++image_trial;printf("IMAGE|TRIAL-SELECTED|%u\n",image_trial);return;}
- if(b && a==68){++image_trial;script_trial=0;VERIFY(image_trial<=20);load_page(0,false);return;}
+ if(b && a==68){++image_trial;script_trial=0;VERIFY(image_trial<=27);printf("IMAGE|TRIAL-SELECTED|%u\n",image_trial);load_page(0,false);return;}
  if(b && a==67){NativeResources::retirement_probe();load_page(page_id?0:1,true);return;}
  if(b && a==65){script(*active_document,"(setTimeout(__fixtureStale,80),setInterval(__fixtureStale,80),queueMicrotask(__fixtureStale),Promise.resolve().then(__fixtureStale),true)"sv);printf("WINDOW|CLEANUP-ARMED\n");load_page(page_id?0:1,true);return;}
  if(b && a==66){NativeResources::audit();NativeImages::audit(active_document->vm());NativeScripts::audit();NativeWindow::audit_retired(active_document->vm());return;}
@@ -307,8 +307,8 @@ void input(unsigned kind,int a,int b,int flags){
  if(alt && a==105){back();return;}
  if(address_focused){
   if(ctrl && a==30)select_all=true;
-  else if(a==1){address_focused=select_all=false;__builtin_strcpy(address_text,https_document?committed_url:page_url(page_id));}
-  else if(a==28){navigate();return;}
+  else if(a==1){address_focused=select_all=false;__builtin_strcpy(address_text,https_document?committed_url:page_url(page_id));if(https_document){render(100,scroll_y);printf("BROWSER|ADDRESS-RESTORED|committed=%d\n",!__builtin_strcmp(address_text,committed_url));return;}}
+  else if(a==28){printf("BROWSER|ADDRESS-SUBMIT|url=%s\n",address_text);navigate();return;}
   else if(a==14){auto n=__builtin_strlen(address_text);if(select_all){address_text[0]=0;select_all=false;}else if(n)address_text[n-1]=0;}
   else if(!ctrl&&!alt){char c=ascii(a,shift);if(c){if(select_all){address_text[0]=0;select_all=false;}auto n=__builtin_strlen(address_text);if(n+1<sizeof(address_text)){address_text[n]=c;address_text[n+1]=0;}}}
   render(100,scroll_y);return;

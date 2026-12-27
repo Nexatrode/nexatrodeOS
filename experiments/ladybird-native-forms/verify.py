@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Contract checks supplement real-device guest interaction and scanout tests."""
-import json,subprocess,sys,unittest,xml.etree.ElementTree as ET
+import json,re,subprocess,sys,unittest,xml.etree.ElementTree as ET
 from pathlib import Path
 from prepare import ROOT,BASE,LAYOUT,STAGE,sha,validate_base
 from contract import SYSTEM,validate
@@ -24,6 +24,35 @@ class Contracts(unittest.TestCase):
         for signature in ('void FormAssociatedElement::reset_form_owner()', 'void FormAssociatedElement::visit_edges(', 'void FormAssociatedTextControlElement::relevant_value_was_changed()'):
             self.assertEqual(function((STAGE/'source/Libraries/LibWeb/HTML/FormAssociatedElement.cpp').read_text(),signature),function((STAGE/'profile/FormAssociatedElement.cpp').read_text(),signature))
         self.assertEqual(function((STAGE/'source/Libraries/LibWeb/HTML/HTMLFormElement.cpp').read_text(),'void HTMLFormElement::reset_form()'),function((STAGE/'profile/HTMLFormElement.cpp').read_text(),'void HTMLFormElement::reset_form()'))
+    def test_input_button_type_predicates_match_upstream(self):
+        upstream=(STAGE/'source/Libraries/LibWeb/HTML/HTMLInputElement.cpp').read_text()
+        profile=(STAGE/'profile/HTMLInputElement.cpp').read_text()
+        for signature in ('bool HTMLInputElement::is_button() const', 'bool HTMLInputElement::is_submit_button() const'):
+            upstream_predicate=re.search(r'return\s+([^;]+);',function(upstream,signature),re.S).group(1)
+            profile_predicate=re.search(r'return\s+([^;]+);',function(profile,signature),re.S).group(1)
+            self.assertEqual(re.sub(r'\s+','',upstream_predicate),re.sub(r'\s+','',profile_predicate),signature)
+    def test_text_input_type_mismatch_is_false(self):
+        profile=(STAGE/'profile/HTMLInputElement.cpp').read_text()
+        body=function(profile,'bool HTMLInputElement::suffering_from_a_type_mismatch() const')
+        self.assertRegex(body,r'VERIFY\(type_state\(\)==TypeAttributeState::Text\);\s*return false;')
+    def test_text_input_has_no_numeric_or_bad_input_mismatch(self):
+        profile=(STAGE/'profile/HTMLInputElement.cpp').read_text()
+        for signature in ('bool HTMLInputElement::suffering_from_an_underflow() const',
+                          'bool HTMLInputElement::suffering_from_an_overflow() const',
+                          'bool HTMLInputElement::suffering_from_a_step_mismatch() const',
+                          'bool HTMLInputElement::suffering_from_bad_input() const'):
+            with self.subTest(signature=signature):
+                self.assertRegex(function(profile,signature),r'VERIFY\(type_state\(\)==TypeAttributeState::Text\);\s*return false;')
+    def test_text_pattern_validation_keeps_upstream_algorithm(self):
+        source=(STAGE/'source/Libraries/LibWeb/HTML/HTMLInputElement.cpp').read_text()
+        profile=(STAGE/'profile/HTMLInputElement.cpp').read_text()
+        signature='bool HTMLInputElement::suffering_from_a_pattern_mismatch() const'
+        upstream=function(source,signature)
+        adapted=function(profile,signature)
+        self.assertIn('pattern_applies()',upstream)
+        self.assertIn('regexp_object->exec(value.utf16_view(), 0)',upstream)
+        self.assertIn('pattern_applies()',adapted)
+        self.assertNotIn('FORMS|DENY',adapted)
     def test_upstream_dispatch_and_event_types(self):
         original=(STAGE/'source/Libraries/LibWeb/DOM/EventDispatcher.cpp').read_text();native=(STAGE/'profile/EventDispatcher.cpp').read_text()
         signature='void EventDispatcher::invoke('

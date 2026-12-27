@@ -27,7 +27,7 @@ public:
     void unlock(){if(!locked)abort();locked=false;}
 };''',1).replace('std::mutex','NexaICUMutex')
     (port/'umutex.h').write_text(text)
-    shutil.copyfile(origin/'LICENSE',deps/'LICENSE')
+    if not (deps/'LICENSE').exists():shutil.copyfile(origin/'LICENSE',deps/'LICENSE')
     data=deps/'icudt78l.dat'
     if not data.exists():shutil.copyfile(origin/'source/data/in/icudt78l.dat',data)
     assert sha(data)==pin['data_sha256'],'ICU data snapshot changed'

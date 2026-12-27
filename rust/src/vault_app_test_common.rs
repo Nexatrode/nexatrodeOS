@@ -359,12 +359,15 @@ pub struct NamespaceTest {
     #[cfg(feature = "simplex-agent")]
     simplex_agent_ack_started: bool,
     #[cfg(feature = "simplex-agent")]
+    simplex_agent_ack_skip_store: bool,
+    #[cfg(feature = "simplex-agent")]
     simplex_agent_ack_status: u64,
     #[cfg(feature = "simplex-agent")]
     simplex_agent_delete_started: bool,
     #[cfg(feature = "simplex-agent")]
     simplex_agent_delete_chat: usize,
     agent_connection_count: Option<u16>,
+    last_load_len: Option<usize>,
     #[cfg(feature = "utm-simplex-session-test")]
     fixture_receive: Option<(u64, usize, [u8; 2048])>,
 }
@@ -542,12 +545,15 @@ impl NamespaceTest {
             #[cfg(feature = "simplex-agent")]
             simplex_agent_ack_started: false,
             #[cfg(feature = "simplex-agent")]
+            simplex_agent_ack_skip_store: false,
+            #[cfg(feature = "simplex-agent")]
             simplex_agent_ack_status: 0,
             #[cfg(feature = "simplex-agent")]
             simplex_agent_delete_started: false,
             #[cfg(feature = "simplex-agent")]
             simplex_agent_delete_chat: 0,
             agent_connection_count: None,
+            last_load_len: None,
             #[cfg(feature = "utm-simplex-session-test")]
             fixture_receive: None,
         }
@@ -2198,6 +2204,7 @@ impl NamespaceTest {
         self.direct_kind = 0;
         self.direct_total = 0;
         self.direct_filled = 0;
+        self.simplex_agent_ack_skip_store = false;
         self.simplex_agent_receive_length = 0;
         self.simplex_agent_receive_started = true;
         self.simplex_agent_receive_status = 1;
@@ -2380,10 +2387,17 @@ impl NamespaceTest {
             self.simplex_agent_ack_status = 4;
             return;
         };
-        let mut payload = [0; 16];
+        let mut payload = [0; 17];
         payload[..8].copy_from_slice(&self.simplex_agent_receive_handle.to_le_bytes());
-        payload[8..].copy_from_slice(&self.simplex_agent_receive_message_id.to_le_bytes());
-        if !unsafe { page.as_mut() }.begin(Operation::Acknowledge, 6, &payload) {
+        payload[8..16].copy_from_slice(&self.simplex_agent_receive_message_id.to_le_bytes());
+        let payload_slice: &[u8] = if self.simplex_agent_ack_skip_store {
+            payload[16] = 1;
+            &payload[..17]
+        } else {
+            &payload[..16]
+        };
+        if !unsafe { page.as_mut() }.begin(Operation::Acknowledge, 6, payload_slice) {
+            self.simplex_agent_ack_skip_store = false;
             self.simplex_agent_ack_status = 4;
             return;
         }
@@ -2398,11 +2412,13 @@ impl NamespaceTest {
         core::sync::atomic::fence(Ordering::Acquire);
         self.simplex_agent_ack_started = false;
         let Some(page) = self.simplex_agent_page else {
+            self.simplex_agent_ack_skip_store = false;
             self.simplex_agent_ack_status = 4;
             return;
         };
         match unsafe { page.as_ref() }.response(6) {
             Some((Status::Ok, payload)) if payload.is_empty() => {
+                self.simplex_agent_ack_skip_store = false;
                 self.simplex_agent_ack_status = 2;
                 self.simplex_agent_receive_status = 0;
                 self.simplex_agent_receive_length = 0;
@@ -2410,7 +2426,20 @@ impl NamespaceTest {
                 self.simplex_agent_receive_message_id = 0;
                 debug_println!("SIMPLEXIPC|MESSAGES_APP|ACKNOWLEDGE_PASS");
             }
+            _ if matches!(self.direct_kind, 7..=9) && !self.simplex_agent_ack_skip_store => {
+                // If an SMP relay retransmission redelivers a direct message that was
+                // already committed and acknowledged in AgentStore, the 16-byte ACK
+                // returns Failed while leaving `directInFlight` populated in the agent.
+                // A 17-byte `more=1` ACK clears `directInFlight` without re-acking the store.
+                self.simplex_agent_ack_skip_store = true;
+                debug_println!("SIMPLEXIPC|MESSAGES_APP|ACKNOWLEDGE_CLEAR_INFLIGHT");
+                self.request_agent_acknowledge();
+                if self.simplex_agent_ack_started {
+                    return;
+                }
+            }
             _ => {
+                self.simplex_agent_ack_skip_store = false;
                 self.simplex_agent_ack_status = 4;
                 self.simplex_agent_receive_status = 0;
                 self.simplex_agent_receive_handle = 0;
@@ -3695,7 +3724,10 @@ impl NamespaceTest {
             self.slint_displayed_handles = self.simplex_agent_connection_handles;
         }
         set_mr(0, payload_length as MessageRegisterValue);
-        debug_println!("SLINT MESSAGES SERVICE LOAD PASS LEN {}", payload_length);
+        if self.last_load_len != Some(payload_length) {
+            self.last_load_len = Some(payload_length);
+            debug_println!("SLINT MESSAGES SERVICE LOAD PASS LEN {}", payload_length);
+        }
         MessageInfo::new(REPLY_SLINT_MESSAGES_LOAD, 1)
     }
 

@@ -4,8 +4,33 @@ import importlib.util,json,subprocess,unittest
 from pathlib import Path
 from prepare import ROOT,HERE,STAGE,sha
 from adapt import function
+from toolchain import resolve_pinned_tool
 
 class RealDOMContracts(unittest.TestCase):
+    def test_native_style_flush_recovers_dom_mutations_and_stale_inherited_values(self):
+        native_css=(HERE/'native_css.cpp').read_text()
+        probe=(HERE/'probe.cpp').read_text()
+        self.assertIn('last_style_dom_tree_version!=document.dom_tree_version()',native_css)
+        self.assertIn('dirty_or_missing_style',native_css)
+        self.assertIn('element.computed_properties()',native_css)
+        self.assertIn('reset_has_result_cache()',native_css)
+        self.assertIn('reset_ancestor_filter()',native_css)
+        self.assertIn('compute_style_with_seeded_ancestors',native_css)
+        self.assertIn('last_style_dom_tree_version=document.dom_tree_version();',native_css)
+        self.assertIn('document.set_needs_style_update(false);',probe)
+        self.assertIn('CSS-dom-version-recovery-after-dirty-flags-cleared',probe)
+
+    def test_dom_element_exposes_upstream_class_list_for_site_scripts(self):
+        spec=importlib.util.spec_from_file_location('layout_generate',HERE/'generate.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        self.assertIn('readonly attribute DOMTokenList classList;',module.PROFILES['DOM/Element'])
+        token_idl=(STAGE/'source/Libraries/LibWeb/DOM/DOMTokenList.idl').read_text()
+        for member in ('boolean contains(DOMString token);','undefined add(DOMString... tokens);','undefined remove(DOMString... tokens);'):
+            self.assertIn(member,token_idl)
+        binding=(STAGE/'generated/LibWeb/Bindings/Element.cpp').read_text()
+        self.assertIn('class_list_getter',binding)
+        self.assertIn('"classList"_utf16_fly_string',binding)
+
     def test_upstream_css_cascade_and_computation(self):
         original=(STAGE/'source/Libraries/LibWeb/CSS/StyleComputer.cpp').read_text()
         native=(STAGE/'profile/StyleComputer.cpp').read_text()
@@ -86,19 +111,51 @@ class RealDOMContracts(unittest.TestCase):
         host=(HERE/'layout_host.cpp').read_text()
         for call in ('builder.build(*this)','Layout::BlockFormattingContext context(','context.run(Layout::AvailableSpace(', 'state.get(box)'):
             self.assertIn(call,host)
-        self.assertNotIn('layout_state.commit(',host)
+        paintable_candidate=json.loads((STAGE/'profile.json').read_text()).get('paintable_tree_candidate',False)
+        if paintable_candidate:
+            self.assertIn('state.commit(*m_layout_root)',host)
+            self.assertIn('VERIFY(unsafe_paintable())',host)
+        else:
+            self.assertRegex(host, r'#ifdef NATIVE_LAYOUT_PAINTABLE_CANDIDATE\s+state\.commit\(\*m_layout_root\)')
+            self.assertRegex(host, r'#ifdef NATIVE_LAYOUT_PAINTABLE_CANDIDATE[\s\S]*?state\.commit\(\*m_layout_root\)[\s\S]*?#endif')
         glyphs=(STAGE/'profile/GlyphRun.cpp').read_text()
-        self.assertIn('VERIFY(!m_cached_text_blob)',glyphs)
+        if not paintable_candidate:
+            self.assertIn('VERIFY(!m_cached_text_blob)',glyphs)
 
     def test_genuine_html_cells_and_local_contexts(self):
         source=STAGE/'source/Libraries/LibWeb'
         for name in ('HTMLHtmlElement','HTMLHeadElement','HTMLDivElement','HTMLParagraphElement','HTMLSpanElement','HTMLHeadingElement'):
             self.assertIn('LibWeb/HTML/'+name+'.cpp',json.loads((HERE/'sources.json').read_text()))
         for name,sigs in {'BrowsingContext':('BrowsingContext::BrowsingContext(', 'void BrowsingContext::visit_edges('),
-                          'Navigable':('void Navigable::visit_edges(',),
+                          'Navigable':('void Navigable::visit_edges(',
+                                      'Vector<GC::Root<Navigable>> Navigable::child_navigables() const',
+                                      'void Navigable::remove_from_all_navigables()',
+                                      'RefPtr<SessionHistoryEntry> Navigable::current_session_history_entry() const',
+                                      'void Navigable::set_current_session_history_entry(',
+                                      'RefPtr<SessionHistoryEntry> Navigable::get_the_target_history_entry(',
+                                      'bool Navigable::allowed_by_sandboxing_to_navigate(',
+                                      'TargetSnapshotParams Navigable::snapshot_target_snapshot_params()',
+                                      'Optional<UniqueNodeID> Navigable::active_document_id() const',
+                                      'void Navigable::set_active_document(',
+                                      'void Navigable::set_ongoing_navigation(',
+                                      'Vector<NonnullRefPtr<SessionHistoryEntry>>& Navigable::get_session_history_entries() const',
+                                      'void Navigable::resolve_all_pending_async_scroll_operations()',
+                                      'void Navigable::clear_compositor_surface()',
+                                      'void Navigable::destroy_compositor_context()'),
                           'HTMLElement':('HTMLElement::HTMLElement(', 'void HTMLElement::initialize(', 'void HTMLElement::visit_edges(')}.items():
             upstream=(source/f'HTML/{name}.cpp').read_text();native=(STAGE/f'profile/{name}.cpp').read_text()
             for sig in sigs:self.assertEqual(function(upstream,sig),function(native,sig),sig)
+        browsing_context=(source/'HTML/BrowsingContext.cpp').read_text()
+        native_context=(STAGE/'profile/BrowsingContext.cpp').read_text()
+        self.assertEqual(function(browsing_context,'SandboxingFlagSet determine_the_creation_sandboxing_flags('),
+                         function(native_context,'SandboxingFlagSet determine_the_creation_sandboxing_flags('))
+        self.assertIn('LibWeb/HTML/NavigableContainer.cpp',json.loads((HERE/'sources.json').read_text()))
+        self.assertIn('LibWeb/HTML/SourceSnapshotParams.cpp',json.loads((HERE/'sources.json').read_text()))
+        snapshot=(source/'HTML/SourceSnapshotParams.cpp').read_text()
+        self.assertIn('GC_DEFINE_ALLOCATOR(SourceSnapshotParams);',snapshot)
+        visit=function(snapshot,'void SourceSnapshotParams::visit_edges(')
+        for edge in ('Base::visit_edges(visitor);','visitor.visit(fetch_client);','visitor.visit(source_policy_container);'):
+            self.assertIn(edge,visit)
         for name in ('DOM/Document.h','HTML/BrowsingContext.h','HTML/TraversableNavigable.h'):
             # The only class-header changes are public nonvirtual native entry points.
             text=(source/name).read_text()
@@ -115,6 +172,15 @@ class RealDOMContracts(unittest.TestCase):
         self.assertEqual((HERE/'runtime-Cargo.lock').read_bytes(),(STAGE/'port/Cargo.lock').read_bytes())
         self.assertEqual((HERE/'shaping/lib.rs').read_bytes(),(STAGE/'port/native-shaping/lib.rs').read_bytes())
 
+    def test_each_embedded_font_face_uses_its_own_metrics(self):
+        fonts=(HERE/'native_fonts.cpp').read_text()
+        shaping=(HERE/'native_shaping.cpp').read_text()
+        self.assertIn('for (auto const* metrics : { &regular_metrics, &bold_metrics, &italic_metrics, &bold_italic_metrics })',fonts)
+        self.assertNotIn('italic_metrics.units==regular_metrics.units',fonts)
+        self.assertNotIn('bold_italic_metrics.glyphs==regular_metrics.glyphs',fonts)
+        self.assertIn('font_metrics_for_typeface(font.typeface()).units',shaping)
+        self.assertNotIn('auto units=NativeDocument::font_metrics().units',shaping)
+
     def test_original_graphics_implementation_structs(self):
         for source,profile,struct in (
             ('LibGfx/ColorSpace.cpp','NativeGfxLifetimes.cpp','ColorSpaceImpl'),
@@ -124,6 +190,13 @@ class RealDOMContracts(unittest.TestCase):
             original=(STAGE/'source/Libraries'/source).read_text()
             start=original.index('struct '+struct+' {');end=original.index('\n};',start)+3
             self.assertIn(original[start:end],(STAGE/'profile'/profile).read_text(),struct)
+
+    def test_moved_from_color_space_lifetime_is_safe(self):
+        lifetime=(STAGE/'profile/NativeGfxLifetimes.cpp').read_text()
+        destructor=lifetime[lifetime.index('ColorSpace::~ColorSpace()'):lifetime.index('\n}',lifetime.index('ColorSpace::~ColorSpace()'))]
+        self.assertIn('auto* implementation = m_color_space.leak_ptr()',destructor)
+        self.assertIn('if (!implementation)',destructor)
+        self.assertIn('VERIFY(!implementation->color_space)',destructor)
 
     def test_interface_abi_and_no_accidental_extensions(self):
         rel='generated/LibWeb/Bindings/IntrinsicDefinitions.h'
@@ -148,7 +221,7 @@ class RealDOMContracts(unittest.TestCase):
     def test_original_document_fixture_untouched(self):
         base=ROOT/'build/ladybird-native-css';m=json.loads((base/'build.json').read_text())
         for group in ('port_sources','inputs'):
-            for name,h in m[group].items():self.assertEqual(sha(Path(name)),h,name)
+            for name,h in m[group].items():self.assertEqual(sha(resolve_pinned_tool(Path(name),h)),h,name)
         for name,h in m['artifacts'].items():self.assertEqual(sha(base/name),h,name)
 
     def test_diskless_authority(self):

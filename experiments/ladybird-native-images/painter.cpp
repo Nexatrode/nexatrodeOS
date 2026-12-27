@@ -252,7 +252,7 @@ void input(unsigned kind,int a,int b,int flags){
  if(b && a==63){script(*active_document,"(()=>{let link=document.getElementById('override');link.addEventListener('load',__fixtureStale);link.addEventListener('error',__fixtureStale);link.href='assets/green.css';return true})()"sv);printf("LINK|NAVIGATION-ARMED\n");load_page(page_id?0:1,true);return;}
  if(b && a==64){run_link_checks(*active_document);return;}
  if(b && a==87){++image_trial;printf("IMAGE|TRIAL-SELECTED|%u\n",image_trial);return;}
- if(b && a==68){++image_trial;script_trial=0;VERIFY(image_trial<=20);load_page(0,false);return;}
+ if(b && a==68){++image_trial;script_trial=0;VERIFY(image_trial<=27);printf("IMAGE|TRIAL-SELECTED|%u\n",image_trial);load_page(0,false);return;}
  if(b && a==67){NativeResources::retirement_probe();load_page(page_id?0:1,true);return;}
  if(b && a==65){script(*active_document,"(setTimeout(__fixtureStale,80),setInterval(__fixtureStale,80),queueMicrotask(__fixtureStale),Promise.resolve().then(__fixtureStale),true)"sv);printf("WINDOW|CLEANUP-ARMED\n");load_page(page_id?0:1,true);return;}
  if(b && a==66){NativeResources::audit();NativeImages::audit(active_document->vm());NativeScripts::audit();NativeWindow::audit_retired(active_document->vm());return;}
@@ -287,9 +287,9 @@ extern "C" void native_browser_pump(){
  auto before=NativePaint::capture_count;
  Web::HTML::main_thread_event_loop().perform_a_microtask_checkpoint();
  for(unsigned turn=0;turn<8;++turn)if(!Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents))break;
- NativeResources::pump();NativeScripts::pump();
+ NativeResources::pump();NativeImages::pump();NativeScripts::pump();
  Web::HTML::main_thread_event_loop().perform_a_microtask_checkpoint();
  NativePaint::active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
  if(before!=NativePaint::capture_count)NativePaint::render(101,NativePaint::scroll_y);
 }
-extern "C" void native_browser_event(unsigned kind,int a,int b,int flags){NativePaint::input(kind,a,b,flags);native_browser_pump();}
+extern "C" void native_browser_event(unsigned kind,int a,int b,int flags){NativePaint::input(kind,a,b,flags);native_browser_pump();if(kind==1)printf("BROWSER_INPUT|ACK|kind=1|x=%d|y=%d\n",a,b);else if(kind==2||kind==3)printf("BROWSER_INPUT|ACK|kind=%u|state=%d|code=%d|flags=%d\n",kind,kind==2?a:b,a,flags);}

@@ -45,11 +45,21 @@ Scope::Scope(Web::HTML::HTMLParser& parser):m_previous(current){
  m_owner=GC::Root<JS::Cell>{*owner};current=owner.ptr();
 }
 Scope::~Scope(){current=static_cast<State*>(m_previous);}
-bool live(Web::HTML::HTMLParser& parser){return !parser.document().window()||NativeScripts::active(parser.document());}
+bool live(Web::HTML::HTMLParser& parser){
+ auto& document=parser.document();auto owner=find(document);
+ return owner&&!owner->terminal&&owner->parser.ptr()==&parser&&(!document.window()||NativeScripts::active(document));
+}
+void retire_stale(Web::HTML::HTMLParser& parser){
+ auto document=GC::Root<Web::DOM::Document>{parser.document()};
+ auto owner=find(*document);
+ if(owner&&owner->parser.ptr()==&parser&&!owner->terminal){NativeHTML::cancel(*document);return;}
+ parser.abort();
+ if(document->parser().ptr()==&parser)document->detach_parser();
+}
 void created(){VERIFY(state().nodes<512);++state().nodes;}
 void prepared(){++state().scripts;}
 AK::String string(u8 const* p,size_t n){
- if((n&&!p)||n>65536-state().bytes){NativePage::fail("HTML text exceeds the native page limit");return {};}
+ if((n&&!p)||state().bytes>PageLimits::bytes||n>PageLimits::bytes-state().bytes){NativePage::fail("HTML text exceeds the native page limit");return {};}
  state().bytes+=n;return MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));
 }
 AK::FlyString identifier(u8 const* p,size_t n){
@@ -111,7 +121,7 @@ void cancel(Web::DOM::Document& doc){
  printf("PARSER|UPSTREAM|detached|retired=1\n");printf("BLOCK|CANCELED|sessions=%zu\n",sessions.size());
 }
 char const* try_parse(Web::DOM::Document& document,StringView html,bool scripting){
- NativePage::clear();if(html.length()>65536){NativePage::fail("HTML exceeds the native page limit");return NativePage::failure;}
+ NativePage::clear();if(html.length()>PageLimits::bytes){NativePage::fail("HTML exceeds the native page limit");return NativePage::failure;}
  if(sessions.size()>=8){NativePage::fail("Too many active native parsers");return NativePage::failure;}
  VERIFY(!document.has_children());document.set_document_type(Web::DOM::Document::Type::HTML);document.set_content_type("text/html"_string);
  auto s=GC::Root<State>{document.heap().allocate<State>(document)};sessions.append(s);

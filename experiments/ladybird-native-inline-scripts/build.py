@@ -3,10 +3,17 @@ import json,subprocess
 from pathlib import Path
 from prepare import ROOT,HERE,BASE,STAGE,validate_base
 import fingerprint
+def owned_jobs(root,stage):
+ sites=root/'build/ladybird-native-sites'
+ return [(name,recipe,stage/(name+'.cpp')) for name,recipe in (
+  ('HTMLScriptElement',sites/'HTMLScriptElement.command.json'),
+  ('Scripts',sites/'scripts.command.json'),
+  ('ClassicScript',sites/'ClassicScript.command.json'),
+  ('painter',root/'build/ladybird-native-selection/painter.command.json'))]
 def main():
- validate_base();sites=ROOT/'build/ladybird-native-sites';jobs=[]
- for name,recipe in (('ParserBridge',BASE/'ParserBridge.command.json'),('HTMLScriptElement',sites/'HTMLScriptElement.command.json'),('Scripts',sites/'scripts.command.json'),('ClassicScript',sites/'ClassicScript.command.json'),('painter',ROOT/'build/ladybird-native-selection/painter.command.json')):
-  old=json.loads(recipe.read_text());jobs.append((name,old,STAGE/(name+'.cpp')))
+ validate_base();jobs=[]
+ for name,recipe,source in owned_jobs(ROOT,STAGE):
+  old=json.loads(recipe.read_text());jobs.append((name,old,source))
  before=fingerprint.begin(HERE,STAGE,[BASE/'build.json',HERE/'profile.py',*[s for n,c,s in jobs]])
  replacements={};outputs=[];deps=[]
  for name,old,source in jobs:
@@ -21,5 +28,5 @@ def main():
  with (STAGE/'link.log').open('w') as log:r=subprocess.run(link,stdout=log,stderr=subprocess.STDOUT)
  assert r.returncode==0,(STAGE/'link.log').read_text()[-8000:]
  outputs += [STAGE/'libweb_probe.elf',STAGE/'link-command.json']
- fingerprint.finish(HERE,STAGE,before,deps,outputs);validate_base();print('PASS five owned native inline lifecycle units strict linked')
+ fingerprint.finish(HERE,STAGE,before,deps,outputs);validate_base();print('PASS four owned native inline lifecycle units strict linked; upstream ParserBoundary inherited')
 if __name__=='__main__':main()

@@ -1,0 +1,21 @@
+[package]
+name = "ladybird-native-ipc-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "ladybird_ipc_client"
+path = "client.rs"
+
+[[bin]]
+name = "ladybird_ipc_server"
+path = "server.rs"
+
+[dependencies]
+libipc_rust = { path = "../../build/ladybird-fullweb-review/libipc-wire-nostd" }
+ladybird-nexatrode-runtime-adapter = { path = "../ladybird-native-dom/runtime-adapter" }
+sel4-microkit = { git = "https://github.com/seL4/rust-sel4", rev = "891b59622306e94ad428193838f0d6214bb5c7aa" }
+sel4-dlmalloc = { git = "https://github.com/seL4/rust-sel4", rev = "891b59622306e94ad428193838f0d6214bb5c7aa" }
+
+[workspace]

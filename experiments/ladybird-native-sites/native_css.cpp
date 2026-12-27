@@ -2,10 +2,14 @@
 // Native style host: document-owned linked sheets, conservative invalidation.
 // Parsing, selectors, cascade, inheritance and value computation use LibWeb.
 #include "native_css.h"
+#include "css_limits.h"
+#include "grid_limits.h"
+#include "linked_resource_limits.h"
 #include "page_limits.h"
 #include <AK/QuickSort.h>
 #include <LibGC/Root.h>
 #include <LibWeb/CSS/CSSRuleList.h>
+#include <LibWeb/CSS/CSSMediaRule.h>
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/ComputedProperties.h>
@@ -15,11 +19,77 @@
 #include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/CSS/MediaList.h>
 #include <LibWeb/DOM/AbstractElement.h>
+#include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/NamedNodeMap.h>
 namespace NativeCSS {
 static GC::Root<Web::CSS::CSSStyleSheet> sheet,ua_sheet;
 static GC::Root<Web::DOM::Document> owner;
+static u64 last_style_dom_tree_version;
+static u64 last_style_attribute_fingerprint;
+static constexpr size_t max_media_depth=8;
+struct AttributeFingerprint {
+    u64 value;
+    bool within_limits;
+};
+static AttributeFingerprint attribute_fingerprint(Web::DOM::Document& document)
+{
+    // DOM tree versions do not cover attribute-only changes. Keep a bounded
+    // fingerprint so the native event loop can detect class/style/data changes
+    // even if a caller incorrectly cleared every upstream dirty bit.
+    u64 hash = 1469598103934665603ull;
+    auto mix = [&](StringView value) {
+        for (auto byte : value.bytes()) {
+            hash ^= static_cast<u8>(byte);
+            hash *= 1099511628211ull;
+        }
+        hash ^= 0xff;
+        hash *= 1099511628211ull;
+    };
+    size_t elements = 0;
+    bool within_limits = true;
+    document.for_each_in_inclusive_subtree_of_type<Web::DOM::Element>([&](auto& element) {
+        if (++elements > 512) {
+            within_limits = false;
+            return Web::TraversalDecision::Break;
+        }
+        if (auto attributes = element.attributes()) {
+            if (attributes->length() > 64) {
+                within_limits = false;
+                return Web::TraversalDecision::Break;
+            }
+            for (size_t i = 0; i < attributes->length(); ++i) {
+                auto* attribute = attributes->item(i);
+                if (!attribute) {
+                    within_limits = false;
+                    return Web::TraversalDecision::Break;
+                }
+                mix(attribute->name().bytes_as_string_view());
+                mix(attribute->value().bytes_as_string_view());
+            }
+        }
+        return Web::TraversalDecision::Continue;
+    });
+    return { hash, within_limits };
+}
+// These singleton roots belong to exactly one top-level Document. A new
+// navigation may not install an author stylesheet (for example, a plain HTML
+// page), so waiting for install() to replace `sheet` would keep the previous
+// Document and its DOM subtree alive indefinitely. Drop both roots at the
+// document boundary, before either stylesheet kind is queried.
+static void select_document(Web::DOM::Document& document) {
+    if (owner.ptr() == &document)
+        return;
+    sheet = nullptr;
+    ua_sheet = nullptr;
+    owner = &document;
+    last_style_dom_tree_version = document.dom_tree_version();
+    auto fingerprint = attribute_fingerprint(document);
+    last_style_attribute_fingerprint = fingerprint.value;
+    if (!fingerprint.within_limits)
+        NativePage::fail("DOM exceeds the native style fingerprint limit");
+}
 void for_each_sheet(Web::DOM::Document const& document,Web::CSS::CascadeOrigin origin,Function<void(Web::CSS::CSSStyleSheet&)> const& callback) {
     if(owner.ptr()!=&document)return;
     if(origin==Web::CSS::CascadeOrigin::UserAgent){if(ua_sheet && !ua_sheet->disabled())callback(*ua_sheet);return;}
@@ -30,14 +100,18 @@ void for_each_sheet(Web::DOM::Document const& document,Web::CSS::CascadeOrigin o
 
 }
 void install(Web::DOM::Document& document,StringView css) {
-    if(css.length()>16384){NativePage::fail("Stylesheet exceeds the native page limit");css=""sv;}
+    select_document(document);
+    if(!NativeResourceLimits::admits_linked_bytes(css.length())){NativePage::fail("Stylesheet exceeds the native page limit");css=""sv;}
+    if(NativeGrid::contains_oversized_repeat(css.characters_without_null_termination(),css.length())){
+        NativePage::fail("Grid track count exceeds the native limit");
+        sheet=nullptr;document.set_needs_style_update(true);return;
+    }
     sheet=Web::parse_css_stylesheet(Web::CSS::Parser::ParsingParams(document),css,{});
-    owner=&document;
-    if(sheet->rules().length()>64){NativePage::fail("Too many CSS rules for this browser profile");sheet=nullptr;}
+    if(!NativeCSSLimits::admits_rules(0,sheet->rules().length())){NativePage::fail("Too many CSS rules for this browser profile");sheet=nullptr;}
     document.set_needs_style_update(true);
 }
 void install_ua(Web::DOM::Document& document,StringView css) {
-    VERIFY(css.length()<=4096);owner=&document;
+    VERIFY(css.length()<=4096);select_document(document);
     ua_sheet=Web::parse_css_stylesheet(Web::CSS::Parser::ParsingParams(document),css,{});
     VERIFY(ua_sheet->rules().length()<=32);document.set_needs_style_update(true);
 }
@@ -45,19 +119,37 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
     using namespace Web;
     Vector<CSS::MatchingRule> matches;
     size_t sheet_index=0;
-    for_each_sheet(element.element().document(),origin,[&](auto& selected){
-    for(size_t i=0;i<selected.rules().length();++i) {
-        if(selected.rules().length()>64){NativePage::fail("Too many CSS rules for this browser profile");return;}
-        auto* raw=selected.rules().item(i);if(!is<CSS::CSSStyleRule>(*raw))continue;
-        auto& rule=as<CSS::CSSStyleRule>(*raw);
-        CSS::Selector const* best=nullptr;
-        for(auto const& selector:rule.selectors()) {
-            SelectorEngine::MatchContext context;
-            context.style_sheet_for_rule=&selected;
-            if(SelectorEngine::matches(*selector,element,nullptr,context) && (!best || selector->specificity()>best->specificity()))best=selector.ptr();
+    auto& document=element.element().document();
+    auto collect_matching_rules=[&](auto&& self,CSS::CSSRuleList& rules,CSS::CSSStyleSheet& selected,size_t& rule_index,size_t& visited,unsigned media_depth)->void {
+        for(size_t i=0;i<rules.length();++i) {
+            if(!NativeCSSLimits::admits_rules(visited,1)){NativePage::fail("Too many CSS rules for this browser profile");return;}
+            ++visited;
+            auto current_rule_index=rule_index++;
+            auto* raw=rules.item(i);
+            if(is<CSS::CSSMediaRule>(*raw)) {
+                if(media_depth>=max_media_depth){NativePage::fail("CSS media-rule nesting exceeds the native limit");return;}
+                auto& media_rule=as<CSS::CSSMediaRule>(*raw);
+                if(media_rule.evaluate(document))self(self,media_rule.css_rules(),selected,rule_index,visited,media_depth+1);
+                if(NativePage::failure)return;
+                continue;
+            }
+            if(!is<CSS::CSSStyleRule>(*raw))continue;
+            auto& rule=as<CSS::CSSStyleRule>(*raw);
+            CSS::Selector const* best=nullptr;
+            for(auto const& selector:rule.selectors()) {
+                SelectorEngine::MatchContext context;
+                context.style_sheet_for_rule=&selected;
+                if(SelectorEngine::matches(*selector,element,nullptr,context) && (!best || selector->specificity()>best->specificity()))best=selector.ptr();
+            }
+            if(best) {
+                matches.append(CSS::MatchingRule{.rule=&rule,.sheet=&selected,.selector=*best,.style_sheet_index=sheet_index,.rule_index=current_rule_index,.specificity=best->specificity(),.cascade_origin=origin});
+            }
         }
-        if(best)matches.append(CSS::MatchingRule{.rule=&rule,.sheet=&selected,.selector=*best,.style_sheet_index=sheet_index,.rule_index=i,.specificity=best->specificity(),.cascade_origin=origin});
-    }
+    };
+    size_t visited=0;
+    for_each_sheet(element.element().document(),origin,[&](auto& selected){
+    size_t rule_index=0;
+    collect_matching_rules(collect_matching_rules,selected.rules(),selected,rule_index,visited,0);
     ++sheet_index;
     });
     Vector<size_t> order;for(size_t i=0;i<matches.size();++i)order.append(i);
@@ -68,15 +160,63 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
 }
 void flush(Web::DOM::Document& document) {
     using namespace Web;
-    if(owner.ptr()!=&document || (!document.needs_style_update() && !document.child_needs_style_update()))return;
+    if(owner.ptr()!=&document)return;
+    printf("NATIVE-CSS|FLUSH-ENTER|version=%llu|needs=%u|child=%u|sheets=%zu\n",static_cast<unsigned long long>(document.dom_tree_version()),document.needs_style_update()?1u:0u,document.child_needs_style_update()?1u:0u,document.style_sheets().length());
+    bool needs_style_update=document.needs_style_update() || document.child_needs_style_update();
+    bool dom_tree_changed=last_style_dom_tree_version!=document.dom_tree_version();
+    auto current_attribute_fingerprint=attribute_fingerprint(document);
+    printf("NATIVE-CSS|FINGERPRINT-DONE|within=%u\n",current_attribute_fingerprint.within_limits?1u:0u);
+    if (!current_attribute_fingerprint.within_limits) {
+        NativePage::fail("DOM exceeds the native style fingerprint limit");
+        return;
+    }
+    bool attributes_changed=last_style_attribute_fingerprint!=current_attribute_fingerprint.value;
+    if(!needs_style_update && !dom_tree_changed && !attributes_changed) {
+        // Upstream layout can request a targeted style update when it finds
+        // an element whose computed style is missing, even if no dirty bit is
+        // set (for example, after parsing a subtree hidden by display:none).
+        // The native profile handles that request through this document-wide
+        // flush, so include missing styles in the no-op decision.
+        bool missing_computed_properties=false;
+        document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](auto& element){
+            // Mutations can leave only the element dirty in this constrained
+            // profile, without propagating a document-level dirty bit. Keep
+            // the full-tree fallback active for those updates as well.
+            if(!element.computed_properties() || element.needs_style_update() || element.child_needs_style_update()) {
+                missing_computed_properties=true;
+                return TraversalDecision::Break;
+            }
+            return TraversalDecision::Continue;
+        });
+        if(!missing_computed_properties)return;
+    }
+    if(NativePage::failure)return;
     // All nodes are recomputed parent-first. This deliberately conservative
     // policy handles inherited, descendant and sibling dependencies without
     // pretending the production incremental invalidator is enabled yet.
+    // This is the sites profile's flush path (separate from the layout
+    // experiment adapter), so it must invalidate the selector caches before
+    // evaluating rules after DOM class/attribute mutations.
+    document.style_computer().reset_has_result_cache();
+    document.style_computer().reset_ancestor_filter();
     if(document.navigable())document.set_needs_full_layout_tree_update(true);
     unsigned count=0;
     document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](auto& element){
         if(++count>512){NativePage::fail("Too many styled elements");return TraversalDecision::Break;}
-        auto style=document.style_computer().compute_style(DOM::AbstractElement{element,{}});
+        auto tag_name=element.local_name().bytes_as_string_view();
+        printf("NATIVE-CSS|ELEMENT-BEGIN|index=%u|tag=%.*s\n",count,int(tag_name.length()),tag_name.characters_without_null_termination());
+        if(auto inline_css=element.attribute("style"_fly_string);inline_css.has_value()){
+            auto view=inline_css->bytes_as_string_view();
+            auto oversized_grid_repeat=NativeGrid::contains_oversized_repeat(view.characters_without_null_termination(),view.length());
+            if(view.contains("repeat("sv))printf("SITE|GRID|inline-scan|length=%zu|oversized=%u\n",view.length(),oversized_grid_repeat?1:0);
+            if(oversized_grid_repeat){
+                NativePage::fail("Grid track count exceeds the native limit");
+                return TraversalDecision::Break;
+            }
+        }
+        auto abstract_element=DOM::AbstractElement{element,{}};
+        auto style=document.style_computer().compute_style_with_seeded_ancestors(abstract_element);
+        printf("NATIVE-CSS|ELEMENT-STYLE|index=%u\n",count);
         if(NativePage::failure)return TraversalDecision::Break;
         auto display=style->display();
         if(!display.is_none() && !display.is_contents() && !display.is_flow_inside() && !display.is_flow_root_inside()){printf("SITE|UNSUPPORTED-DISPLAY|%s\n",display.to_string().to_byte_string().characters());NativePage::fail("This CSS display mode is not supported yet");return TraversalDecision::Break;}
@@ -89,5 +229,8 @@ void flush(Web::DOM::Document& document) {
         node.set_needs_style_update(false);node.set_child_needs_style_update(false);
         return TraversalDecision::Continue;
     });
+    last_style_dom_tree_version=document.dom_tree_version();
+    last_style_attribute_fingerprint=current_attribute_fingerprint.value;
+    printf("NATIVE-CSS|FLUSH-RETURN|count=%u|failed=%u\n",count,NativePage::failure?1u:0u);
 }
 }

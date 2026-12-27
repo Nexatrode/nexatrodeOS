@@ -7,8 +7,17 @@ def main():
     s=ROOT/'build/ladybird-native-vm'
     source=Path.home()/'github/ladybird/Build/vcpkg/buildtrees/icu/src/icu4c-78-d126083f3e.clean'
     dest=s/'dependencies/unicode';dest.mkdir(parents=True,exist_ok=True)
-    for name,p in [('DerivedCoreProperties.txt',source/'source/data/unidata/DerivedCoreProperties.txt'),('UnicodeData.txt',source/'source/data/unidata/UnicodeData.txt'),('LICENSE',source/'LICENSE')]:
-        shutil.copyfile(p,dest/name)
+    if (source/'source/data/unidata/DerivedCoreProperties.txt').is_file():
+        for name,p in [('DerivedCoreProperties.txt',source/'source/data/unidata/DerivedCoreProperties.txt'),('UnicodeData.txt',source/'source/data/unidata/UnicodeData.txt'),('LICENSE',source/'LICENSE')]:
+            shutil.copyfile(p,dest/name)
+    else:
+        # The immutable ICU source and UCD inputs were already captured and
+        # hashed by the first VM checkpoint. Reuse that cache when the local
+        # Ladybird build checkout has been removed, but reject any drift.
+        old=json.loads((dest/'sources.json').read_text())
+        for name in ('DerivedCoreProperties.txt','UnicodeData.txt','LICENSE'):
+            assert hashlib.sha256((dest/name).read_bytes()).hexdigest()==old[name],name
+        assert (dest/'DerivedCoreProperties.txt').read_text().startswith('# DerivedCoreProperties-17.0.0.txt')
     text=(dest/'DerivedCoreProperties.txt').read_text();assert text.startswith('# DerivedCoreProperties-17.0.0.txt')
     tables={n:[] for n in ('ID_Start','ID_Continue')}
     for line in text.splitlines():

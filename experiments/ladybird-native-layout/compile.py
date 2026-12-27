@@ -3,6 +3,8 @@
 import concurrent.futures,json,hashlib,subprocess,sys,functools
 from pathlib import Path
 from prepare import ROOT,HERE,STAGE
+from toolchain import manifest_tool
+TOOLCHAIN_MANIFEST=ROOT/'build/ladybird-native-css/build.json'
 def flags():
     command=json.loads((ROOT/'build/ladybird-native-page/runtime-objects/Page.command.json').read_text())
     args=command[1:command.index('-c')]
@@ -21,7 +23,7 @@ def headers_hash():
     return h.digest()
 def compile_one(name):
     p=source(name);target=STAGE/'objects'/(name.replace('/','_')+'.o');target.parent.mkdir(exist_ok=True)
-    command=['/opt/homebrew/opt/llvm/bin/clang++',*flags(),'-c',str(p),'-o',str(target)]
+    command=[str(manifest_tool(TOOLCHAIN_MANIFEST,'clang++')),*flags(),'-c',str(p),'-o',str(target)]
     target.with_suffix('.command.json').write_text(json.dumps(command,indent=2)+'\n')
     fingerprint=hashlib.sha256(p.read_bytes()+json.dumps(command).encode()+headers_hash()).hexdigest()
     stamp=target.with_suffix('.sha256')

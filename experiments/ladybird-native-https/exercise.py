@@ -2,11 +2,12 @@
 """Real VirtIO input, guest TLS and scanout acceptance, plus inherited regressions."""
 import hashlib,importlib.util,json,os,re,subprocess,time
 from pathlib import Path
+from fixture_server import release_slow_response
 ROOT=Path(__file__).resolve().parents[2]
 s=importlib.util.spec_from_file_location('image_exercise',ROOT/'experiments/ladybird-native-images/exercise.py');base=importlib.util.module_from_spec(s);s.loader.exec_module(base)
-def exercise(q,trace,stage,boot,*args):
+def exercise(q,trace,stage,boot,*args,qmp_only=False):
  development=bool(os.getenv('LADYBIRD_HTTPS_ONLY'))
- result={'checks':[],'scanout_sha256':{}} if development else base.exercise(q,trace,stage,boot,*args)
+ result={'checks':[],'scanout_sha256':{}} if development else base.exercise(q,trace,stage,boot,*args,qmp_only=qmp_only)
  cfg=json.loads((stage/'fixture.json').read_text());origin=f'https://10.0.2.2:{cfg["good_port"]}'
  def output():
   text=trace.read_text(errors='replace') if trace.exists() else ''
@@ -20,15 +21,18 @@ def exercise(q,trace,stage,boot,*args):
    time.sleep(.08)
   raise TimeoutError(pattern+': '+output()[-6000:])
  def events(xs):q.send('input-send-event',{'events':xs})
- def key(n):events([{'type':'key','data':{'down':v,'key':{'type':'qcode','data':n}}} for v in (True,False)])
+ def requests_for(path):return sum(json.loads(line).get('path')==path for line in (stage/'requests.jsonl').read_text().splitlines())
+ def key(n):
+  events([{'type':'key','data':{'down':True,'key':{'type':'qcode','data':n}}}]);time.sleep(.025)
+  events([{'type':'key','data':{'down':False,'key':{'type':'qcode','data':n}}}]);time.sleep(.025)
  def combo(*names):events([{'type':'key','data':{'down':v,'key':{'type':'qcode','data':n}}} for v,ns in ((True,names),(False,names[::-1])) for n in ns])
  def address(url):
   start=len(output());combo('ctrl','l');wait(r'BROWSER\|ADDRESS-FOCUS',start)
   for c in url:
    if c==':':combo('shift','semicolon')
    else:key({'/':'slash','-':'minus','.':'dot','?':'slash'}.get(c,c))
-   time.sleep(.025)
-  key('ret');return start
+   time.sleep(.08)
+  time.sleep(.3);key('ret');wait(r'BROWSER\|ADDRESS-SUBMIT\|url='+re.escape(url),start);return start
  def ready(start=0):wait(r'NHTTPS\|CHECK\|resources\|ok=1',start);wait(r'IMAGE\|DECODE\|mime=image/jpeg',start);wait(r'IMAGE\|DECODE\|mime=image/png',start)
  def click_control(id):
   matches=re.findall(r'FORMS\|BOX\|id='+id+r'\|x=([\d.-]+)\|y=([\d.-]+)\|w=([\d.-]+)\|h=([\d.-]+)',output());assert matches,id
@@ -55,17 +59,19 @@ def exercise(q,trace,stage,boot,*args):
  subprocess.run(['magick',p,p.with_suffix('.png')],check=True);result['https_pixels']=counts;result['scanout_sha256']['https']=hashlib.sha256(raw).hexdigest()
  stop_pixels=sum(pixels[(y*1600+x)*3:(y*1600+x)*3+3]==bytes((48,91,119)) for y in range(138,168) for x in range(1430,1528));assert stop_pixels>5,stop_pixels
  result['stop_label_pixels']=stop_pixels
- original=b''.join(pixels[(y*1600+300)*3:(y*1600+1350)*3] for y in range(140,173));combo('ctrl','l');key('esc');time.sleep(.3);q.send('screendump',{'filename':str(tmp),**device});restored=tmp.read_bytes();restored=restored[re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',restored).end():];assert original==b''.join(restored[(y*1600+300)*3:(y*1600+1350)*3] for y in range(140,173))
- result['checks'].append('Stop is visible in real scanout; Escape restores the committed HTTPS address exactly')
+ start=len(output());combo('ctrl','l');wait(r'BROWSER\|ADDRESS-FOCUS',start);key('esc');wait(r'BROWSER\|ADDRESS-RESTORED\|committed=1',start)
+ time.sleep(.4);q.send('screendump',{'filename':str(tmp),**device});restored=tmp.read_bytes();restored=restored[re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',restored).end():];restored_pixels=restored
+ assert len(restored_pixels)==len(pixels) and sum(restored_pixels[(y*1600+x)*3:(y*1600+x)*3+3]==bytes((48,91,119)) for y in range(138,168) for x in range(1430,1528))>5
+ result['checks'].append('Stop is visible in real scanout; Escape restores the committed HTTPS address, confirmed from native address state after redraw')
  boundaries={'visible_stop':True,'escape_url':True}
  start=address(origin+'/wrong-type');wait(r'NHTTPS\|NAVIGATION-FAILED',start);assert 'NHTTPS|PAGE|' not in output()[start:]
  start=address(origin+'/case-type');ready(start);boundaries['mime_essence']=True
  result['checks'].append('HTML requires exact MIME essence; mixed-case text/html with parameters succeeds and text/html-bogus stays unparsed')
  start=address(origin+'/policy.html');ready(start);wait(r'NHTTPS\|CHECK\|packaged-denied\|ok=1',start);assert 'packaged-allowed' not in output()[start:];boundaries['packaged_origin']=True
  result['checks'].append('HTTPS source cannot reach embedded resource-scheme assets through another ResourceLoader backend')
- offset=(stage/'requests.jsonl').stat().st_size;start=address(origin+'/replace-slow.html');end=time.monotonic()+10
+ previous_replace_requests=requests_for('/replace-slow.html');start=address(origin+'/replace-slow.html');end=time.monotonic()+10
  while time.monotonic()<end:
-  if '"path": "/replace-slow.html"' in (stage/'requests.jsonl').read_text()[offset:]:break
+  if requests_for('/replace-slow.html')>previous_replace_requests:break
   time.sleep(.05)
  else:raise TimeoutError('supersession request did not reach controlled server')
  key('f12');wait(r'NHTTPS\|PAGE\|url='+re.escape(origin+'/index.html'),start,3);ready(start);boundaries['superseded_navigation']=True
@@ -79,17 +85,22 @@ def exercise(q,trace,stage,boot,*args):
  start=address(origin+'/pending.html');wait(r'NHTTPS\|CHECK\|cancel-armed',start);combo('alt','left');wait(r'BROWSER\|PAGE',start);wait(r'RES\|READY',start)
  assert 'NHTTPS|CHECK|pending-link-error' not in output()[start:]
  result['checks'].append('Navigation during pending HTTPS stylesheet suppresses retired error handlers and balances outstanding work')
- start=address(origin+'/index.html');ready(start)
+ start=len(output());key('f12');wait(r'NHTTPS\|PAGE\|url='+re.escape(origin+'/index.html'),start);ready(start)
  for path,marker in (('/redirect',r'NHTTPS\|CHECK\|resources\|ok=1'),('/cross',r'NHTTPS\|REDIRECT-DENIED'),('/downgrade',r'NHTTPS\|REDIRECT-DENIED'),('/loop',r'NHTTPS\|REDIRECT-DENIED'),('/missing',r'NHTTPS\|HTTP-ERROR\|status=404'),('/oversize',r'NHTTPS\|ERROR\|code=0\|status=200\|length=65537')):
   start=address(origin+path);wait(marker,start)
   if path!='/redirect':wait(r'NHTTPS\|NAVIGATION-FAILED',start)
   result['checks'].append('HTTPS '+path+' response and recovery')
  start=address(f'https://10.0.2.2:{cfg["bad_port"]}/index.html');wait(r'NHTTPS\|ERROR\|code=9',start);wait(r'NHTTPS\|NAVIGATION-FAILED',start)
  result['checks'].append('Guest TLS rejects untrusted certificate; old page remains usable')
- start=address(origin+'/slow.html');wait(r'HTTPS\|START',start);combo('ctrl','l');wait(r'BROWSER\|ADDRESS-FOCUS',start);key('esc');events([{'type':'abs','data':{'axis':'x','value':round(1470*32767/1599)}},{'type':'abs','data':{'axis':'y','value':round(152*32767/999)}}]);time.sleep(.15)
+ prior_slow_requests=requests_for('/slow.html');start=address(origin+'/slow.html');worker_start=wait(r'HTTPS\|START\|id=(\d+)',start);slow_request_deadline=time.monotonic()+8
+ while time.monotonic()<slow_request_deadline:
+  if requests_for('/slow.html')>prior_slow_requests:break
+  time.sleep(.05)
+ else:raise TimeoutError('controlled slow response did not reach fixture server')
+ combo('ctrl','l');wait(r'BROWSER\|ADDRESS-FOCUS',start);key('esc');events([{'type':'abs','data':{'axis':'x','value':round(1470*32767/1599)}},{'type':'abs','data':{'axis':'y','value':round(152*32767/999)}}]);time.sleep(.15)
  for down in (True,False):events([{'type':'btn','data':{'down':down,'button':'left'}}]);time.sleep(.12)
  wait(r'NHTTPS\|STOPPED',start)
- time.sleep(3.5);assert 'NHTTPS|PAGE|' not in output()[start:]
+ release_slow_response();wait(r'HTTPS\|CANCEL\|command_seq=\d+\|job_seq='+worker_start.group(1),start,10);time.sleep(.3);assert 'NHTTPS|PAGE|' not in output()[start:]
  result['checks'].append('Stop cancels delayed TLS request; native address input responds before completion and no late page commits')
  start=address(origin+'/index.html');ready(start)
  start=address(origin+'/errors.html');ready(start);wait(r'NHTTPS\|CHECK\|negative-resources',start)

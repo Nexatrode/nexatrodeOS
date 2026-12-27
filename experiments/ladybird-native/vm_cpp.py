@@ -21,7 +21,7 @@ def main():
     for name in ('LibJS','LibRegex','LibUnicode'):
         matches=list((stage/'rust-target/aarch64-nexatrode/release/build').glob(name.lower()+'_rust/*/out/RustFFI.h'))
         if matches:(gen/name/'RustFFI.h').write_bytes(matches[0].read_bytes())
-    extra=['-I',str(HERE/'vm-include'),'-I',str(base/'overlay'),'-I',str(gen),'-I',str(src),'-I',str(src/'Libraries'),'-I',str(Path.home()/'github/ladybird/Build/release/vcpkg_installed/arm64-osx-dynamic/include')]
+    extra=['-I',str(HERE/'vm-include'),'-I',str(base/'overlay'),'-I',str(gen),'-I',str(src),'-I',str(src/'Libraries'),'-I',str(stage/'dependencies/simdjson/singleheader'),'-I',str(Path.home()/'github/ladybird/Build/release/vcpkg_installed/arm64-osx-dynamic/include')]
     flags=extra+flags
     obj=stage/'cpp-objects';obj.mkdir(exist_ok=True)
     locale_config=stage/'locale-cxx';locale_config.mkdir(exist_ok=True)

@@ -36,6 +36,7 @@ def main():
     case PropertyID::Color:case PropertyID::BackgroundColor:
     case PropertyID::FontFamily:case PropertyID::FontSize:
     case PropertyID::Width:case PropertyID::Height:case PropertyID::Display:
+    case PropertyID::Overflow:case PropertyID::OverflowX:case PropertyID::OverflowY:
     case PropertyID::MarginTop:case PropertyID::MarginRight:
     case PropertyID::MarginBottom:case PropertyID::MarginLeft:
         break;
@@ -126,7 +127,9 @@ return nullptr;''')
     sig='NonnullRefPtr<Gfx::FontCascadeList const> FontComputer::compute_font_for_style_values_impl(StyleValue const& font_family, CSSPixels const& font_size, int slope, double font_weight, Percentage const& font_width, FontOpticalSizing font_optical_sizing, HashMap<FlyString, double> const& font_variation_settings, FontFeatureData const& font_feature_data) const'
     font=patch(font,sig,'''VERIFY(slope==0 && font_weight==400 && font_width.value()==100 && font_variation_settings.is_empty());
 auto list=Gfx::FontCascadeList::create();
-list->add(*Platform::FontPlugin::the().default_font(font_size.to_float()*0.75f));
+auto fallback_font=Platform::FontPlugin::the().default_font(font_size.to_float()*0.75f);
+list->add(*fallback_font);
+list->set_last_resort_font(*fallback_font);
 return list;''')
     (p/'FontComputer.cpp').write_text(font)
     # Unsupported UI-state pseudo-classes must fail explicitly. Keep the

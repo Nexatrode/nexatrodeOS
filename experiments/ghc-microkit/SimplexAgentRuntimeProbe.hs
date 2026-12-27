@@ -986,7 +986,7 @@ simplexAgentServiceLoop store client userId = do
                       putStrLn ("SIMPLEXIPC|GUEST_AGENT_PEER_IMAGE_PASS|" <> show offset <> "|" <> show (B.length chunk) <> "|" <> show (B.length bytes))
         | operation == 6 -> case decodeAckPayload requestPayload of
             Nothing -> simplexIpcComplete requestId 3 0
-            Just (handle, messageId) -> do
+            Just (handle, messageId, clearOnly) -> do
               connectionIds <- withTransaction store AgentStore.getConnIds
               case find ((== handle) . stableConnectionHandle) connectionIds of
                 Nothing -> simplexIpcComplete requestId 3 0
@@ -998,7 +998,7 @@ simplexAgentServiceLoop store client userId = do
                   let directAck = case direct of
                         Just (h, m, _, _) -> h == handle && m == messageId
                         Nothing -> False
-                  acked <- if more then pure (Right ()) else runExceptT $
+                  acked <- if more || clearOnly then pure (Right ()) else runExceptT $
                     Agent.ackMessage client connectionId (fromIntegral messageId) Nothing
                   case acked of
                     Left _ | directAck -> simplexIpcComplete requestId 5 0
@@ -2312,10 +2312,11 @@ decodeSendMessagePayload payload
     bodyLength = fromIntegral (B.index payload 8)
       + (fromIntegral (B.index payload 9) `shiftL` 8)
 
-decodeAckPayload :: B.ByteString -> Maybe (Word64, Word64)
+decodeAckPayload :: B.ByteString -> Maybe (Word64, Word64, Bool)
 decodeAckPayload payload
-  | B.length payload /= 16 = Nothing
-  | otherwise = Just (readWord64LE (B.take 8 payload), readWord64LE (B.drop 8 payload))
+  | B.length payload == 16 = Just (readWord64LE (B.take 8 payload), readWord64LE (B.drop 8 payload), False)
+  | B.length payload == 17 = Just (readWord64LE (B.take 8 payload), readWord64LE (B.take 8 (B.drop 8 payload)), B.index payload 16 /= 0)
+  | otherwise = Nothing
 
 decodePeerImagePayload :: B.ByteString -> Maybe (Word64, Int)
 decodePeerImagePayload payload

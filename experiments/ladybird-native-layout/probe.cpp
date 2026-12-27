@@ -88,6 +88,16 @@ static void css_checks(JS::VM& vm,JS::Realm& realm,Web::DOM::Document& document)
     auto& loop=Web::HTML::main_thread_event_loop();
     loop.task_queue().add(Web::HTML::Task::create(vm,Web::HTML::Task::Source::DOMManipulation,nullptr,GC::create_function(vm.heap(),[&]{
         check(vm,realm,"(()=>{document.getElementById('parent').className='changed';document.getElementById('target').setAttribute('data-mode','off');return true})()"sv);
+        // Force the conservative document-version recovery path: these
+        // mutations bump dom_tree_version(), but do not leave a dirty flag
+        // for the event-loop style flush to observe.
+        document.set_needs_style_update(false);
+        document.set_child_needs_style_update(false);
+        document.for_each_in_inclusive_subtree([](Web::DOM::Node& node){
+            node.set_needs_style_update(false);
+            node.set_child_needs_style_update(false);
+            return Web::TraversalDecision::Continue;
+        });
     })));
     loop.process(); // The native task boundary must flush dirty styles itself.
     VERIFY(!document.needs_style_update() && !document.child_needs_style_update());
@@ -97,6 +107,7 @@ static void css_checks(JS::VM& vm,JS::Realm& realm,Web::DOM::Document& document)
     property(document,"target"sv,PropertyID::MarginLeft,"48px"sv);
     property(document,"target"sv,PropertyID::BackgroundColor,"transparent"sv);
     printf("LIBWEB|CHECK|JS-class-and-attribute-style-updates\n");
+    printf("LIBWEB|CHECK|CSS-dom-version-recovery-after-dirty-flags-cleared\n");
     check(vm,realm,"(()=>{let p=document.getElementById('peer');document.getElementById('parent').removeChild(p);document.getElementById('target').appendChild(p);p.textContent='moved';return true})()"sv);
     document.update_style();collect(vm);
     property(document,"peer"sv,PropertyID::Color,"rgb(255, 0, 0)"sv);

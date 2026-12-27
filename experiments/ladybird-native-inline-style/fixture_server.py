@@ -5,10 +5,10 @@ spec=importlib.util.spec_from_file_location('inline_history_fixture',HISTORY_SOU
 prepare=history.prepare
 inherited_routes=history.routes
 
-def routes(port=443):
- content=inherited_routes(port)
+def routes(port=443,cors_port=443):
+ content=inherited_routes(port,cors_port)
  content['/inline-static.html']=('text/html',b"<html><head><title>Inline CSS</title></head><body><div id='box' style='display:block;width:220px;height:80px;background-color:#cc3344;color:#ffffff'>Inline style rendered</div><p><a href='/index.html'>Continue</a></p><script>__httpsCheck('inline-static',true);</script></body></html>")
- content['/inline.html']=('text/html',b"<html><head><title>Native CSSOM</title><link rel='stylesheet' href='/inline.css'><script defer src='/inline.js'></script></head><body><div id='container'><div id='box' style='display:block;width:220px;height:80px;background-color:#cc3344;color:#ffffff'><span id='child'>Inherited text</span></div></div><button id='action' type='button'>Next style change</button><button id='detach' type='button'>Detach or reattach</button></body></html>")
+ content['/inline.html']=('text/html',b"<html><head><title>Native CSSOM</title><link rel='stylesheet' href='/inline.css'><script defer src='/inline.js'></script></head><body><div id='container'><div id='box' style='display:block;width:220px;height:80px;background-color:#cc3344;color:#ffffff'><span id='child' style='color:var(--inline-accent)'>Inherited text</span></div></div><button id='action' type='button'>Next style change</button><button id='detach' type='button'>Detach or reattach</button></body></html>")
  content['/inline.css']=('text/css',(HERE/'fixtures/inline.css').read_bytes())
  content['/inline-probe.png']=content['/photo.png']
  content['/inline.js']=('text/javascript',(HERE/'fixtures/inline.js').read_bytes())

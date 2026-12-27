@@ -16,6 +16,7 @@ public:
  Scope& operator=(Scope const&)=delete;
 };
 bool live(Web::HTML::HTMLParser&);
+void retire_stale(Web::HTML::HTMLParser&);
 void created();
 void prepared();
 void checkpoint();

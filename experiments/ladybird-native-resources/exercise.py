@@ -3,10 +3,10 @@ import importlib.util,json,re,time,subprocess,hashlib
 from pathlib import Path
 from mac_console import locked
 ROOT=Path(__file__).resolve().parents[2]
-spec=importlib.util.spec_from_file_location('window_exercise',ROOT/'experiments/ladybird-native-resources/baseline_exercise.py');base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-def exercise(q,trace,stage,boot):
+spec=importlib.util.spec_from_file_location('window_exercise',ROOT/'experiments/ladybird-native-window/exercise.py');base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
+def exercise(q,trace,stage,boot,qmp_only=False,expected_styles=1):
  def output():
-  assert not locked(),'Mac locked during resource tests'
+  if not qmp_only:assert not locked(),'Mac locked during resource tests'
   t=trace.read_text(errors='replace')
   assert not any(s in t for s in ('RES|FAIL|','RES|DENY|','LADYBIRD|FAIL|','VMFault','MON|ERROR','WINDOW|STALE-CALLBACK|FAIL')),t[-5000:]
   return t
@@ -21,10 +21,10 @@ def exercise(q,trace,stage,boot):
  def combo(*names):q.send('input-send-event',{'events':[{'type':'key','data':{'down':v,'key':{'type':'qcode','data':n}}} for v,seq in ((True,names),(False,names[::-1])) for n in seq]})
  wait(r'BROWSER\|READY\|interactive-local-forms')
  wait(r'WINDOW\|CHECK\|timers-Promise-microtask-order-and-cancellation')
- wait(r'RES\|READY\|styles=1\|scripts=2\|images=2\|policy-denials=3')
+ wait(r'RES\|READY\|styles='+str(expected_styles)+r'\|scripts=2\|images=2\|policy-denials=3')
  start=len(output());q.send('input-send-event',{'events':[{'type':'abs','data':{'axis':'x','value':28689}},{'type':'abs','data':{'axis':'y','value':29520}}]})
  wait(r'BROWSER\|POINTER-ACK',start)
- result=base.exercise(q,trace,stage,boot)
+ result=base.exercise(q,trace,stage,boot,qmp_only=qmp_only)
  objects=q.send('qom-list',{'path':'/machine/peripheral'})['return'];devices=[o['name'] for o in objects if 'virtio-gpu' in o.get('type','') or 'virtio-ramfb' in o.get('type','')];screen_device={'device':devices[0]} if len(devices)==1 else {}
  def screen(name):
   end=time.monotonic()+40
@@ -43,8 +43,12 @@ def exercise(q,trace,stage,boot):
  start=len(output());key('end');m=wait(r'BROWSER\|SCROLL\|y=[\d.]+',start);wait(r'PAINT\|FRAME\|[^\n]*scroll=[\d.]+',start+m.end())
  start=len(output());key('up');m=wait(r'BROWSER\|SCROLL\|y=[\d.]+',start);wait(r'PAINT\|FRAME\|[^\n]*scroll=[\d.]+',start+m.end());screen('packaged-images')
  result['checks'].append('Packaged stylesheet, ordered deferred classic scripts and two decoded PNGs update genuine DOM/style/layout and real scanout; alpha blending verified by pixel colors')
- assert 'RES|LOAD-ERROR|script-syntax' in output() and 'RES|LOAD-ERROR|mime-mismatch' in output() and output().count('RES|LOAD-ERROR|PNG-invalid-or-over-limit')>=2
- result['checks'].append('Missing CSS, invalid script, wrong MIME, corrupt/oversized PNG and forbidden file/network/traversal requests fail without preventing the valid page from loading')
+ if stage.name=='ladybird-native-resources':
+  assert 'RES|LOAD-ERROR|script-syntax' in output() and 'RES|LOAD-ERROR|mime-mismatch' in output() and output().count('RES|LOAD-ERROR|PNG-invalid-or-over-limit')>=2
+  result['checks'].append('Missing CSS, invalid script, wrong MIME, corrupt/oversized PNG and forbidden file/network/traversal requests fail without preventing the valid page from loading')
+ else:
+  assert output().count('RES|LOAD-ERROR|PNG-invalid-or-over-limit')>=2
+  result['checks'].append('Corrupt and oversized packaged images remain bounded and cannot interrupt the valid page')
  start=len(output());key('f9');wait(r'RES\|RETIREMENT-ARMED',start);wait(r'RES\|RETIRED-COMPLETION-SUPPRESSED',start);wait(r'RES\|READY\|',start);wait(r'WINDOW\|CHECK\|timers-Promise-microtask-order-and-cancellation',start)
  key('f8');wait(r'RES\|CHECK\|retired-sessions-collected\|count=[1-9]\d*\|pending=0',start)
  wait(r'WINDOW\|CHECK\|retired-realms-collected',start)

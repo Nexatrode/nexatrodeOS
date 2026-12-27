@@ -410,6 +410,17 @@ void demo(Web::DOM::Document& doc,Web::Page&){
  NativeWindow::install_jobs(doc.vm());active_document=&doc;enabled=true;load_page(0,false);printf("BROWSER|READY|interactive-local-forms\n");
 }
 }
+extern "C" void native_browser_document_created(Web::DOM::Document* document){
+ if(!document || !NativePaint::active_document || NativePaint::active_document.ptr()==document)return;
+ NativePage::clear();
+ NativeScripts::retire();
+ NativeResources::retire();
+ NativeScripts::begin(*document);
+ NativeResources::start(*document);
+ NativePaint::resources_loading=true;
+ NativePaint::status_text="Loading page through Ladybird navigation";
+ printf("BROWSER|NAVIGATION-DOCUMENT-CREATED\n");
+}
 extern "C" void native_browser_pump(){
  if(!NativePaint::active_document)return;
  auto before=NativePaint::capture_count;

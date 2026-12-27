@@ -10,7 +10,10 @@ def main():
     for name,rel in [('tommath','libtommath/src/v1.3.0-6c242e85c3.clean'),('simdjson','simdjson/src/v4.2.4-24a69417db.clean')]:
         if not (deps/name).exists():shutil.copytree(cache/rel,deps/name)
     obj=s/'dependency-objects';obj.mkdir(exist_ok=True);objects=[]
-    cflags=['--target=aarch64-none-elf','-mcpu=cortex-a53','-O2','-ffreestanding','-ffunction-sections','-fdata-sections','-fno-stack-protector','-D_GNU_SOURCE','-I',str(ROOT/'build/netsurf-native/sysroot/include'),'-I',str(deps/'tommath')]
+    # This AArch64 target uses IEEE-754 binary64, but Clang's bare-metal
+    # target omits the hosted IEC 60559 feature macro. LibTomMath uses that
+    # macro to include mp_set_double, which Ladybird's BigInt code requires.
+    cflags=['--target=aarch64-none-elf','-mcpu=cortex-a53','-O2','-ffreestanding','-ffunction-sections','-fdata-sections','-fno-stack-protector','-D_GNU_SOURCE','-D__STDC_IEC_559__=1','-I',str(ROOT/'build/netsurf-native/sysroot/include'),'-I',str(deps/'tommath')]
     headers=header_inputs(s);commands=[]
     for p in (deps/'tommath').glob('bn_*.c'):
         o=obj/(p.stem+'.o')

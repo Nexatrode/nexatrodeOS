@@ -4,7 +4,7 @@ import json,os,shutil,subprocess
 from pathlib import Path
 from prepare import ROOT,HERE,BASE,STAGE,sha,validate_base
 from contract import SYSTEM,validate
-def files(root):return {str(p):sha(p) for p in root.rglob('*') if p.is_file() and '__pycache__' not in str(p)}
+def files(root):return {str(p):sha(p) for p in root.rglob('*') if p.is_file() and p.name!='.DS_Store' and '__pycache__' not in p.parts}
 def main():
     base=validate_base();validate(SYSTEM);(STAGE/'paint.system').write_text(SYSTEM)
     sdk=next(Path(p).parent.parent for p in base['inputs'] if p.endswith('/bin/microkit'))

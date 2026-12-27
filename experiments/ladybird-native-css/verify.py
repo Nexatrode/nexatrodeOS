@@ -6,6 +6,13 @@ from prepare import ROOT,HERE,STAGE,sha
 from adapt import function
 
 class RealDOMContracts(unittest.TestCase):
+    def test_native_font_cascade_keeps_fallback_for_missing_glyphs(self):
+        native=(STAGE/'profile/FontComputer.cpp').read_text()
+        sig='NonnullRefPtr<Gfx::FontCascadeList const> FontComputer::compute_font_for_style_values_impl('
+        body=function(native,sig)
+        self.assertIn('list->add(*fallback_font);',body)
+        self.assertIn('list->set_last_resort_font(*fallback_font);',body)
+
     def test_upstream_css_cascade_and_computation(self):
         original=(STAGE/'source/Libraries/LibWeb/CSS/StyleComputer.cpp').read_text()
         native=(STAGE/'profile/StyleComputer.cpp').read_text()

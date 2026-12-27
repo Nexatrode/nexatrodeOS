@@ -6,12 +6,18 @@
 #include <stdio.h>
 namespace Gfx {
 NonnullRefPtr<GlyphRun> shape_text(FloatPoint baseline,float spacing,Utf16View const& text,Font const& font,GlyphRun::TextType type) {
-    VERIFY(text.length_in_code_units()<=4096);
-    auto units=NativeDocument::font_metrics().units;
-    Vector<u16> input;for(size_t i=0;i<text.length_in_code_units();++i)input.append(text.code_unit_at(i));
+    // Page admission reports oversized text to the browser before presentation,
+    // but layout may still ask for a fallback run while that error page is
+    // being installed. Keep shaping bounded instead of asserting on input that
+    // has already been rejected by the page profile.
+    auto input_length=min<size_t>(text.length_in_code_units(),4096);
+    auto units=NativeDocument::font_metrics_for_typeface(font.typeface()).units;
+    VERIFY(units);
+    Vector<u16> input;for(size_t i=0;i<input_length;++i)input.append(text.code_unit_at(i));
     if(input.is_empty())return adopt_ref(*new GlyphRun({},font,type,0));
     Vector<NativeShapedGlyph> shaped;shaped.resize(min<size_t>(16384,input.size()*4+16));
-    auto count=native_shape_utf16(native_roboto_start,native_roboto_end-native_roboto_start,input.data(),input.size(),type==GlyphRun::TextType::Rtl,shaped.data(),shaped.size());
+    size_t font_size=0;auto* font_data=NativeDocument::font_data_for_typeface(font.typeface(),font_size);
+    auto count=native_shape_utf16(font_data,font_size,input.data(),input.size(),type==GlyphRun::TextType::Rtl,shaped.data(),shaped.size());
     VERIFY(count>=0 && count<=16384);
     Vector<DrawGlyph> glyphs;glyphs.ensure_capacity(count);
     Vector<size_t> next_cluster,last_glyph;next_cluster.resize(input.size()+1);last_glyph.resize(input.size()+1);

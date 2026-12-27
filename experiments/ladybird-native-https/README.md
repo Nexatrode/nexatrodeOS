@@ -33,8 +33,8 @@ manifest. Preparation copies it into an owned stage and leaves it unchanged.
 
 ```
 python3 experiments/ladybird-native-https/prepare.py
-python3 experiments/ladybird-native-https/verify.py
 python3 experiments/ladybird-native-https/build.py
+python3 experiments/ladybird-native-https/verify.py
 python3 experiments/ladybird-native-https/compose.py
 caffeinate -dimsu python3 experiments/ladybird-native-https/utm.py \
   --template /Volumes/untitled/sel4-personal-os/.cache/utm-accelerated/template.plist

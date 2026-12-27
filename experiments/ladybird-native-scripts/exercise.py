@@ -3,10 +3,10 @@ import importlib.util,json,re,time,subprocess,hashlib
 from pathlib import Path
 from mac_console import locked
 ROOT=Path(__file__).resolve().parents[2]
-spec=importlib.util.spec_from_file_location('window_exercise',ROOT/'experiments/ladybird-native-scripts/baseline_exercise.py');base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-def exercise(q,trace,stage,boot,scripts_only=False,script_start=1):
+spec=importlib.util.spec_from_file_location('stylesheet_exercise',ROOT/'experiments/ladybird-native-stylesheets/exercise.py');base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
+def exercise(q,trace,stage,boot,scripts_only=False,script_start=1,qmp_only=False):
  def output():
-  assert not locked(),'Mac locked during resource tests'
+  if not qmp_only:assert not locked(),'Mac locked during script tests'
   t=trace.read_text(errors='replace')
   assert not any(s in t for s in ('SCRIPT|OLD-DOCUMENT-EVAL','SCRIPT|FAIL|','RES|FAIL|','RES|DENY|','LINK|DENY|','LINK|REGRESSION-FAIL','LIBWEB|DENY|','WINDOW|JOB-EXCEPTION','WINDOW|HANDLER-EXCEPTION','FORMS|HANDLER-EXCEPTION','LADYBIRD|FAIL|','VMFault','MON|ERROR','WINDOW|STALE-CALLBACK|FAIL')),t[-5000:]
   return t
@@ -26,7 +26,7 @@ def exercise(q,trace,stage,boot,scripts_only=False,script_start=1):
   wait(r'RES\|READY\|styles=2\|scripts=2\|images=2\|policy-denials=3')
   start=len(output());q.send('input-send-event',{'events':[{'type':'abs','data':{'axis':'x','value':28689}},{'type':'abs','data':{'axis':'y','value':29520}}]})
   wait(r'BROWSER\|POINTER-ACK',start)
-  result=base.exercise(q,trace,stage,boot)
+  result=base.exercise(q,trace,stage,boot,qmp_only=qmp_only)
   objects=q.send('qom-list',{'path':'/machine/peripheral'})['return'];devices=[o['name'] for o in objects if 'virtio-gpu' in o.get('type','') or 'virtio-ramfb' in o.get('type','')];screen_device={'device':devices[0]} if len(devices)==1 else {}
   def screen(name,expected='Packaged CSS, scripts and images ready'):
    end=time.monotonic()+40

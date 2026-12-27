@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
 """Borrow only fingerprint-verified native layout inputs; never edit that stage."""
-import hashlib,json,shutil
+import hashlib,json,shutil,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_tool
 BASE=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-paint'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def validate_base():
     m=json.loads((BASE/'build.json').read_text());assert not any(m[k] for k in ('saved_data_used','network','storage','denial_test'))
-    assert m['artifacts']['loader.img']==json.loads((ROOT/'docs/ladybird-native-layout-verification.json').read_text())['artifacts']['loader.img']
+    validation=json.loads((BASE/'validation-positive.json').read_text())
+    reused_disposable = (
+        validation.get('reused_existing_vm') is True
+        and validation.get('vm_stopped_after_validation') is True
+        and bool(validation.get('existing_utm_uuid'))
+    )
+    assert validation['passed'] and validation['mode']=='positive'
+    assert validation.get('disposable_fixture_deleted') or reused_disposable
+    assert not any(validation[k] for k in ('saved_data_used','pixel_wifi_touched','network','storage'))
+    assert validation['loader_sha256']==m['artifacts']['loader.img']
     for group in ('port_sources','inputs'):
-        for path,h in m[group].items():assert sha(Path(path))==h,path
+        for path,h in m[group].items():assert sha(resolve_pinned_tool(Path(path),h))==h,path
     for path,h in m['artifacts'].items():assert sha(BASE/path)==h,path
     return m
 def main():
@@ -24,6 +35,7 @@ def main():
     (STAGE/'profile/LayoutHost.cpp').write_text('#include "paint.h"\n'+p.replace(needle,needle+'\n    NativePaint::capture(state,*m_layout_root);'))
     p=(BASE/'profile/CSSParser.cpp').read_text();needle='    case PropertyID::MarginBottom:case PropertyID::MarginLeft:\n';assert p.count(needle)==1
     extra=''
+    extra+='    case PropertyID::TextShadow:\n'
     for side in ('Top','Right','Bottom','Left'):
         extra+='    case PropertyID::Padding'+side+':\n'
         for kind in ('Width','Style','Color'):extra+='    case PropertyID::Border'+side+kind+':\n'

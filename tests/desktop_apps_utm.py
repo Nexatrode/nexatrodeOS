@@ -12,21 +12,35 @@ import xml.etree.ElementTree as ET
 ROOT=Path(__file__).resolve().parents[1]
 BOARD='qemu_virt_aarch64_el1'; CONFIG='smp-debug'
 
+def validate_composer_sdk(config, *, ladybird):
+    bits=int(config.get('ROOT_CNODE_SIZE_BITS',0))
+    if ladybird and bits<18:
+        raise ValueError(f'native Ladybird desktop needs a CNode-18 composer SDK (found CNode-{bits}); pass --composer-sdk')
+    return bits
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--inputs',type=Path,required=True)
     p.add_argument('--storage',type=Path,required=True)
     p.add_argument('--shell-base',type=Path,required=True)
     p.add_argument('--composer',type=Path,required=True,help='large-page composer for the combined app ELF footprint')
+    p.add_argument('--composer-sdk',type=Path,help='Microkit SDK whose initializer composes the final image; defaults to --inputs/sdk')
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--resume',action='store_true')
     p.add_argument('--maps',action='store_true',help='opt-in fourth offline CoMaps-data window; current GPU/resize profile only')
     p.add_argument('--map-storage',action='store_true',help='two pinned public regions on a separate disposable disk')
-    p.add_argument('--browser',action='store_true',help='add windowed NetSurf with its own HTTPS session')
+    browser_group=p.add_mutually_exclusive_group()
+    browser_group.add_argument('--browser',action='store_true',help='add windowed NetSurf with its own HTTPS session')
+    browser_group.add_argument('--ladybird',action='store_true',help='add the native Ladybird frontend with a supervised window surface')
+    p.add_argument('--ladybird-workers',action='store_true',help='enable the isolated, runtime-tested dedicated-worker service; requires wrapped disposable desktop session')
+    p.add_argument('--ladybird-stage',type=Path,help='Ladybird build stage to embed (defaults to native-sites); use a disposable candidate stage for experiments')
+    p.add_argument('--ladybird-storage',action='store_true',help='opt in to encrypted browser storage inside the wrapped Ladybird lock group; disposable UTM only')
+    p.add_argument('--ladybird-storage-stage',type=Path,help='verified vault-backed Ladybird storage stage inside build/ (defaults to build/ladybird-native-storage-profile when current)')
     p.add_argument('--virgl',action='store_true',help='experimental isolated retained-texture GPU compositor')
     p.add_argument('--gpu-verify',action='store_true',help='export GPU readback for pixel tests (adds frame overhead)')
     p.add_argument('--desktop-resize',action='store_true',help='native display-only SPICE agent and bounded 2x dynamic viewport')
     p.add_argument('--wrapped-session',action='store_true',help='disposable passphrase-wrapped three-app restart group; requires its private composer and a fresh disk')
+    p.add_argument('--gated-agent',type=Path,help='optional updated public SimpleX agent ELF for wrapped sessions')
     p.add_argument('--lock-idle-ms',type=int,default=60000)
     p.add_argument('--map-private',action='store_true',help='opt-in app-scoped encrypted saved places; disposable data only')
     p.add_argument('--map-import',action='store_true',help='fresh local-pack import and transactional update fixture')
@@ -36,6 +50,18 @@ def main():
     p.add_argument('--map-files-fixture',action='store_true',help='seed only public disposable sample packs; never personal data')
     p.add_argument('--map-files',action='store_true',help='trusted selected-file picker with public disposable sample files')
     a=p.parse_args()
+    if a.ladybird:a.browser=True
+    ladybird_stage=(a.ladybird_stage or ROOT/'build/ladybird-native-sites').resolve()
+    if a.ladybird_stage and not ladybird_stage.is_relative_to(ROOT/'build'):
+        p.error('--ladybird-stage must be a build stage inside this worktree')
+    if a.ladybird_stage and not a.ladybird:
+        p.error('--ladybird-stage requires --ladybird')
+    if a.ladybird_storage and not (a.ladybird and a.wrapped_session):p.error('--ladybird-storage requires --ladybird --wrapped-session')
+    if a.ladybird_workers and not (a.ladybird and a.wrapped_session):p.error('--ladybird-workers requires --ladybird --wrapped-session')
+    if a.ladybird_workers and a.ladybird_storage:p.error('--ladybird-workers is not yet compatible with --ladybird-storage')
+    if a.ladybird_storage_stage and not a.ladybird_storage:p.error('--ladybird-storage-stage requires --ladybird-storage')
+    if a.ladybird_storage_stage and not a.ladybird_storage_stage.resolve().is_relative_to(ROOT/'build'):
+        p.error('--ladybird-storage-stage must be inside this worktree build directory')
     if a.map_walk_graph and not a.map_address_index:p.error('--map-walk-graph requires --map-address-index')
     if a.map_address_index and not a.map_large_import:p.error('--map-address-index requires --map-large-import')
     if a.map_large_import and not a.map_files:p.error('--map-large-import requires --map-files')
@@ -51,11 +77,19 @@ def main():
     if a.wrapped_session and not (a.browser and a.virgl and a.desktop_resize):p.error('--wrapped-session requires the full three-app resize profile')
     if not 10000<=a.lock_idle_ms<=600000:p.error('lock idle must be 10000..600000 ms')
     inputs=a.inputs.resolve(); out=a.output.resolve(); storage=a.storage.resolve(); shellbase=a.shell_base.resolve()
+    composer_sdk=(a.composer_sdk or inputs/'sdk').resolve()
+    composer_config=composer_sdk/'board'/BOARD/CONFIG/'include/kernel/gen_config.json'
+    composer_initialiser=composer_sdk/'board'/BOARD/CONFIG/'elf/initialiser.elf'
+    if not composer_config.is_file() or not composer_initialiser.is_file():
+        p.error(f'composer SDK is missing the {BOARD}/{CONFIG} config or initializer: {composer_sdk}')
+    composer_kernel=json.loads(composer_config.read_text())
+    try:validate_composer_sdk(composer_kernel,ladybird=a.ladybird)
+    except ValueError as error:p.error(str(error))
     if (out.exists() and not (a.resume and (out/'.disposable-build').is_file())) or not out.is_relative_to(ROOT/'build') or out.is_relative_to(inputs): p.error('use a fresh worktree build directory')
     out.mkdir(parents=True,exist_ok=a.resume)
     if (out/'build.json').exists():
         old=json.loads((out/'build.json').read_text())
-        if bool(old.get('wrapped_session'))!=a.wrapped_session or bool(old.get('map_import'))!=a.map_import or bool(old.get('map_files'))!=a.map_files or bool(old.get('map_large_import'))!=a.map_large_import:p.error('use a fresh stage for a different disk/key format')
+        if bool(old.get('wrapped_session'))!=a.wrapped_session or bool(old.get('map_import'))!=a.map_import or bool(old.get('map_files'))!=a.map_files or bool(old.get('map_large_import'))!=a.map_large_import or bool(old.get('ladybird_storage'))!=a.ladybird_storage:p.error('use a fresh stage for a different disk/key format')
     (out/'.disposable-build').touch()
     sdk=inputs/'sdk';board=sdk/'board'/BOARD/CONFIG
     env=dict(os.environ,PATH='/opt/homebrew/opt/llvm/bin:/opt/homebrew/bin:'+os.environ['PATH'],
@@ -75,13 +109,15 @@ def main():
     for b in ('slint_photo_reader','slint_photo_worker','slint_transcript_worker'):shutil.copyfile(target/(b+'.elf'),out/(b+'.elf'))
     target=cargo('experiments/slint-notes/Cargo.toml','desktop-wallet-window,desktop-apps-observe'+(',desktop-resize-app' if a.desktop_resize else ''),['slint_notes_utm'])
     shutil.copyfile(target/'slint_notes_utm.elf',out/'wallet_ui.elf')
-    target=cargo('experiments/slint-notes/Cargo.toml','desktop-maps-shell' if a.maps else 'desktop-resize-shell' if a.desktop_resize else 'desktop-virgl-shell' if a.virgl else 'desktop-browser-shell' if a.browser else 'desktop-apps-shell',['desktop_shell'])
+    shell_features=['desktop-maps-shell' if a.maps else 'desktop-resize-shell' if a.desktop_resize else 'desktop-virgl-shell' if a.virgl else 'desktop-browser-shell' if a.browser else 'desktop-apps-shell']
+    if a.ladybird:shell_features.append('desktop-ladybird-shell')
+    target=cargo('experiments/slint-notes/Cargo.toml',','.join(shell_features),['desktop_shell'])
     shutil.copyfile(target/'desktop_shell.elf',out/'desktop_shell.elf')
     bins=['rust_vault_disk','rust_messages_agent_app','rust_entropy_rng','rust_clock']
     target=cargo('rust/Cargo.toml','storage-test,simplex-agent-vault,utm-slint-input,utm-photo-reader,utm-transcript-worker'+(',utm-maps-private' if a.map_private else ''),bins,'build/desktop-apps-backends')
     for b in bins:shutil.copyfile(target/(b+'.elf'),out/(b+'.elf'))
     if a.wrapped_session:
-        target=cargo('rust/Cargo.toml','storage-test,utm-simplex-live-test,utm-slint-input'+(',utm-maps-session-lock' if a.maps else '')+(',utm-files-picker-fixture' if a.map_files_fixture else ',utm-files-picker' if a.map_files else '')+(',utm-files-large' if a.map_large_import else ''),['rust_vault_disk','rust_entropy_rng'],'build/desktop-apps-wrapped-backend')
+        target=cargo('rust/Cargo.toml','storage-test,utm-simplex-live-test,utm-slint-input'+(',utm-browser-storage' if a.ladybird_storage else '')+(',utm-maps-session-lock' if a.maps else '')+(',utm-files-picker-fixture' if a.map_files_fixture else ',utm-files-picker' if a.map_files else '')+(',utm-files-large' if a.map_large_import else ''),['rust_vault_disk','rust_entropy_rng'],'build/desktop-apps-wrapped-backend')
         sections=subprocess.check_output(['llvm-readelf','-S',target/'rust_vault_disk.elf'],text=True,env=env)
         assert '.utm_vault_key' not in sections,'installation key forbidden in disposable lock'
         shutil.copyfile(target/'rust_vault_disk.elf',out/'rust_vault_disk.elf')
@@ -96,13 +132,39 @@ def main():
     subprocess.run(['cargo','+nightly-2026-09-25','build','--offline','--locked','--manifest-path',str(ROOT/'rust/walletcore-core/Cargo.toml'),'--example','disposable_wallet'],cwd=ROOT,env=dict(env,CARGO_TARGET_DIR=str(ROOT/'build/desktop-apps-host')),check=True)
     if a.browser:
         sys.path.insert(0,str(ROOT/'experiments/desktop-apps'))
-        import browser as desktop_browser
-        desktop_browser.build(ROOT,out,inputs,ROOT/'build/netsurf-native',resize=a.desktop_resize)
+        if a.ladybird:
+            import ladybird as desktop_ladybird
+            if a.ladybird_storage:
+                default_storage_stage=(ROOT/'build/ladybird-native-storage-profile').resolve()
+                if a.ladybird_storage_stage is not None:
+                    storage_stage=a.ladybird_storage_stage.resolve()
+                elif (default_storage_stage/'browser-storage-build.json').is_file():
+                    storage_stage=default_storage_stage
+                else:
+                    storage_stage=out/'ladybird-storage-stage'
+                    subprocess.run([
+                        sys.executable,
+                        str(ROOT/'experiments/ladybird-native-sites/storage_profile.py'),
+                        '--output', str(storage_stage),
+                    ],cwd=ROOT,env=env,check=True)
+                desktop_ladybird.build(ROOT,out,storage_stage,storage=True)
+            else:
+                desktop_ladybird.build(ROOT,out,ladybird_stage,workers=a.ladybird_workers)
+            tick_stage=ROOT/'build/ladybird-native-window'
+            tick_manifest=json.loads((tick_stage/'build.json').read_text())
+            ticker=tick_stage/'ticker.elf'
+            assert hashlib.sha256(ticker.read_bytes()).hexdigest()==tick_manifest['artifacts']['ticker.elf']
+            shutil.copyfile(ticker,out/'ticker.elf')
+        else:
+            import browser as desktop_browser
+            desktop_browser.build(ROOT,out,inputs,ROOT/'build/netsurf-native',resize=a.desktop_resize)
     if a.maps:
         import maps as desktop_maps
         map_pin=desktop_maps.build(ROOT,out,inputs,run,storage=a.map_storage,private=a.map_private,session=a.wrapped_session,importing=a.map_import,files=a.map_files,files_fixture=a.map_files_fixture,large=a.map_large_import,address_index=a.map_address_index,routing=a.map_walk_graph)
     # Only the public agent code/config is imported. Never the vault ELF.
-    shutil.copyfile(inputs/'pds/agentstore_probe.elf',out/'agentstore_probe.elf')
+    default_gated=ROOT/'build/mobile-browser/gated-agent/agentstore_probe.elf'
+    agent_source=(a.gated_agent.resolve() if a.gated_agent else (default_gated if a.wrapped_session and default_gated.is_file() else inputs/'pds/agentstore_probe.elf'))
+    shutil.copyfile(agent_source,out/'agentstore_probe.elf')
     for b in ('blk_driver.elf','blk_virt.elf'):shutil.copyfile(storage/b,out/b)
     for section in ('blk_client_config',):
         data=out/'blk-client-public-config.data'
@@ -222,7 +284,11 @@ def main():
             old=originals.get(base)
             if old is None:raise ValueError('unknown region '+name)
             m=copy.deepcopy(old);m.set('name',name);m.attrib.pop('phys_addr',None);system.append(m)
-    if a.browser:desktop_browser.attach(system,manager,inputs,channel,mapping,mr)
+    # Browser frontend attach validates/maps this region immediately.
+    if a.desktop_resize:mr('desktop_display_mode',4096,phys_addr='0x5fb92000')
+    if a.browser:
+        if a.ladybird:desktop_ladybird.attach(system,manager,channel,mapping,mr,resize=a.desktop_resize,storage=a.ladybird_storage,workers=a.ladybird_workers)
+        else:desktop_browser.attach(system,manager,inputs,channel,mapping,mr)
     if a.maps:desktop_maps.attach(system,manager,mapping,mr,channel,storage=a.map_storage,private=a.map_private)
     if a.map_files:
         import importlib.util
@@ -265,11 +331,13 @@ def main():
     if a.desktop_resize:
         from desktop_resize_agent_build import attach,compile_agent
         attach(system);compile_agent(inputs,out)
-        mr('desktop_display_mode',4096,phys_addr='0x5fb92000')
         manager.find("map[@mr='slint_frame']").set('vaddr','0x7c000000')
         manager.find("map[@mr='shell_surface']").set('vaddr','0x70000000')
         mapping(manager,'display_request',0x6b001000,'r','desktop_display_request')
-        for name,addr,perms in [('desktop_manager',0x6b000000,'rw'),('desktop_shell',0x77000000,'r'),('desktop_gpu',0x7b001000,'r'),('chat_ui',0x73000000,'r'),('wallet_ui',0x73000000,'r'),('native_browser',0x73000000,'r')]:
+        resize_domains=[('desktop_manager',0x6b000000,'rw'),('desktop_shell',0x77000000,'r'),('desktop_gpu',0x7b001000,'r'),('chat_ui',0x73000000,'r'),('wallet_ui',0x73000000,'r')]
+        # Ladybird's attach hook already maps its display-mode handoff.
+        if not a.ladybird:resize_domains.append(('native_browser',0x73000000,'r'))
+        for name,addr,perms in resize_domains:
             mapping(pd(name),'desktop_display_mode',addr,perms,'desktop_display_mode')
         if a.maps:mapping(pd('offline_map'),'desktop_display_mode',0x73000000,'r','desktop_display_mode')
         mapping(pd('desktop_gpu'),'display_ack',0x7b002000,'rw','display_ack')
@@ -277,9 +345,18 @@ def main():
     if a.wrapped_session:
         import session as desktop_session
         provenance=json.loads((a.composer.resolve().parents[2]/'provenance.json').read_text())
-        assert provenance.get('desktop_session') and provenance['service_names']==list(desktop_session.names(a.maps,a.map_files)),'wrong managed composer catalog'
+        session_names=desktop_session.names(a.maps,a.map_files,ladybird=a.ladybird,
+                                            ladybird_workers=a.ladybird_workers)
+        base_names=list(desktop_session.names(a.maps,a.map_files))
+        if a.ladybird:
+            base_names=[('ladybird_web' if name=='native_browser' else name) for name in base_names]
+            browser_index=base_names.index('browser_https')
+            base_names.insert(browser_index+1,'image_decoder')
+            if a.ladybird_workers:base_names.insert(browser_index+2,'browser_worker')
+        assert provenance.get('desktop_session') and provenance['service_names']==base_names==list(session_names),'wrong managed composer catalog'
         assert hashlib.sha256(a.composer.read_bytes()).hexdigest()==provenance['composer_sha256']
-        desktop_session.attach(system,out,mapping,channel,mr,maps=a.maps)
+        desktop_session.attach(system,out,mapping,channel,mr,maps=a.maps,ladybird=a.ladybird,
+                               ladybird_workers=a.ladybird_workers)
         run(*flags,'-I',out,'-DDESKTOP_DYNAMIC','-DDESKTOP_VIRGL','-DDESKTOP_TRIO_LOCK',f'-DLOCK_IDLE_MS={a.lock_idle_ms}',
             *(['-DTRIO_STARTUP_TRACE'] if a.gpu_verify else []),
             f'-DDESKTOP_APP_COUNT={app_count}','-DDESKTOP_SCALE=2u','-DSLINT_FRAME_WIDTH=2560u','-DSLINT_FRAME_HEIGHT=1600u','-DSLINT_FRAME_REGION_BYTES=0x1000000u',
@@ -289,18 +366,20 @@ def main():
         run('ld.lld','-L',board/'lib',out/'lock_probe.o','-lmicrokit','-T','microkit.ld','-o',out/'lock_probe.elf')
     ET.indent(system);ET.ElementTree(system).write(out/'desktop-apps.system',encoding='utf-8',xml_declaration=True)
     from desktop_apps_manifest import validate
-    validate(out/'desktop-apps.system',out,browser=a.browser)
+    validate(out/'desktop-apps.system',out,browser=a.browser,ladybird=a.ladybird,
+             browser_storage=a.ladybird_storage,ladybird_workers=a.ladybird_workers)
     if a.maps:desktop_maps.validate(system)
     if a.map_files:picker.validate(system)
     if a.browser:
         from runtime_manifest import inventory
-        (out/'runtime.json').write_text(json.dumps(inventory(out/'desktop-apps.system',maps=a.maps),indent=2)+'\n')
-    subprocess.run([str(a.composer.resolve()),str(out/'desktop-apps.system'),'--board',BOARD,'--config',CONFIG,'--search-path',str(out),'-o',str(out/'loader.img'),'-r',str(out/'report.txt')],cwd=ROOT,env=dict(env,MICROKIT_SDK=str(sdk)),check=True)
+        (out/'runtime.json').write_text(json.dumps(
+            inventory(out/'desktop-apps.system',maps=a.maps,locked=a.wrapped_session),indent=2)+'\n')
+    subprocess.run([str(a.composer.resolve()),str(out/'desktop-apps.system'),'--board',BOARD,'--config',CONFIG,'--search-path',str(out),'-o',str(out/'loader.img'),'-r',str(out/'report.txt')],cwd=ROOT,env=dict(env,MICROKIT_SDK=str(composer_sdk)),check=True)
     sha=lambda x:hashlib.sha256(x.read_bytes()).hexdigest()
     sources=[Path(__file__),*[x for x in (ROOT/'experiments/desktop-apps').glob('*') if x.suffix in {'.c','.h','.rs','.py'}],ROOT/'experiments/slint-notes/ui/desktop_chat.slint',ROOT/'experiments/slint-notes/ui/full_suite.slint',ROOT/'experiments/desktop-shell/compositor.c',ROOT/'experiments/desktop-shell/shell.rs']
     sources += [ROOT/'experiments/slint-notes/Cargo.toml',ROOT/'experiments/slint-notes/build.rs',ROOT/'experiments/slint-notes/ui/desktop_shell.slint',ROOT/'experiments/hvf-smp/accelerated.system',*list((ROOT/'experiments/slint-notes/src').glob('*.rs')),ROOT/'tests/desktop_apps_manifest.py',ROOT/'rust/walletcore-core/examples/disposable_wallet.rs']
     sources += [*list((ROOT/'rust/walletcore-core/src').glob('*.rs')),ROOT/'rust/src/wallet_scan_pool.rs',ROOT/'rust/src/wallet_app.rs',ROOT/'rust/vendor/monero-oxide/wallet/src/scan.rs',ROOT/'rust/vendor/monero-oxide/wallet/src/output.rs',ROOT/'rust/vendor/monero-oxide/wallet/src/decoys.rs']
-    sources += [ROOT/'experiments/desktop-shell/protocol.h',ROOT/'experiments/slint-notes/assets/icons/browser.svg',ROOT/'tests/desktop_browser_input.py',ROOT/'tests/desktop_apps_input.py',ROOT/'tests/desktop_apps_run.py',ROOT/'tests/desktop_display_config.py',ROOT/'tests/desktop_display_config_test.py']
+    sources += [ROOT/'experiments/desktop-shell/protocol.h',ROOT/'experiments/slint-notes/assets/icons/browser.svg',ROOT/'tests/desktop_browser_input.py',ROOT/'tests/desktop_apps_input.py',ROOT/'tests/desktop_apps_run.py',ROOT/'tests/desktop_dock_geometry.py',ROOT/'tests/desktop_display_config.py',ROOT/'tests/desktop_display_config_test.py']
     sources += [ROOT/'experiments/desktop-gpu/renderer.c',ROOT/'experiments/desktop-gpu/transport.h',ROOT/'experiments/desktop-gpu/pacing.h',ROOT/'tests/desktop_gpu_pacing_test.c',ROOT/'tests/desktop_gpu_capture.py',ROOT/'tests/desktop_gpu_navigation.py',ROOT/'tests/desktop_gpu_motion.py',ROOT/'tests/desktop_gpu_stall_trace.py',ROOT/'tests/desktop_gpu_stall_trace_test.py',ROOT/'tests/desktop_gpu_transport_test.c',ROOT/'tests/desktop_resize_agent_build.py',ROOT/'tests/desktop_resize_input.py',ROOT/'tests/desktop_resize_test.c',ROOT/'tests/desktop_resize_frame_test.rs',ROOT/'experiments/desktop-gpu/display_protocol.h',ROOT/'experiments/desktop-gpu/display_agent.c']
     sources += [ROOT/'tests'/name for name in ('desktop_boot_ready.py','desktop_boot_ready_test.py','desktop_boot_stress.py','desktop_boot_stress_test.py','utm_vault_key_storage.py')]
     sources += [ROOT/name for name in ('experiments/desktop-gpu/damage.h','experiments/desktop-gpu/composition.h','experiments/desktop-shell/decor_cache.rs','tests/desktop_gpu_damage_test.c','tests/desktop_decor_cache_test.rs','tests/desktop_damage_input.py','tests/desktop_damage_load.py')]
@@ -308,7 +387,39 @@ def main():
     if a.browser:
         sources += [p for p in (ROOT/'experiments/netsurf-native').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
         sources += [ROOT/'tests/net/dhcp_client.c',ROOT/'tests/net/haskell_tcp_service.c',ROOT/'tests/net/include/haskell_tcp_protocol.h',ROOT/'tests/net/include/desktop_tcp_wire.h',ROOT/'experiments/guest-https/src/lib.rs',ROOT/'experiments/guest-https/Cargo.toml']
-    manifest={'system_sha256':sha(out/'desktop-apps.system'),'runtime_sha256':sha(out/'runtime.json') if a.browser else None,'desktop_resize':a.desktop_resize,'resize_bounds':[[1600,1200],[3840,2160]] if a.desktop_resize else None,'virgl':a.virgl,'gpu_verify':a.gpu_verify,'browser':a.browser,'maps':a.maps,'apps':['SimpleX','NexaWal']+(['NetSurf'] if a.browser else [])+(['Maps'] if a.maps else []),'scale':2,'resolution':[2560,1600],'vcpus':4,'saved_data_used':False,'development_storage_key':True,'static_services':True,'sources':{str(x.relative_to(ROOT)):sha(x) for x in sources if x.is_file()},'artifacts':{x.name:sha(x) for x in out.glob('*.elf')},'loader_sha256':sha(out/'loader.img')}
+    if a.ladybird:
+        sources += [p for p in (ROOT/'experiments/ladybird-native-sites').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
+        sources += [ROOT/'experiments/ladybird-native-window/ticker.c']
+        if not a.ladybird_storage and ladybird_stage != (ROOT/'build/ladybird-native-sites').resolve():
+            sources += [ladybird_stage/'build.json']
+            sources += [p for p in (ROOT/'experiments/ladybird-native-fragments').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
+        sources += [ROOT/'experiments/desktop-apps/ladybird.py',ROOT/'experiments/desktop-apps/runtime_manifest.py',ROOT/'tests/ladybird_desktop_input_bridge_test.c',ROOT/'tests/ladybird_desktop_surface_bridge_test.c']
+    if a.ladybird_workers:
+        sources += [ROOT/'experiments/desktop-apps/session.py',ROOT/'experiments/desktop-integrated/build_composer.py',ROOT/'tests/desktop_runtime_manifest_test.py']
+        sources += [ladybird_stage/name for name in ('worker-agent-browser-candidate.json','worker-agent-image-candidate.json','worker-agent-two-domain-probe.json','worker-agent-runtime-probe.json','https-worker-multiclient-candidate.json')]
+    if a.ladybird_storage:
+        sources += [p for p in (ROOT/'experiments/ladybird-native-network-next').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
+        sources += [ROOT/'experiments/ladybird-native-sites/storage_profile.py',ROOT/'experiments/ladybird-native-sites/cookie_profile.py']
+        sources += [ROOT/'experiments/ladybird-native-network-next/storage_desktop_link.py',ROOT/'tests/desktop_ladybird_storage_test.py',ROOT/'tests/desktop_ladybird_storage_input.py',ROOT/'tests/desktop_ladybird_storage_input_test.py',ROOT/'tests/desktop_trio_unlock_wait_test.py',ROOT/'tests/desktop_runtime_manifest_test.py',ROOT/'rust/src/browser_storage_record.rs',ROOT/'rust/src/browser_layout_activation.rs',ROOT/'rust/src/vault_layout.rs',ROOT/'rust/src/vault_file.rs',ROOT/'rust/src/vault_disk.rs',ROOT/'rust/src/vault_protocol.rs']
+        storage_build=storage_stage/'browser-storage-build.json'
+        if not storage_build.is_file():
+            raise FileNotFoundError(f'Ladybird storage provenance missing: {storage_build}')
+        sources += [storage_build]
+    manifest={'system_sha256':sha(out/'desktop-apps.system'),'runtime_sha256':sha(out/'runtime.json') if a.browser else None,'desktop_resize':a.desktop_resize,'resize_bounds':[[1600,1200],[3840,2160]] if a.desktop_resize else None,'virgl':a.virgl,'gpu_verify':a.gpu_verify,'browser':a.browser,'ladybird':a.ladybird,'ladybird_storage':a.ladybird_storage,'ladybird_workers':a.ladybird_workers,'maps':a.maps,'apps':['SimpleX','NexaWal']+(['Ladybird' if a.ladybird else 'NetSurf'] if a.browser else [])+(['Maps'] if a.maps else []),'scale':2,'resolution':[2560,1600],'vcpus':4,'saved_data_used':False,'development_storage_key':not a.ladybird_storage,'static_services':True,'sources':{str(x.relative_to(ROOT)):sha(x) for x in sources if x.is_file()},'artifacts':{x.name:sha(x) for x in out.glob('*.elf')},'loader_sha256':sha(out/'loader.img')}
+    if a.ladybird_storage:
+        storage_manifest=json.loads(storage_build.read_text())
+        manifest['ladybird_storage_candidate']={
+            'profile':storage_manifest.get('profile'),
+            'runtime_verified':storage_manifest.get('runtime_verified',False),
+            'saved_data_used':storage_manifest.get('saved_data_used',False),
+            'regular_vm_touched':storage_manifest.get('regular_vm_touched',False),
+            'pixel_wifi_touched':storage_manifest.get('pixel_wifi_touched',False),
+            'artifacts':storage_manifest.get('artifacts',{}),
+        }
+    elif a.ladybird:
+        ladybird_build=json.loads((ladybird_stage/'build.json').read_text())
+        manifest['ladybird_cookie_profile_candidate']=ladybird_build.get('cookie_profile')
+    manifest['composer_sdk']={'path':str(composer_sdk),'root_cnode_size_bits':int(composer_kernel['ROOT_CNODE_SIZE_BITS']),'config_sha256':sha(composer_config),'initializer_sha256':sha(composer_initialiser)}
     if a.maps:
         manifest['map_storage']=a.map_storage
         manifest['map_region']=map_pin
@@ -317,7 +428,7 @@ def main():
             manifest['sources']['tests/map_storage_fixture.py']=sha(ROOT/'tests/map_storage_fixture.py')
         manifest['composer_sha256']=sha(a.composer.resolve())
         extra=[x for x in (ROOT/'experiments/comaps-native').rglob('*') if x.is_file() and '__pycache__' not in str(x)]
-        extra += [ROOT/'experiments/slint-notes/assets/icons/maps.svg',ROOT/'tests/desktop_maps_input.py',ROOT/'tests/desktop_maps_contract_test.py',ROOT/'tests/comaps_raster_test.c',ROOT/'tests/comaps_labels_test.c']
+        extra += [ROOT/'experiments/slint-notes/assets/icons/maps.svg',ROOT/'tests/desktop_maps_input.py',ROOT/'tests/desktop_unified_maps_files.py',ROOT/'tests/desktop_maps_contract_test.py',ROOT/'tests/comaps_raster_test.c',ROOT/'tests/comaps_labels_test.c']
         extra += [ROOT/'tests/comaps_details_utm.py',ROOT/'tests/comaps_interaction_test.c']
         extra += [ROOT/'tests/comaps_search_utm.py',ROOT/'tests/comaps_search_test.c',ROOT/'tests/comaps_catalogue_test.c',ROOT/'tests/comaps_region_search_host.py',ROOT/'tests/comaps_regions_utm.py',ROOT/'tests/comaps_io_utm.py',ROOT/'tests/comaps_loading_input.py',ROOT/'tests/comaps_spatial_host.py',ROOT/'tests/comaps_spatial_test.c']
         manifest['sources'].update({str(x.relative_to(ROOT)):sha(x) for x in extra})

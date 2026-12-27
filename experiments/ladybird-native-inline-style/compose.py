@@ -10,7 +10,12 @@ from network import NETWORK_IMAGES,validate_donor
 def files(root):return {str(p):sha(p) for p in root.rglob('*') if p.is_file() and '__pycache__' not in str(p)}
 def main():
  m=validate_base();donor=validate_donor();validate_compilation(HERE,STAGE);validate_generated(STAGE)
- for name in NETWORK_IMAGES:assert sha(STAGE/name)==donor['artifacts'][name]
+ for name in NETWORK_IMAGES:
+  if name=='dhcp_client.elf':
+   profile=json.loads((STAGE/'dhcp-network-profile.json').read_text())
+   assert profile=={'browser_channel':8,'browser_slot':4,'private_pages':True,'desktop_browser_network':True}
+   assert b'browser_tcp_page' in (STAGE/name).read_bytes()
+  else:assert sha(STAGE/name)==donor['artifacts'][name]
  sdk=next(Path(p).parent.parent for p in m['inputs'] if p.endswith('/bin/microkit'))
  for label,system,image in (('normal',SYSTEM,'loader.img'),('poll',POLL_SYSTEM,'loader-poll.img')):
   validate(system,label=='poll');path=STAGE/('input.system' if label=='normal' else 'poll.system');path.write_text(system)

@@ -43,26 +43,71 @@ def main(argv=None, *, stage_root=None, contract_path=None, extra_checks=(), fix
     for suffix in ('.in','.out'):os.mkfifo(str(d/'monitor')+suffix,0o600)
     config_bytes=plistlib.dumps(c);(stage/f'config-{mode}.plist').write_bytes(config_bytes)
     (bundle/'config.plist').write_bytes(config_bytes);q=None;registered=False;started=False;results=[];completed=False
-    def ctl(*args):return subprocess.run([CTL,*args],capture_output=True,text=True,timeout=40)
+    def ctl(*args,timeout=40):return subprocess.run([CTL,*args],capture_output=True,text=True,timeout=timeout)
     def stop():
         nonlocal started,q
-        if q:q.send('quit');q.close();q=None
+        if q:
+            try:
+                q.send('quit')
+            finally:
+                q.close();q=None
         end=time.monotonic()+45
         while time.monotonic()<end:
-            if ctl('status',tag).stdout.strip()=='stopped':started=False;return
+            try:
+                status=ctl('status',tag,timeout=3)
+            except subprocess.TimeoutExpired:
+                time.sleep(.2)
+                continue
+            if status.returncode==0 and status.stdout.strip()=='stopped':started=False;return
             time.sleep(.2)
         raise TimeoutError('disposable VM did not stop')
     try:
         subprocess.run(['open','-g','-a','UTM',str(bundle)],check=True)
-        end=time.monotonic()+45
+        # UTM registration can take well over a minute on a busy or locked
+        # macOS host even though the bundle is valid. Give this exact
+        # disposable UUID time to appear before treating registration as a
+        # failure; the finally block confirms and removes the VM.
+        end=time.monotonic()+180
         while time.monotonic()<end:
-            if tag in ctl('list').stdout:registered=True;break
+            try:
+                status=ctl('status',tag,timeout=8)
+            except subprocess.TimeoutExpired:
+                time.sleep(.25)
+                continue
+            if status.returncode==0:registered=True;break
             time.sleep(.25)
         assert registered,'UTM did not register the fresh diskless fixture'
         (stage/'session.json').write_text(json.dumps(dict(uuid=tag,bundle=str(bundle),saved_data_used=False,disposable=True,storage=False,network=False,loader_sha256=m['artifacts']['loader.img']),indent=2)+'\n')
         for boot in range(1 if denial else 3):
             trace=d/'trace.log';trace.unlink(missing_ok=True);q=QmpPipe(d/'monitor')
-            r=ctl('start','--hide',tag);assert r.returncode==0,r.stderr;started=True;q.connect()
+            # UTM may create the QEMU process and then time out its control
+            # request. Mark the VM as potentially running before the request
+            # so the finally block always attempts disposal on that path.
+            started=True
+            q_connected=False
+            try:
+                r=ctl('start','--hide',tag)
+            except subprocess.TimeoutExpired as error:
+                # UTM can launch QEMU while its control reply and even status
+                # calls remain blocked. QMP is the guest-specific authority;
+                # retry this disposable VM's pipe until QEMU is actually
+                # ready instead of relying on the stalled control service.
+                end=time.monotonic()+180
+                while time.monotonic()<end:
+                    try:
+                        q.connect()
+                        q_connected=True
+                        break
+                    except RuntimeError:
+                        q.close()
+                        q=QmpPipe(d/'monitor')
+                        time.sleep(.25)
+                if not q_connected:
+                    raise TimeoutError('UTM start request timed out and the disposable VM QMP endpoint did not become ready') from error
+            else:
+                assert r.returncode==0,r.stderr
+            if not q_connected:
+                q.connect()
             end=time.monotonic()+180
             while time.monotonic()<end:
                 text=trace.read_text(errors='replace') if trace.exists() else ''
@@ -74,7 +119,13 @@ def main(argv=None, *, stage_root=None, contract_path=None, extra_checks=(), fix
             time.sleep(.5);text=trace.read_text(errors='replace')
             expected=['real-embedded-TrueType-metrics','native-principal-realm-and-page','upstream-Document-constructed-and-initialized','generated-Document-and-Node-properties','Document-GC-and-limited-authority','native-HTML-task-loop','real-empty-stylesheet-and-font-set-after-GC','HTML-parser-and-JavaScript-mutate-real-DOM','mutated-upstream-DOM-survives-GC','real-removal-reinsertion-ID-cache-and-live-NodeList','upstream-mutation-errors-and-unprovided-APIs','table-repair-and-detached-node-lifetime','eight-real-parser-reloads-and-GC','CSS-selectors-specificity-source-order-important','CSS-inheritance-and-initial-values','JS-class-and-attribute-style-updates','JS-reparent-text-and-style-GC','eight-JS-style-recompute-and-GC-rounds','CSS-invalid-declaration-recovery-and-no-import-fetch']
             expected+=list(extra_checks)
+            if m.get('paintable_tree_candidate'):
+                expected.append('upstream-paintable-tree-committed')
+                expected.append('upstream-display-list-recorded')
             assert all('LIBWEB|CHECK|'+x in text for x in expected),text[-5000:]
+            if m.get('paintable_tree_candidate'):
+                command_counts=[int(value) for value in re.findall(r'LIBWEB\|CHECK\|upstream-display-list-recorded\|commands=(\d+)',text)]
+                assert command_counts and all(0 < count < 32768 for count in command_counts),text[-5000:]
             if denial:
                 assert 'LIBWEB|CHECK|'+denial_check in text
                 assert 'LIBWEB|DENY|'+denial_reason in text,text[-5000:]
@@ -95,11 +146,30 @@ def main(argv=None, *, stage_root=None, contract_path=None, extra_checks=(), fix
             try:stop()
             except Exception:
                 if q:q.close();q=None
-                ctl('stop',tag,'--force')
+                try:ctl('stop',tag,'--force',timeout=8)
+                except subprocess.TimeoutExpired:pass
         elif q:q.close()
         if registered:
-            assert ctl('status',tag).stdout.strip()=='stopped','refuse to delete a running fixture'
-            r=ctl('delete',tag);assert r.returncode==0,r.stderr
+            state=None
+            for _ in range(3):
+                try:
+                    status=ctl('status',tag,timeout=8)
+                    if status.returncode==0:state=status.stdout.strip()
+                except subprocess.TimeoutExpired:
+                    pass
+                if state=='stopped':break
+                if state in ('running','paused','suspended'):
+                    try:ctl('stop',tag,'--force',timeout=8)
+                    except subprocess.TimeoutExpired:pass
+                time.sleep(.25)
+            if state=='stopped':
+                r=ctl('delete',tag,timeout=8)
+                if r.returncode!=0:
+                    print('UTM retained stopped disposable fixture because delete failed: '+r.stderr.strip(),flush=True)
+            else:
+                (stage/'cleanup-pending.json').write_text(json.dumps(dict(
+                    uuid=tag,bundle=str(bundle),reason='UTM did not confirm fixture stopped; retained safely'),indent=2)+'\n')
+                print('UTM did not confirm the disposable fixture stopped; retained it for safe cleanup.',flush=True)
         if completed:
             p=stage/f'validation-{mode}.json';result=json.loads(p.read_text());result['disposable_fixture_deleted']=True;p.write_text(json.dumps(result,indent=2)+'\n')
-if __name__=='__main__':main(stage_root=ROOT/'build/ladybird-native-layout',fixture_name='NexatrodeOS Native Layout',extra_checks=('native-OpenType-glyph-run-and-UTF16-clusters','upstream-basic-HTML-element-cells','real-local-browsing-context-and-viewport','upstream-block-positions-and-inline-wrapping','viewport-resize-reflows-real-layout','JS-class-change-event-turn-relayout','six-text-relayout-and-GC-rounds'))
+if __name__=='__main__':main(stage_root=ROOT/'build/ladybird-native-layout',fixture_name='NexatrodeOS Native Layout',extra_checks=('native-OpenType-glyph-run-and-UTF16-clusters','upstream-basic-HTML-element-cells','real-local-browsing-context-and-viewport','upstream-block-positions-and-inline-wrapping','viewport-resize-reflows-real-layout','JS-class-change-event-turn-relayout','CSS-dom-version-recovery-after-dirty-flags-cleared','six-text-relayout-and-GC-rounds'))

@@ -10,6 +10,7 @@ bool allowed_url(URL::URL const& url){
 StringView mime_for_path(StringView path){
  if(path.ends_with(".css"sv))return "text/css"sv;
  if(path.ends_with(".js"sv))return "text/javascript"sv;
+ if(path.ends_with(".json"sv))return "application/json"sv;
  if(path.ends_with(".jpg"sv))return "image/jpeg"sv;
  if(path.ends_with(".png"sv))return "image/png"sv;
  return "application/octet-stream"sv;

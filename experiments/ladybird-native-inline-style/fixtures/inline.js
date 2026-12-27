@@ -26,8 +26,10 @@ document.getElementById('action').addEventListener('click', () => {
         declaration.setProperty('height', 'nonsense');
         declaration.setProperty('background-image', 'url(/inline-probe.png)');
         declaration.setProperty('--unported', '42px');
+        declaration.setProperty('--inline-accent', '#118844');
         declaration.setProperty('width', 'var(--unported)');
-        __httpsCheck('inline-invalid-ignored', declaration.width === '260px' && declaration.height === '100px' && declaration.getPropertyValue('background-image') === '' && declaration.getPropertyValue('--unported') === '');
+        const inheritedAccent = getComputedStyle(document.getElementById('child')).color === 'rgb(17, 136, 68)';
+        __httpsCheck('inline-custom-property', declaration.width === '42px' && declaration.height === '100px' && declaration.getPropertyValue('background-image') === '' && declaration.getPropertyValue('--unported') === '42px' && inheritedAccent);
     } else if (step === 4) {
         const removed = declaration.removeProperty('width');
         const empty = declaration.width === '';

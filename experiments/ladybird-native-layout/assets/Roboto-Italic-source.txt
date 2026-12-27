@@ -1,0 +1,9 @@
+Roboto Italic and Bold Italic static faces
+Source variable font: https://github.com/google/fonts/blob/1c627bfa375fc51cf86fabeca4f6e08a95f0aa5c/ofl/roboto/Roboto-Italic%5Bwdth%2Cwght%5D.ttf
+Source commit: 1c627bfa375fc51cf86fabeca4f6e08a95f0aa5c
+Source SHA-256: 9725a847af6b460ffca162ae66d20dad48b01876137947180b42d7dcd7887182
+Static instances: Roboto Italic (wght=400, wdth=100), Roboto Bold Italic (wght=700, wdth=100)
+Generated with fontTools 4.59.0 varLib.instancer.
+Roboto-Italic.ttf SHA-256: 0c636fe0c438637d3d987d3563c53e9a06ef880ba8df9b8a805c775c3aad5f90
+Roboto-BoldItalic.ttf SHA-256: 81ed5e21170bee8667854e142021d381a077a90d224e0f5c13e2bee095180fd1
+License: SIL Open Font License 1.1; see Roboto-OFL.txt.

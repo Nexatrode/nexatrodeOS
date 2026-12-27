@@ -2,7 +2,10 @@
 import argparse,json,subprocess,concurrent.futures
 from pathlib import Path
 from prepare import ROOT,HERE,BASE,LAYOUT,STAGE
-CLANG='/opt/homebrew/opt/llvm/bin/clang'
+import sys
+sys.path.append(str(Path(__file__).resolve().parents[1]/'ladybird-native-layout'))
+from toolchain import manifest_tool
+CLANG=str(manifest_tool(ROOT/'build/ladybird-native-layout/build.json','clang'))
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--only',action='append',help='Development rebuild; final validation requires a full build');a=ap.parse_args()
  old=json.loads((LAYOUT/'objects/profile_Probe.cpp.command.json').read_text());flags=old[1:old.index('-c')]
@@ -20,7 +23,7 @@ def main():
  jobs += [('CoreResource',STAGE/'profile/CoreResource.cpp'),('HTTPHeaderList',STAGE/'source/Libraries/LibHTTP/HeaderList.cpp')]
  if a.only:assert set(a.only)<={n for n,p in jobs}
  with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:objects=list(pool.map(lambda pair:cpp(*pair),jobs))
- byname=dict(zip((n for n,p in jobs),objects));link=json.loads((BASE/'link-command.json').read_text());board=Path(link[link.index('-L')+1]).parent
+ byname=dict(zip((n for n,p in jobs),objects));link=json.loads((BASE/'link-command.json').read_text());link[0]=str(manifest_tool(BASE/'build.json','ld.lld'));link[0]=str(manifest_tool(BASE/'build.json','ld.lld'));board=Path(link[link.index('-L')+1]).parent
  cflags=['--target=aarch64-none-elf','-mcpu=cortex-a53','-O2','-g','-ffreestanding','-fno-stack-protector','-ffunction-sections','-fdata-sections','-I',str(HERE),'-I',str(STAGE),'-I',str(ROOT/'build/ladybird-native-paint'),'-I',str(board/'include'),'-I',str(ROOT/'build/netsurf-native/sysroot/include')]
  for name in ('raster','image'):
   with (STAGE/(name+'.log')).open('w') as log:subprocess.run([CLANG,*cflags,'-c',str(HERE/(name+'.c')),'-o',str(STAGE/(name+'.o'))],stdout=log,stderr=subprocess.STDOUT,check=True)

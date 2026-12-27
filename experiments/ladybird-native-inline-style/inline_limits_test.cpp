@@ -15,6 +15,6 @@ int main(){
 #include "inline_properties.inc"
 #undef NATIVE_INLINE_PROPERTY
  };
- assert(sizeof(properties)/sizeof(*properties)==27);
+ assert(sizeof(properties)/sizeof(*properties)==34);
  for(auto const& p:properties){assert(p.id[0]&&p.css[0]);assert(strstr(p.css,"image")==nullptr);}
 }

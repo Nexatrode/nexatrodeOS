@@ -58,10 +58,10 @@ class QmpPipe:
             # closing so another client cannot bypass a live lock by unlinking.
             fcntl.flock(self.client_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.output = os.open(str(path) + ".out", os.O_RDONLY | os.O_NONBLOCK)
-        except BaseException:
+        except BaseException as error:
             os.close(self.client_lock)
             self.client_lock = None
-            raise RuntimeError(f'QMP monitor unavailable or already owned by another client: {path}') from None
+            raise RuntimeError(f'QMP monitor unavailable or already owned by another client: {path}: {error!r}') from None
         self.buffer = b""
         self.next_id = 0
         self.path = path
@@ -71,7 +71,14 @@ class QmpPipe:
         while time.monotonic() < deadline:
             try:
                 self.input = os.open(str(self.path) + ".in", os.O_WRONLY | os.O_NONBLOCK)
-                self.send("qmp_capabilities")
+                try:
+                    self.send("qmp_capabilities")
+                except RuntimeError as error:
+                    # UTM's named-pipe QMP endpoint keeps negotiation state
+                    # across client reconnects. Reuse is valid once this
+                    # endpoint has already completed its single handshake.
+                    if "Capabilities negotiation is already complete" not in str(error):
+                        raise
                 return
             except OSError:
                 time.sleep(.2)

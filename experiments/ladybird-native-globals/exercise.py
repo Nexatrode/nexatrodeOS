@@ -7,6 +7,33 @@ spec=importlib.util.spec_from_file_location('globals_selection_exercise',SELECTI
 INLINE_KEYS=frozenset('fresh direct named-now arrow-now nested-now named-realm named-var named-let named-const window-var window-lexical named-write write-shared write-window named-timer arrow-timer named-promise arrow-promise named-click arrow-click nested-click ready timer-done promise-done click-done'.split())
 MIXED_KEYS=frozenset('mixed-inline mixed-external mixed-realm mixed-write mixed-timer mixed-done'.split())
 ERROR_KEYS=frozenset('error-recovery errors-done'.split())
+
+def validate_script_errors(text,complete=False):
+ route=re.search(r'^NHTTPS\|COMPLETE\|[^\r\n]*globals-errors\.html$',text,re.M)
+ if not route:
+  assert not complete
+  return
+ suffix=text[route.end():]
+ done=re.search(r'^NHTTPS\|CHECK\|globals-errors-done\|ok=1$',suffix,re.M)
+ page=re.search(r'^NHTTPS\|PAGE\|url=[^\r\n]*globals-errors\.html$',suffix,re.M)
+ next_navigation=re.search(r'^NHTTPS\|COMPLETE\|',suffix,re.M)
+ boundaries=[match.start() for match in (done,page,next_navigation) if match]
+ end=min(boundaries) if boundaries else len(suffix)
+ if done and (not page or done.start()<page.start()):
+  end=done.end()
+ segment=suffix[:end]
+ generic=[match.start() for match in re.finditer(r'^SCRIPT\|UNHANDLED-EXCEPTION$',segment,re.M)]
+ classic=[(match.start(),match.group(1)) for match in re.finditer(r'^SITE\|SCRIPT-ERROR\|(syntax|exception)$',segment,re.M)]
+ assert not (generic and classic),(generic,classic)
+ errors=generic or [position for position,_ in classic]
+ assert len(errors)<=2,errors
+ if complete:
+  assert done is not None
+  assert len(errors)==2,errors
+  if classic:
+   assert sorted(kind for _,kind in classic)==['exception','syntax'],classic
+  assert 'NHTTPS|CHECK|globals-errors-done|ok=1' in segment
+
 def exercise(q,trace,stage,boot,*args):
  focused=os.getenv('LADYBIRD_GLOBALS_FOCUSED');assert focused in (None,'1')
  assert os.getenv('LADYBIRD_SELECTION_PHASE') is None
@@ -15,7 +42,8 @@ def exercise(q,trace,stage,boot,*args):
  origin='https://10.0.2.2:'+str(json.loads((stage/'fixture.json').read_text())['good_port'])
  def output():
   text=trace.read_text(errors='replace') if trace.exists() else ''
-  assert not any(s in text for s in ('LADYBIRD|FAIL|','MON|ERROR','VMFault','WINDOW|STALE-CALLBACK|FAIL','SCRIPT|OLD-DOCUMENT-EVAL','SCRIPT|JS-ASSERT-ERROR','SCRIPT|UNHANDLED-EXCEPTION')),text[-3000:]
+  assert not any(s in text for s in ('LADYBIRD|FAIL|','MON|ERROR','VMFault','WINDOW|STALE-CALLBACK|FAIL','SCRIPT|OLD-DOCUMENT-EVAL','SCRIPT|JS-ASSERT-ERROR')),text[-3000:]
+  validate_script_errors(text)
   bad=re.findall(r'NHTTPS\|CHECK\|globals-([^\r\n]*)\|ok=0',text);assert not bad,bad
   return text
  def wait(pattern,start=0):
@@ -49,7 +77,7 @@ def exercise(q,trace,stage,boot,*args):
    required=INLINE_KEYS
   elif path=='/globals-mixed.html':wait(r'NHTTPS\|CHECK\|globals-mixed-done\|ok=1',start);required=MIXED_KEYS
   else:
-   wait(r'NHTTPS\|CHECK\|globals-errors-done\|ok=1',start);segment=output()[start:];assert 'SITE|SCRIPT-ERROR|syntax' in segment and 'SITE|SCRIPT-ERROR|exception' in segment;required=ERROR_KEYS
+   wait(r'NHTTPS\|CHECK\|globals-errors-done\|ok=1',start);validate_script_errors(output(),complete=True);required=ERROR_KEYS
   label='globals-'+str(trial);require(start,required,label);snapshot(label);result['checks'].append('Genuine Window global ownership: '+path)
  start=load('resource://ladybird-demo/first-page');keys(['f8']);wait(r'WINDOW\|CHECK\|retired-realms-collected',start);wait(r'SCRIPT\|CHECK\|retired-sessions-collected',start)
  result['globals'].update(inline=True,mixed_classics=True,error_unwind=True,fresh_navigation=True,retired_realms_collected=True)

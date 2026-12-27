@@ -46,13 +46,31 @@ static void press_control(Web::DOM::Element& target){
 static void release_control(Web::DOM::Element* target){
  auto down=mouse_down_target;mouse_down_target=nullptr;if(!down)return;
  mouse_event(*down,"mouseup"_fly_string,false);
- if(down.ptr()==target && down->is_connected() && control_enabled(*down))mouse_event(*down,"click"_fly_string,false);
+ if(down.ptr()==target && down->is_connected() && control_enabled(*down)){
+  mouse_event(*down,"click"_fly_string,false);
+  if(down->id().has_value() && down->id()->to_string()=="reset"_string){
+   script(*active_document,"document.getElementById('name').value==='Ada' && document.getElementById('city').value==='Paris' && document.getElementById('result').textContent==='Form reset.'"sv);
+   printf("FORMS|RESET-VERIFIED\n");
+  }
+  if(down->id().has_value() && down->id()->to_string()=="save"_string){
+   script(*active_document,"formState.submitted>0 && document.getElementById('result').textContent==='Saved '+document.getElementById('name').value+' in '+document.getElementById('city').value+'.'"sv);
+   printf("FORMS|SUBMIT-VERIFIED\n");
+  }
+ }
  printf("FORMS|CLICK\n");refresh_forms();
 }
 static void click_control(Web::DOM::Element& target){
  if(!control_enabled(target)){printf("FORMS|DISABLED-CLICK-IGNORED\n");return;}
  GC::Root<Web::DOM::Element> keep=&target;
  mouse_event(target,"mousedown"_fly_string,true);focus_control(&target);mouse_event(target,"mouseup"_fly_string,false);mouse_event(target,"click"_fly_string,false);
+ if(target.id().has_value() && target.id()->to_string()=="reset"_string){
+  script(*active_document,"document.getElementById('name').value==='Ada' && document.getElementById('city').value==='Paris' && document.getElementById('result').textContent==='Form reset.'"sv);
+  printf("FORMS|RESET-VERIFIED\n");
+ }
+ if(target.id().has_value() && target.id()->to_string()=="save"_string){
+  script(*active_document,"formState.submitted>0 && document.getElementById('result').textContent==='Saved '+document.getElementById('name').value+' in '+document.getElementById('city').value+'.'"sv);
+  printf("FORMS|SUBMIT-VERIFIED\n");
+ }
  printf("FORMS|CLICK\n");refresh_forms();
 }
 static bool input_event(Web::HTML::HTMLInputElement& input,FlyString type,FlyString input_type,Optional<Utf16String> data,bool cancelable){

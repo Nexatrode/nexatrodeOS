@@ -6,9 +6,11 @@ HERE=Path(__file__).resolve().parent
 def main():
     stage=HERE.parents[1]/'build/ladybird-native-vm'
     src=Path.home()/'github/ladybird/Build/vcpkg/buildtrees/icu/src/icu4c-78-d126083f3e.clean/source/data/unidata/NormalizationTest.txt'
-    dest=stage/'dependencies/unicode/NormalizationTest.txt';shutil.copyfile(src,dest)
+    dest=stage/'dependencies/unicode/NormalizationTest.txt'
+    expected=json.loads((HERE/'icu_inputs.json').read_text())['normalization_tests_sha256']
+    if src.is_file():shutil.copyfile(src,dest)
+    assert hashlib.sha256(dest.read_bytes()).hexdigest()==expected
     text=dest.read_text();assert text.startswith('# NormalizationTest-17.0.0.txt')
-    assert hashlib.sha256(dest.read_bytes()).hexdigest()==json.loads((HERE/'icu_inputs.json').read_text())['normalization_tests_sha256']
     units=[];rows=[];maximum=0
     for line in text.splitlines():
         line=line.split('#')[0].strip()

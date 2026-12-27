@@ -27,7 +27,7 @@ def attach(system,mapping,mr,channel,*,mobile=False):
     mapping(domains['offline_map'],'files_state',0x7a001000,'r','files_state')
     mapping(domains['map_store'],'files_state',0x77000000,'r','files_state')
     mapping(domains['map_store'],'files_chunk',0x77001000,'r','files_chunk')
-    mapping(domains['vault'],'files_vault_transfer',0x45003000,'rw','files_vault_transfer')
+    mapping(domains['vault'],'files_vault_transfer',0x45004000,'rw','files_vault_transfer')
     channel('files_picker',0,root.get('name'),22 if mobile else 32)
     channel('files_picker',1,'offline_map',6)
     channel('map_store',3,'files_picker',2,True)
@@ -51,7 +51,7 @@ def validate(system):
     assert {n for n in d if 'files_vault_transfer' in uses(n)}<= {'files_picker','vault','desktop_manager','maps_lock_manager'}
     for n in ('slint_ui','desktop_gpu'):
         if n in d:assert uses(n).get('files_frame')=='r'
-    for n in ('wallet_app','simplex_agent','native_browser','chat_ui','wallet_ui'):
+    for n in ('wallet_app','simplex_agent','native_browser','ladybird_web','browser_https','chat_ui','wallet_ui'):
         if n in d:assert not any(x.startswith('files_') for x in uses(n))
 
     links={}

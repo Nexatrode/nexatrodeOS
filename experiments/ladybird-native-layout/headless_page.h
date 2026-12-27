@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #pragma once
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/HTML/WorkerAgentParent.h>
 #include <stdio.h>
 namespace NativeWeb {
 class HeadlessPageClient final : public Web::PageClient {
@@ -15,7 +16,11 @@ public:
     virtual Web::Page const& page() const override { VERIFY(m_page);return *m_page; }
     virtual bool is_connection_open() const override { return true; }
     virtual bool is_headless() const override { return true; }
+#ifdef NATIVE_LAYOUT_PAINTABLE_CANDIDATE
+    virtual Gfx::Palette palette() const override;
+#else
     virtual Gfx::Palette palette() const override { deny("headless-palette"); }
+#endif
     virtual Web::DevicePixelRect screen_rect() const override { return {0,0,1024,768}; }
     virtual double zoom_level() const override { return 1; }
     virtual double device_pixel_ratio() const override { return 2; }
@@ -30,6 +35,15 @@ public:
     virtual Web::Compositor::CompositorContextId allocate_compositor_context_id(Web::Compositor::PagePresentationRegistration) override { deny("headless-compositor-context"); }
     virtual void request_file(Web::FileRequest request) override;
     virtual Web::DisplayListPlayerType display_list_player_type() const override { deny("headless-display-list"); }
+    virtual Web::HTML::WorkerAgentId start_worker_agent(Web::HTML::WorkerAgentStartRequest&& request) override
+    {
+        // The Microkit worker protection domain is not composed yet. Fail
+        // through Ladybird's normal queued worker error path rather than
+        // returning the default null ID and leaving the Worker pending forever.
+        Web::HTML::WorkerAgentParent::did_fail_loading_worker_script(request.owner_token);
+        return {};
+    }
+    virtual void close_worker_agent(Web::HTML::WorkerAgentId, Web::HTML::WorkerAgentOwnerToken) override { }
     virtual void page_did_create_new_document(Web::DOM::Document&) override { ++documents_created; }
     virtual void page_did_change_title(Utf16String const& title) override { last_title=title; }
     unsigned frame_requests=0,documents_created=0,input_completions=0;

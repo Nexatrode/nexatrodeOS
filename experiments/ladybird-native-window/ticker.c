@@ -1,13 +1,27 @@
 /* SPDX-License-Identifier: BSD-2-Clause
- * Bounded, low-priority software tick for this disposable HVF experiment.
- * Architectural counter only; no hardware mapping, IRQ, input or disk authority.
+ * One-shot sDDF timer adapter for the disposable Ladybird browser profiles.
+ * The ticker has no device, input, disk, network, or application-data authority.
  */
-#include <stdint.h>
 #include <microkit.h>
-#include <sel4/sel4.h>
-void init(void){
- uint64_t frequency,now,next;__asm__ volatile("mrs %0,cntfrq_el0":"=r"(frequency));
- __asm__ volatile("mrs %0,cntpct_el0":"=r"(now));next=now+frequency/100;
- for(;;){__asm__ volatile("mrs %0,cntpct_el0":"=r"(now));if(now>=next){next=now+frequency/100;microkit_notify(0);}seL4_Yield();}
+
+static void arm_next_tick(void)
+{
+    /* sDDF timer requests are expressed in nanoseconds. */
+    microkit_mr_set(0, 10000000);
+    (void)microkit_ppcall(1, microkit_msginfo_new(1, 1));
 }
-void notified(microkit_channel channel){(void)channel;}
+
+void init(void)
+{
+    arm_next_tick();
+}
+
+void notified(microkit_channel channel)
+{
+    if (channel != 1) {
+        return;
+    }
+
+    microkit_notify(0);
+    arm_next_tick();
+}

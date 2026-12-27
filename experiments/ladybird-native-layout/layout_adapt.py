@@ -49,7 +49,10 @@ printf("LIBWEB|DENY|layout-display-unprovided\\n");VERIFY_NOT_REACHED();''')
     doc=(base/'Document.cpp').read_text()
     doc=patch(doc,'void Document::update_style()','''if(navigable())m_style_computer->set_viewport_rect({},navigable()->viewport_rect());
 NativeCSS::flush(*this);''')
-    doc=patch(doc,'void Document::update_layout(UpdateLayoutReason reason)','NativeLayout::layout(*this);')
+    # The native layout host builds a full tree and does not receive every
+    # upstream incremental invalidation. Mark the tree dirty on every upstream
+    # layout request so synchronous DOM geometry reads cannot reuse stale data.
+    doc=patch(doc,'void Document::update_layout(UpdateLayoutReason reason)','set_needs_full_layout_tree_update(true);NativeLayout::layout(*this);')
     doc=patch(doc,'GC::Ptr<CSS::ComputedProperties const> Document::update_style_for_element(','''VERIFY(!abstract_element.pseudo_element().has_value());
 update_style();return abstract_element.element().computed_properties();''')
     doc=patch(doc,'void Document::set_initial_visibility_state(','m_visibility_state=visibility_state; // No Window or VisualViewport events in the native headless context.')

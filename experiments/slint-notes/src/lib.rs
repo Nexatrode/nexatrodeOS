@@ -37,6 +37,7 @@ pub mod photo_mailbox;
 pub mod photo_ipc;
 pub mod chat_drag;
 pub mod frame_clock;
+pub mod lock_input;
 pub mod wall_clock;
 #[cfg(any(feature="desktop-resize-shell",feature="desktop-resize-app"))]
 pub mod desktop_resize;

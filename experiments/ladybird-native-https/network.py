@@ -46,15 +46,22 @@ def attach(root):
 
 def build_worker(stage):
     validate_donor()
-    base=out=stage;inputs=Path("/Volumes/untitled/sel4-personal-os/.cache/utm-accelerated")
+    base=out=stage
+    inputs=Path(os.getenv('LADYBIRD_NATIVE_UTM_ACCELERATED_DIR','/Volumes/untitled/sel4-personal-os/.cache/utm-accelerated'))
+    sdk_root=Path(os.getenv('LADYBIRD_NATIVE_MICROKIT_SDK',inputs/'sdk')).resolve()
+    if 'LADYBIRD_NATIVE_MICROKIT_SDK' in os.environ:
+        microkit_root=sdk_root.parent.parent
+        sel4_prefix=Path(os.getenv('LADYBIRD_NATIVE_SEL4_PREFIX',microkit_root/'build/qemu_virt_aarch64_el1/smp-debug/sel4/install'))
+    else:
+        sel4_prefix=Path(os.getenv('LADYBIRD_NATIVE_SEL4_PREFIX',inputs/'sel4-install'))
     cfg=json.loads((stage/"fixture.json").read_text())
     def run(cmd,log,**kwargs):
         with open(log,"w") as f:subprocess.run(list(map(str,cmd)),stdout=f,stderr=subprocess.STDOUT,check=True,**kwargs)
     here = Path(__file__).resolve().parent
     repo = here.parents[1]
-    board = inputs / 'sdk/board/qemu_virt_aarch64_el1/smp-debug'
+    board = sdk_root / 'board/qemu_virt_aarch64_el1/smp-debug'
     target = base / 'https-cargo'
-    env = dict(os.environ, SEL4_PREFIX=str(inputs / 'sel4-install'),
+    env = dict(os.environ, SEL4_PREFIX=str(sel4_prefix),
                SEL4_INCLUDE_DIRS=str(board / 'include'), CARGO_TARGET_DIR=str(target),
                PATH='/opt/homebrew/opt/llvm/bin:/opt/homebrew/bin:' + os.environ['PATH'],
                CC_aarch64_sel4_microkit='/opt/homebrew/opt/llvm/bin/clang',

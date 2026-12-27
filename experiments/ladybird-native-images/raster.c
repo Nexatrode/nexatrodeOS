@@ -80,4 +80,4 @@ microkit_msginfo protected(microkit_channel channel,microkit_msginfo info){
 }
 
 extern void native_browser_pump(void);
-void notified(microkit_channel channel){if(channel==2)native_browser_pump();}
+void notified(microkit_channel channel){if(channel==2 || channel==7)native_browser_pump();}

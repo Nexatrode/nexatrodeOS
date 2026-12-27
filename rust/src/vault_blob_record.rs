@@ -130,6 +130,42 @@ pub fn decode(
     }))
 }
 
+/// Authenticate an uncommitted staged record without treating it as visible.
+///
+/// This is only for recovering narrowly defined metadata bootstraps. The
+/// caller must decide whether the authenticated payload is safe to promote;
+/// ordinary data recovery must continue to use [`decode`].
+pub fn decode_staged(
+    crypto: &impl VaultCryptoProvider,
+    namespace: usize,
+    slot: &mut [u8; SLOT_SIZE],
+) -> Result<Option<DecodedBlob>, CryptoProviderError> {
+    if slot[..VERSION_OFFSET] != MAGIC {
+        return Ok(None);
+    }
+    let generation = u64::from_le_bytes(slot[GENERATION_OFFSET..LENGTH_OFFSET].try_into().unwrap());
+    let length = u32::from_le_bytes(slot[LENGTH_OFFSET..NONCE_OFFSET].try_into().unwrap()) as usize;
+    if length > MAX_PAYLOAD_SIZE {
+        return Ok(None);
+    }
+    let marker_offset = CIPHERTEXT_OFFSET + length + TAG_SIZE;
+    let staged_marker = (generation ^ COMMIT_SALT) ^ 1;
+    let marker = u64::from_le_bytes(
+        slot[marker_offset..marker_offset + COMMIT_SIZE]
+            .try_into()
+            .unwrap(),
+    );
+    if marker != staged_marker {
+        return Ok(None);
+    }
+
+    slot[marker_offset..marker_offset + COMMIT_SIZE]
+        .copy_from_slice(&(generation ^ COMMIT_SALT).to_le_bytes());
+    let decoded = decode(crypto, namespace, slot);
+    slot[marker_offset..marker_offset + COMMIT_SIZE].copy_from_slice(&marker.to_le_bytes());
+    decoded
+}
+
 /// Replace a staged record's marker after its encrypted body has been flushed.
 pub fn set_committed(slot: &mut [u8; SLOT_SIZE]) -> bool {
     if slot[..VERSION_OFFSET] != MAGIC
@@ -241,6 +277,24 @@ mod tests {
         let mut staged = staged;
         assert_eq!(decode(&crypto(), 1, &mut staged), Ok(None));
 
+        let mut staged_payload = encode(&crypto(), 1, 10, b"bootstrap", false)
+            .unwrap()
+            .unwrap();
+        let marker_offset = CIPHERTEXT_OFFSET + b"bootstrap".len() + TAG_SIZE;
+        let original_marker = staged_payload[marker_offset..marker_offset + COMMIT_SIZE].to_vec();
+        let decoded = decode_staged(&crypto(), 1, &mut staged_payload)
+            .unwrap()
+            .unwrap();
+        assert_eq!(decoded.generation, 10);
+        assert_eq!(
+            &staged_payload[CIPHERTEXT_OFFSET..CIPHERTEXT_OFFSET + b"bootstrap".len()],
+            b"bootstrap"
+        );
+        assert_eq!(
+            &staged_payload[marker_offset..marker_offset + COMMIT_SIZE],
+            original_marker.as_slice()
+        );
+
         let zero_commit_marker = encode(&crypto(), 1, COMMIT_SALT, b"staged", false)
             .unwrap()
             .unwrap();
@@ -256,11 +310,9 @@ mod tests {
                 .generation,
             9
         );
-        assert!(
-            encode(&crypto(), 1, 9, &[0; MAX_PAYLOAD_SIZE + 1], true)
-                .unwrap()
-                .is_none()
-        );
+        assert!(encode(&crypto(), 1, 9, &[0; MAX_PAYLOAD_SIZE + 1], true)
+            .unwrap()
+            .is_none());
         assert_eq!(
             encode(&UnavailableCryptoProvider, 1, 9, b"note", true),
             Err(CryptoProviderError::Unavailable)

@@ -24,7 +24,7 @@ void initialize(Web::DOM::Document& doc){
  static auto* plugin=new Web::Platform::EventLoopPlugin;Web::Platform::EventLoopPlugin::install(*plugin);
  NativePackage::install();Web::ResourceLoader::initialize_packaged(doc.heap());
 }
-void fetch(Web::DOM::Document& doc,URL::URL url,GC::Ref<Completion> done,bool script_request){
+void fetch(Web::DOM::Document& doc,URL::URL url,GC::Ref<Completion> done,bool script_request,bool cors_request,bool include_credentials){
  if(!script_request && outstanding>=16){
   auto response=Web::Fetch::Infrastructure::Response::create(doc.vm());response->set_url_list({url});response->set_status(503);
   Web::Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(doc.heap(),[done,response]{done->function()(false,*response,{});}));
@@ -34,7 +34,7 @@ void fetch(Web::DOM::Document& doc,URL::URL url,GC::Ref<Completion> done,bool sc
  bool delayed=url.basename()=="theme.css"sv || url.basename()=="swap.css"sv || url.basename().ends_with("slow.js"sv);
  auto response=Web::Fetch::Infrastructure::Response::create(doc.vm());response->set_url_list({url});
  auto state=doc.heap().allocate<Load>(done,response);
- Web::LoadRequest request(HTTP::HeaderList::create());request.set_url(move(url));request.set_page(doc.page());request.set_source_url(doc.url());
+ Web::LoadRequest request(HTTP::HeaderList::create());request.set_url(move(url));request.set_page(doc.page());request.set_source_url(doc.url());request.set_request_mode(cors_request?Web::Fetch::Infrastructure::Request::Mode::CORS:Web::Fetch::Infrastructure::Request::Mode::NoCORS);request.set_include_credentials((include_credentials||!cors_request)?HTTP::Cookie::IncludeCredentials::Yes:HTTP::Cookie::IncludeCredentials::No);
  (void)Web::ResourceLoader::the().load(request,
   GC::make_root(GC::create_function(doc.heap(),[state](HTTP::HeaderList const& headers,Optional<u32>,Optional<String> const&,Optional<Core::ImmutableBytes>,Optional<u64>){state->response->set_header_list(HTTP::HeaderList::create(headers.headers()));})),
   GC::make_root(GC::create_function(doc.heap(),[state](Requests::ResponseData data){if(state->body.size()+data.bytes().size()>16384){state->over=true;return;}MUST(state->body.try_append(data.bytes()));})),

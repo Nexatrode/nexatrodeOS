@@ -48,7 +48,9 @@ def exercise(q,trace,stage,boot):
   start=load('/inline-review-filter.html');result['inline_review']['error-filter']='NHTTPS|CHECK|inline-review-unexpected-not-canceled|ok=1' in output()[start:];save()
   cursor=len(output());keys(['alt','f4']);wait(r'INLINE\|PARSE-NAVIGATION-PROBE\|armed',cursor)
   start=load('/inline-review-parse-nav.html');wait(r'INLINE\|PARSE-NAVIGATION-PROBE\|installed-before-parser',start);wait(r'INLINE\|CHECK\|error-navigation-restored-old-currentScript-and-released-probe',start)
-  assert 'INLINE|PARSE|retired-before-next-token' in output()[start:]
+  parser_transition=output()[start:]
+  assert 'PARSER|RETIRED-BEFORE-NEXT-TOKEN' in parser_transition
+  assert 'PARSER|UPSTREAM|detached|retired=1' in parser_transition
   assert 'HISTORY|COMMIT|' in output()[start:] and 'url=resource://ladybird-demo/first-page' in output()[start:]
   result['inline_review']['parser-active-navigation']=True;snapshot('inline-review-parser-navigation');save()
   cursor=len(output());keys(['f8']);wait(r'WINDOW\|CHECK\|retired-realms-collected',cursor);wait(r'SCRIPT\|CHECK\|retired-sessions-collected',cursor);result['inline_review']['review-realm-cleanup']=True;save()

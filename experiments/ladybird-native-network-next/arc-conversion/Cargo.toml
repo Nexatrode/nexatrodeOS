@@ -1,0 +1,9 @@
+[package]
+name = "nexatrode-svg-arc"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-2-Clause"
+
+[dependencies]
+lyon_geom = { version = "=1.0.19", default-features = false }
+euclid = { version = "=0.22.14", default-features = false, features = ["libm"] }

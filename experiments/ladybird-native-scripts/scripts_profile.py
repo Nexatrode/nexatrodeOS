@@ -1,6 +1,17 @@
 """Explicit source profile: genuine classic-script cells, bounded native platform."""
 import json,importlib.util
 
+def disable_unimplemented_import_map_registration(source):
+ registration='m_result.get<GC::Ref<ImportMapParseResult>>()->register_import_map(as<Window>(relevant_global_object(*this)));'
+ assert source.count(registration)==1, 'upstream import-map execution shape changed'
+ return source.replace(registration, 'NativeScripts::error(*this);')
+
+def ensure_current_script_binding(document_profile):
+ current_script='[ImplementedAs=current_script] readonly attribute HTMLScriptElement? currentScript;'
+ if current_script not in document_profile:
+  return document_profile+' '+current_script
+ return document_profile
+
 def prepare_scripts(stage,root,here,base,layout):
  import sys
  sys.path.insert(0,str(root/'experiments/ladybird-native-layout'))
@@ -14,6 +25,8 @@ def prepare_scripts(stage,root,here,base,layout):
  h=h.replace('    void execute_script();','''    // Native Rust parser host entry points. No fabricated HTMLParser/Badge.
     void native_parser_created() { m_parser_document=&document();m_force_async=false; }
     bool native_parser_prepare();
+    void native_fail();
+    bool native_is_module() const { return m_script_type==ScriptType::Module; }
     void native_mark_parser_started() { m_already_started=true; }
     void native_retire() { m_steps_to_run_when_the_result_is_ready=nullptr;m_document_load_event_delayer.clear();unblock_rendering(); }
     void execute_script();''')
@@ -21,7 +34,7 @@ def prepare_scripts(stage,root,here,base,layout):
  spec=importlib.util.spec_from_file_location('scripts_generate',root/'experiments/ladybird-native-layout/generate.py');g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
  g.PROFILES=json.loads((stage/'binding-profile.json').read_text())['interfaces']
  g.PROFILES['HTML/HTMLScriptElement']='attribute boolean async; [Reflect] attribute boolean defer;'
- g.PROFILES['DOM/Document']+=' [ImplementedAs=current_script] readonly attribute HTMLScriptElement? currentScript;'
+ g.PROFILES['DOM/Document']=ensure_current_script_binding(g.PROFILES['DOM/Document'])
  g.STAGE=stage;g.HERE=here;g.main()
  factory=(profile/'ElementFactory.cpp').read_text().replace('#include <LibWeb/HTML/HTMLLinkElement.h>','#include <LibWeb/HTML/HTMLScriptElement.h>\n#include <LibWeb/HTML/HTMLLinkElement.h>')
  factory=factory.replace('    if(NativeLayout::real_elements_enabled()) {','    if(NativeLayout::real_elements_enabled()) {\n        if(local=="script"sv)return document.realm().create<HTML::HTMLScriptElement>(document,move(name));')
@@ -38,15 +51,29 @@ else if(name==AttributeNames::async)m_force_async=false; // Other network/policy
  script=patch(script,'WebIDL::ExceptionOr<void> HTMLScriptElement::set_inner_text(', 'VERIFY_NOT_REACHED(); // Not admitted by the native WebIDL surface.')
  # Drop unreachable property methods which import Trusted Types services.
  for sig in ('WebIDL::ExceptionOr<void> HTMLScriptElement::set_src(', 'WebIDL::ExceptionOr<void> HTMLScriptElement::set_text('):script=patch(script,sig,'VERIFY_NOT_REACHED();')
+ # This profile reports import maps as unsupported. Do not retain an upstream
+ # registration call whose parsing/merging runtime is not linked into the port.
+ script=disable_unimplemented_import_map_registration(script)
  # Retain upstream preparation up to policy boundary; unavailable execution types
  # fail explicitly. Empty sources remain inert, as upstream requires.
  a=script.index('    // FIXME: 21. Let cspType');b=script.index('    // 34. If el has a src content attribute',a)
- script=script[:a]+'''    if(m_script_type!=ScriptType::Classic){printf("SCRIPT|UNSUPPORTED|module-or-importmap\\n");NativeScripts::error(*this);return;}
-    if(!has_attribute(AttributeNames::src)){if(!is_parser_inserted())printf("SCRIPT|UNSUPPORTED|dynamic-inline\\n");return;}
+ script=script[:a]+'''
+    if(m_script_type==ScriptType::ImportMap){printf("SCRIPT|UNSUPPORTED|importmap\\n");NativeScripts::error(*this);return;}
+    if(m_script_type==ScriptType::Module && has_attribute(AttributeNames::src)){printf("SCRIPT|UNSUPPORTED|external-module\\n");NativeScripts::error(*this);return;}
+    if(m_script_type==ScriptType::Classic && !has_attribute(AttributeNames::src)){if(!is_parser_inserted())printf("SCRIPT|UNSUPPORTED|dynamic-inline\\n");return;}
     if(parser_document && !has_attribute(AttributeNames::async) && !has_attribute(AttributeNames::defer)){printf("SCRIPT|UNSUPPORTED|parser-blocking\\n");NativeScripts::error(*this);return;}
     if(!NativeScripts::admit(*this)){NativeScripts::error(*this);return;}
     auto& settings_object=document().relevant_settings_object();
 '''+script[b:]
+ # Inline modules use upstream ModuleScript/SourceTextModule records and the
+ # existing upstream deferred-script queue. Their graph imports and external
+ # module fetches remain outside this bounded native profile.
+ module_marker='''            fetch_inline_module_script_graph(realm(), m_document->url().to_byte_string(), source_text.to_byte_string(), base_url, document().relevant_settings_object(), steps);'''
+ module_replacement='''            auto module = ModuleScript::create_a_javascript_module_script(m_document->url().to_byte_string(), source_text_utf8.bytes_as_string_view(), settings_object, base_url);
+            if (module.is_error()) { NativeScripts::error(*this); return; }
+            mark_as_ready(Result { GC::Ref<Script> { *module.release_value() } });'''
+ assert module_marker in script
+ script=script.replace(module_marker,module_replacement)
  a=script.index('        // 10. Let onComplete');b=script.index('    // 36. If el\'s type',a)
  script=script[:a]+'''        NativeScripts::fetch(*this,*url,GC::create_function(heap(),[self=GC::Ref{*this}](GC::Ptr<Script> result){
             if(!NativeScripts::active(self->document())){self->native_retire();printf("SCRIPT|STALE-COMPLETION-SUPPRESSED\\n");return;}
@@ -55,9 +82,8 @@ else if(name==AttributeNames::async)m_force_async=false; // Other network/policy
     }
 
 '''+script[b:]
- # Source profile rejects modules above, so eliminate graph references here.
- a=script.index('    // -> "module"',script.index('void HTMLScriptElement::execute_script()'));b=script.index('    // 7. Decrement',a)
- script=script[:a]+script[b:]
+ # Unsupported import maps dispatch a real script error instead of registering
+ # a partial map in a profile without the full import-map runtime.
  # Early errors use real document-bound tasks and suppress retired documents.
  script=script.replace('''queue_an_element_task(HTML::Task::Source::DOMManipulation, [this] {
                 dispatch_event(DOM::Event::create(realm(), HTML::EventNames::error));
@@ -76,20 +102,27 @@ else if(name==AttributeNames::async)m_force_async=false; // Other network/policy
  script=script.replace('''    VERIFY(document->ready_to_run_scripts());''','''    if(!NativeScripts::active(*document))return;
     VERIFY(document->ready_to_run_scripts());''')
  script+='''\nnamespace Web::HTML {
+void HTMLScriptElement::native_fail(){mark_as_ready(ResultState::Null{});}
 // One native parser disposition, backed by the actual upstream preparation
-// fields. Ordinary inline classics retain the pre-existing explicit driver.
+// fields. Import maps execute/register inside prepare_script(); returning false
+// keeps their JSON out of the generic inline-JavaScript bridge.
 bool HTMLScriptElement::native_parser_prepare(){
  auto was_started=m_already_started;prepare_script();
- return !was_started && m_already_started && m_script_type==ScriptType::Classic
+ return !was_started && m_already_started && m_script_type!=ScriptType::ImportMap
   && !has_attribute(AttributeNames::src) && !has_attribute(AttributeNames::nomodule)
   && !is_scripting_disabled() && m_preparation_time_document.ptr()==&document();
 }
 }\n'''
- (profile/'HTMLScriptElement.cpp').write_text('#include "scripts.h"\n#include <stdio.h>\n'+script)
+ (profile/'HTMLScriptElement.cpp').write_text('#include "scripts.h"\n#include <LibWeb/HTML/Scripting/ModuleScript.h>\n#include <stdio.h>\n'+script)
  # Real classic records: omit unexposed precompiled cache entry points only.
  classic=extract('HTML/Scripting/ClassicScript.cpp','Web::HTML',['GC::Ref<ClassicScript> ClassicScript::create(', 'JS::Completion ClassicScript::run(', 'ClassicScript::ClassicScript(', 'ClassicScript::~ClassicScript() = default;', 'void ClassicScript::visit_edges('])
  classic=classic.replace('namespace Web::HTML {','namespace Web::HTML {\nGC_DEFINE_ALLOCATOR(ClassicScript);',1)
  (profile/'ClassicScript.cpp').write_text(classic)
+ module=extract('HTML/Scripting/ModuleScript.cpp','Web::HTML',['ModuleScript::~ModuleScript() = default;', 'ModuleScript::ModuleScript(', 'WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_a_javascript_module_script(', 'WebIDL::Promise* ModuleScript::run(', 'void ModuleScript::visit_edges('])
+ module=module.replace('namespace Web::HTML {','namespace Web::HTML {\nGC_DEFINE_ALLOCATOR(ModuleScript);',1)
+ module=module.replace('WebIDL::QuotaExceededError::create(realm, "Failed to evaluate module script"_utf16).ptr()', 'JS::js_undefined()')
+ module='#include <LibJS/Runtime/ModuleRequest.h>\n#include <LibWeb/Bindings/ExceptionOrUtils.h>\n#include <LibWeb/HTML/Scripting/Environments.h>\n#include <LibWeb/HTML/Scripting/ModuleScript.h>\n#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>\n#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>\n#include <LibWeb/WebIDL/Promise.h>\n#include <LibWeb/WebIDL/DOMException.h>\n#include <stdio.h>\n'+module
+ (profile/'ModuleScript.cpp').write_text(module)
  (profile/'Script.cpp').write_text((web/'HTML/Scripting/Script.cpp').read_text())
  doc=(profile/'Document.cpp').read_text()
  doc=patch(doc,'void Document::update_readiness(','''if(m_readiness==readiness_value)return;m_readiness=readiness_value;
@@ -113,6 +146,7 @@ dispatch_event(Event::create(realm(),HTML::EventNames::readystatechange)); // Na
             if(!MimeSniff::is_javascript_mime_type_essence_match(type)){if(type.is_one_of("module"sv,"importmap"sv))printf("SCRIPT|UNSUPPORTED|headless-parser-script-type\\n");continue;}
             if(script.has_attribute("src"_fly_string))continue;
         }
+        if(auto* native=as_if<HTML::HTMLScriptElement>(script);native && native->native_is_module())continue;
         ++state.scripts;auto source=script.text_content().value_or({}).to_utf8_but_should_be_ported_to_utf16();
         document.vm().heap().collect_garbage();auto parsed=JS::Script::parse(source,document.realm(),"native-inline.js"sv);if(parsed.is_error())deny("inline-script-syntax");auto inline_result=document.vm().run(*parsed.release_value());if(inline_result.is_error())deny("inline-script-exception");
 '''+parser[b:]

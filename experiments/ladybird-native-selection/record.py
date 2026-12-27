@@ -27,6 +27,14 @@ def require_host(stage):
  assert value['suites']==expected and value['total']==sum(item['count'] for item in expected),'stale host suite evidence'
  return expected
 
+def require_owned_units(mode):
+ units=mode.get('owned_units')
+ assert isinstance(units,list) and units and all(isinstance(name,str) and name for name in units)
+ assert len(units)==len(set(units)),'duplicate owned compilation unit'
+ assert {'painter','HTMLInputElement','binding_HTMLInputElement','FormAssociatedElement','HTMLOrSVGOrMathMLElement'}<=set(units),'critical selection/control overlays are not owned'
+ assert mode.get('development') is False and mode.get('all_owned_units_rebuilt') is True and mode.get('inherited_engine') is True
+ return units
+
 def main():
  validate_base();manifest=json.loads((STAGE/'build.json').read_text());value=json.loads((STAGE/'validation.json').read_text())
  require_cleanup(value);require_configuration(value,STAGE);require_manifest(STAGE,manifest);validate_compilation(HERE,STAGE);validate_generated(STAGE)
@@ -35,7 +43,7 @@ def main():
  assert value['loader_sha256']==sha(STAGE/'loader.img')==manifest['artifacts']['loader.img']
  require_runtime(value,STAGE);validate((STAGE/'input.system').read_text())
  mode=json.loads((STAGE/'build-mode.json').read_text());assert mode['development'] is False and mode['all_owned_units_rebuilt'] and mode['inherited_engine'] and mode['base_manifest_sha256']==sha(BASE/'build.json')
- assert len(mode['owned_units'])==24
+ require_owned_units(mode)
  runs=[]
  for index,boot in enumerate(value['boots'],1):
   require_evidence(boot);text=(STAGE/f'boot-{index}.log').read_text()

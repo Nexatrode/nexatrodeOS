@@ -3,7 +3,7 @@
 import importlib.util,json,os,shutil,subprocess
 from pathlib import Path
 from prepare import ROOT,HERE,STAGE,sha,verify_base_inputs
-def files(d):return {str(p.relative_to(d)):sha(p) for p in d.rglob('*') if p.is_file() and '__pycache__' not in str(p)}
+def files(d):return {str(p.relative_to(d)):sha(p) for p in d.rglob('*') if p.is_file() and p.name!='.DS_Store' and '__pycache__' not in p.parts}
 def main():
     base=ROOT/'build/ladybird-native-dom';m=json.loads((base/'build.json').read_text());profile=json.loads((STAGE/'profile.json').read_text())
     assert profile['base_manifest_sha256']==sha(base/'build.json')

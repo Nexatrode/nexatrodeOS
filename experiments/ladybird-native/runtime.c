@@ -12,12 +12,18 @@
 #include <string.h>
 uintptr_t native_heap, native_gc_pool;
 static size_t used;
+#ifdef LADYBIRD_MOBILE_WINDOW
+// The mobile composer validates a private 64 MiB browser_heap mapping.
+#define NATIVE_HEAP_BYTES 0x4000000u
+#else
+#define NATIVE_HEAP_BYTES 0x2000000u
+#endif
 uint64_t native_us(void) {
     uint64_t ticks,hz;__asm__ volatile("mrs %0,cntpct_el0":"=r"(ticks));
     __asm__ volatile("mrs %0,cntfrq_el0":"=r"(hz));return ticks/hz*1000000+(ticks%hz)*1000000/hz;
 }
 void *sbrk(ptrdiff_t n) {
-    if(n<0||(size_t)n>0x2000000-used){errno=ENOMEM;return(void*)-1;}
+    if(n<0||(size_t)n>NATIVE_HEAP_BYTES-used){errno=ENOMEM;return(void*)-1;}
     void*p=(void*)(native_heap+used);used+=(size_t)n;return p;
 }
 static int put(char c, FILE*f){(void)f;microkit_dbg_putc(c);return 0;}

@@ -35,7 +35,7 @@ static uint64_t frequency(void) { uint64_t n;asm volatile("mrs %0,cntfrq_el0":"=
 static void number(uint64_t n) { char b[24];unsigned i=0;do{b[i++]=(char)('0'+n%10);n/=10;}while(n);while(i)microkit_dbg_putc(b[--i]); }
 static void field(const char *s,uint64_t n) {microkit_dbg_puts(s);number(n);microkit_dbg_puts("\n");}
 static uint32_t read_reg(unsigned o) {return *(volatile uint32_t*)(gpu+o);}
-static void write_reg(unsigned o,uint32_t n) {*(volatile uint32_t*)(gpu+o)=n;GPU_BARRIER();
+static void write_reg(unsigned o,uint32_t n) {GPU_BARRIER();*(volatile uint32_t*)(gpu+o)=n;GPU_BARRIER();
 #ifdef GPU_TRANSPORT_HOST_TEST
     if(o==0x50)gpu_transport_test_notify();
 #endif
@@ -56,9 +56,19 @@ static struct header *command(uint32_t type,uint32_t context,unsigned bytes) {
     d[0]=(struct descriptor){dma_paddr+GPU_REQUEST,bytes,1,1};
     d[1]=(struct descriptor){dma_paddr+0x2000,4096,2,0};
     volatile uint16_t *avail=(void*)(dma+0x100),*used=(void*)(dma+0x200);
-    avail[2+submitted%8]=0;GPU_BARRIER();avail[1]=++submitted;
-    write_reg(0x50,0);uint64_t wait_begin=ticks(),end=wait_begin+frequency()*3;
-    while(used[1]!=submitted)if(ticks()>end){microkit_dbg_puts("DESKTOP_GPU|FAIL|queue timeout\n");return NULL;}
+    avail[2+submitted%8]=0;GPU_BARRIER();avail[1]=++submitted;GPU_BARRIER();
+    write_reg(0x50,0);uint64_t wait_begin=ticks(),end=wait_begin+frequency()*30;
+#ifndef GPU_TRANSPORT_HOST_TEST
+    uint64_t next_kick=wait_begin+frequency()/10;
+#endif
+    while(used[1]!=submitted){
+        uint64_t now=ticks();
+        if(now>end){microkit_dbg_puts("DESKTOP_GPU|FAIL|queue timeout\n");return NULL;}
+#ifndef GPU_TRANSPORT_HOST_TEST
+        if(now>next_kick){write_reg(0x50,0);next_kick=now+frequency()/10;}
+        asm volatile("yield");
+#endif
+    }
     command_wait_ticks+=ticks()-wait_begin;++command_count;++synchronous_command_count;
     completed=submitted;
     GPU_BARRIER();

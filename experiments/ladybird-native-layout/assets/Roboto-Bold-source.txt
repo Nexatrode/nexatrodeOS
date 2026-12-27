@@ -1,0 +1,4 @@
+Roboto Bold face
+Source: https://github.com/googlefonts/roboto-2/blob/main/src/hinted/Roboto-Bold.ttf
+SHA-256: 61f89f8db49261c2f6106e8dccc35df7b2f7ed909020db40a3fc905e95f99334
+License: SIL Open Font License 1.1; see Roboto-OFL.txt.

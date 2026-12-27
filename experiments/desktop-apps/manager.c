@@ -128,7 +128,28 @@ microkit_msginfo protected(microkit_channel channel, microkit_msginfo m)
 seL4_Bool fault(microkit_child child, microkit_msginfo info, microkit_msginfo *reply)
 {
 #ifdef DESKTOP_TRIO_LOCK
-    (void)child;(void)info;(void)reply;trio_lock(true);session_failed=vault_failed=true;lock_phase=TRIO_FAILED;trio_publish();return seL4_False;
+    (void)reply;
+    line("TRIO|FAULT_CHILD=",child);
+    line("TRIO|FAULT_LABEL=",microkit_msginfo_get_label(info));
+    line("TRIO|FAULT_WORDS=",microkit_msginfo_get_count(info));
+    for(unsigned i=0;i<microkit_msginfo_get_count(info)&&i<4;++i){
+        microkit_dbg_puts("TRIO|FAULT_MR=");microkit_dbg_putc('0'+i);
+        line("|",microkit_mr_get(i));
+    }
+    seL4_UserContext c={0};
+    seL4_Error read_error=seL4_TCB_ReadRegisters(BASE_TCB_CAP+child,false,0,sizeof(c)/sizeof(seL4_Word),&c);
+    line("TRIO|FAULT_REGS_ERROR=",read_error);
+    if(!read_error){
+        line("TRIO|FAULT_REG_PC=",c.pc);line("TRIO|FAULT_REG_SP=",c.sp);
+        line("TRIO|FAULT_REG_X0=",c.x0);line("TRIO|FAULT_REG_X1=",c.x1);
+        line("TRIO|FAULT_REG_X19=",c.x19);line("TRIO|FAULT_REG_X20=",c.x20);
+        line("TRIO|FAULT_REG_X21=",c.x21);line("TRIO|FAULT_REG_X22=",c.x22);
+        line("TRIO|FAULT_REG_X23=",c.x23);line("TRIO|FAULT_REG_X24=",c.x24);
+        line("TRIO|FAULT_REG_X25=",c.x25);line("TRIO|FAULT_REG_X26=",c.x26);
+        line("TRIO|FAULT_REG_X27=",c.x27);line("TRIO|FAULT_REG_X28=",c.x28);
+        line("TRIO|FAULT_REG_X30=",c.x30);
+    }
+    trio_lock(true);session_failed=vault_failed=true;lock_phase=TRIO_FAILED;trio_publish();return seL4_False;
 #else
     return compositor_fault(child, info, reply);
 #endif

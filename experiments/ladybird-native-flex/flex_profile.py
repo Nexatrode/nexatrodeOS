@@ -7,7 +7,7 @@ INLINE=ROOT/'experiments/ladybird-native-inline-style';BASE=ROOT/'build/ladybird
 if str(INLINE) not in sys.path:sys.path.append(str(INLINE))
 spec=importlib.util.spec_from_file_location('flex_inline_generator',INLINE/'inline_profile.py');parent=importlib.util.module_from_spec(spec);spec.loader.exec_module(parent)
 ELEMENT=BASE/'Element.cpp';FORMATTING=ROOT/'build/ladybird-native-forms/profile/FormattingContext.cpp';NATIVE_CSS=ROOT/'experiments/ladybird-native-sites/native_css.cpp'
-EXTRA='flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items align-self align-content justify-content row-gap column-gap min-width min-height max-width max-height order box-sizing'.split()
+EXTRA='flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items align-self align-content justify-content row-gap column-gap min-width min-height max-width max-height order box-sizing line-height text-align opacity transform box-shadow'.split()
 base_properties=parent.active_properties
 def properties():
  from inline_parser_profile import property_id

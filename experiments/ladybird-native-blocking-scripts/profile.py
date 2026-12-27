@@ -13,15 +13,17 @@ def emit(root,base,stage,here):
 {
     m_stop_parsing = false;''','''void HTMLParser::run(HTMLTokenizer::StopAtInsertionPoint stop_at_insertion_point)
 {
-    if(m_aborted||!NativeParser::live(*this))return;
+    if(m_aborted)return;
+    if(!m_parsing_fragment&&!NativeParser::live(*this)){NativeParser::retire_stale(*this);return;}
     NativeParser::Scope native_scope{*this};
+    if(!NativeParser::live(*this)){NativeParser::retire_stale(*this);return;}
     m_stop_parsing = false;''')
  change('''    if (m_aborted || m_stop_parsing)
         return;
 
     auto pending = document().pending_parsing_blocking_script();''','''    if (m_aborted || m_stop_parsing)
         return;
-    if(!NativeParser::live(*this)){printf("BLOCK|STALE-RESUME-SUPPRESSED\\n");return;}
+    if(!NativeParser::live(*this)){printf("BLOCK|STALE-RESUME-SUPPRESSED\\n");NativeParser::retire_stale(*this);return;}
     NativeParser::Scope native_scope{*this};
 
     auto pending = document().pending_parsing_blocking_script();''')

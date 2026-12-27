@@ -5,7 +5,7 @@ from pathlib import Path
 from contract import SYSTEM,validate
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parents[1]
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
-def files(directory):return {str(p.relative_to(directory)):sha(p) for p in sorted(directory.rglob('*')) if p.is_file() and '__pycache__' not in str(p)}
+def files(directory):return {str(p.relative_to(directory)):sha(p) for p in sorted(directory.rglob('*')) if p.is_file() and p.name!='.DS_Store' and '__pycache__' not in p.parts}
 def main():
     vm=ROOT/'build/ladybird-native-vm';s=ROOT/'build/ladybird-native-web';assert (s/'.disposable-build').is_file()
     base=json.loads((vm/'build.json').read_text());profile=json.loads((s/'profile.json').read_text());assert sha(vm/'build.json')==profile['base_manifest_sha256']

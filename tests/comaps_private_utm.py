@@ -219,7 +219,7 @@ def main():
         checks.append('wrong password denied; explicit lock and focus loss evict key and clear structured bookmarks/passphrase buffers; authenticated reopen restores records')
         generation=s()[853];stop();raw=disk_banks()
         disk=(data/'maps.img').read_bytes();assert PRIVATE_NAME.encode() not in disk and PASSWORD.encode() not in disk
-        assert b'NXMPS001' in raw and b'NXVKP001' in raw
+        assert any(magic in raw for magic in (b'NXMPS001',b'NXMPS003')) and b'NXVKP001' in raw
         start();unlock(3);assert s()[853]==generation;screenshot('cold-restart-recovered',[PRIVATE_NAME,'Kingsway'])
         checks.append('cold restart starts locked and restores all three records only after authentication; no plaintext name/passphrase in raw map disk')
         stop();original=disk_banks();gens=[struct.unpack_from('<Q',original,i*4096+8)[0] for i in range(2)];latest=max(range(2),key=lambda i:gens[i]);other=1-latest

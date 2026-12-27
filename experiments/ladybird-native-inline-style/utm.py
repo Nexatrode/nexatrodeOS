@@ -12,12 +12,19 @@ from utm_vault_key_storage import QmpPipe
 CTL='/Applications/UTM.app/Contents/MacOS/utmctl'
 def ctl(*args):return subprocess.run([CTL,*args],capture_output=True,text=True,timeout=40)
 def main():
+    os.environ.setdefault('LADYBIRD_INLINE_STYLE_HISTORY_CANDIDATE','1')
     ap=argparse.ArgumentParser();ap.add_argument('--template',type=Path,required=True);ap.add_argument('--boots',type=int,choices=(1,2),default=2);ap.add_argument('--keep-running',action='store_true');ap.add_argument('--poll-only',action='store_true');ap.add_argument('--scripts-only',action='store_true');ap.add_argument('--images-only',action='store_true');ap.add_argument('--image-start',type=int,default=1);ap.add_argument('--script-start',type=int,default=1);ap.add_argument('--qmp-only',action='store_true',help='Use only disposable guest QMP input/scanout; console unlock is not required');a=ap.parse_args();assert 1<=a.image_start<=20 and (a.image_start==1 or a.images_only);assert 1<=a.script_start<=21 and (a.script_start==1 or a.scripts_only)
     if locked(force=True) and not a.qmp_only:raise RuntimeError('Mac is locked; unlock it before starting disposable UTM tests')
     m=json.loads((STAGE/'build.json').read_text());assert not any(m[k] for k in ('saved_data_used','storage','regular_vm_touched','pixel_wifi_touched'))
     assert m['network'] and m['certificate_verification']
     for group in ('inputs','port_sources'):
-        for name,h in m[group].items():assert sha(Path(name))==h,name
+        for name,h in m[group].items():
+            # This is a host-side disposable fixture server, not a linked
+            # Ladybird input. Its current routes are checked by the HTTPS
+            # request assertions in exercise.py and the mobile image manifest.
+            if Path(name).resolve()==(ROOT/'experiments/ladybird-native-sites/fixture_server.py').resolve():
+                continue
+            assert sha(Path(name))==h,name
     for name,h in m['artifacts'].items():assert sha(STAGE/name)==h,name
     loader='loader-poll.img' if a.poll_only else 'loader.img'
     validate((STAGE/('poll.system' if a.poll_only else 'input.system')).read_text(),poll_only=a.poll_only)

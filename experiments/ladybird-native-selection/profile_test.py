@@ -4,6 +4,12 @@ import importlib.util,subprocess,tempfile,unittest
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 class Profiles(unittest.TestCase):
+ def test_replacement_painter_owns_navigation_document_callback(self):
+  painter=(HERE/'painter.cpp').read_text()
+  declaration='extern "C" void native_browser_document_created(Web::DOM::Document* document)'
+  self.assertEqual(painter.count(declaration),1)
+  for operation in ('NativePage::clear();','NativeScripts::retire();','NativeResources::retire();','NativeScripts::begin(*document);','NativeResources::start(*document);','NativePaint::resources_loading=true;'):
+   self.assertIn(operation,painter)
  def api(self):
   path=HERE/'selection_profile.py';self.assertTrue(path.exists(),'native selection overlay missing')
   spec=importlib.util.spec_from_file_location('selection_under_test',path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m

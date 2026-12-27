@@ -304,6 +304,24 @@ static void open_location(char const* location,NavKind mode,int target=-1){
  else if(!__builtin_strcmp(location,page_url(1)))load_page(1,false,mode,target);
  else{status_text="Address is outside the native HTTPS allowlist";printf("BROWSER|BLOCKED|unprovided-local-address\n");render(100,scroll_y);}
 }
+static void navigate_form(char const* address){
+ if(!address){status_text="Form navigation denied: invalid address";printf("FORM-NAVIGATION-BLOCKED|destination\n");render(100,scroll_y);return;}
+ size_t length=0;
+ while(length<sizeof(address_text)&&address[length])++length;
+ if(length==0||length>=sizeof(address_text)){
+  status_text="Form navigation denied: address exceeds the native limit";
+  printf("FORM-NAVIGATION-BLOCKED|destination\n");render(100,scroll_y);return;
+ }
+ auto target=URL::Parser::basic_parse(StringView{address,length});
+ if(!target.has_value()||!NativeHTTPS::allowed(*target)){
+  status_text="Form navigation denied: destination is outside the HTTPS allowlist";
+  printf("FORM-NAVIGATION-BLOCKED|destination\n");render(100,scroll_y);return;
+ }
+ auto serialized=target->serialize().to_byte_string();
+ __builtin_memcpy(address_text,serialized.characters(),serialized.length());
+ address_text[serialized.length()]=0;
+ open_location(address_text,NavKind::Push);
+}
 static void reload(){
  auto entry=history.current();if(!entry)return;
  char location[2048];__builtin_strcpy(location,retry_url[0]?retry_url:entry->url);
@@ -357,7 +375,9 @@ void input(unsigned kind,int a,int b,int flags){
  if(b && a==67){NativeResources::retirement_probe();load_page(page_id?0:1,true);return;}
  if(b && a==65){script(*active_document,"(setTimeout(__fixtureStale,80),setInterval(__fixtureStale,80),queueMicrotask(__fixtureStale),Promise.resolve().then(__fixtureStale),true)"sv);printf("WINDOW|CLEANUP-ARMED\n");load_page(page_id?0:1,true);return;}
  if(b && a==66){NativeResources::audit();NativeImages::audit(active_document->vm());NativeScripts::audit();NativeWindow::audit_retired(active_document->vm());return;}
- if(b && (((flags&2)&&(a==38||a==19)) || ((flags&4)&&(a==105||a==106)))){}
+ // Ctrl+Home is the browser-level jump to the document top. Plain Home must
+ // remain available to a focused text input for caret movement.
+ if(b && (((flags&2)&&(a==38||a==19||a==102||a==107)) || ((flags&4)&&(a==105||a==106)))){}
  else if(!page_id && !address_focused && form_key(a,b,flags))return;
  if(!b)return;bool ctrl=flags&2,shift=flags&1,alt=flags&4;
  if(ctrl && a==38){address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");render(100,scroll_y);return;}
@@ -383,6 +403,27 @@ void demo(Web::DOM::Document& doc,Web::Page&){
  VERIFY(!URL::Parser::basic_parse("http://[invalid]/"sv).has_value());printf("BROWSER|CHECK|native-URL-IDNA-and-invalid-host\n");
  NativeWindow::install_jobs(doc.vm());active_document=&doc;enabled=true;load_page(0,false);printf("BROWSER|READY|interactive-local-forms\n");
 }
+
+// Keep the document lifecycle callback when this history profile replaces the
+// base painter object. A same-tab upstream navigation must retire the previous
+// document's workers and start the new document's bounded resource pipeline.
+extern "C" void native_browser_document_created(Web::DOM::Document* document){
+ if(!document || !active_document || active_document.ptr()==document)return;
+ // The upstream Window host invokes this callback only after the replacement
+ // Document becomes active. Keep the browser's input, scroll, and paint paths
+ // attached to that same current document instead of the initial bootstrap
+ // document retained by the painter.
+ active_document=GC::Root<Web::DOM::Document>{*document};
+ mouse_down_target=nullptr;
+ NativePage::clear();
+ NativeScripts::retire();
+ NativeResources::retire();
+ NativeScripts::begin(*document);
+ NativeResources::start(*document);
+ resources_loading=true;
+ status_text="Loading page through Ladybird navigation";
+ printf("BROWSER|NAVIGATION-DOCUMENT-CREATED\n");
+}
 }
 extern "C" void native_browser_pump(){
  if(!NativePaint::active_document)return;
@@ -402,3 +443,9 @@ extern "C" void native_browser_pump(){
  if(before!=NativePaint::capture_count)NativePaint::render(101,NativePaint::scroll_y);
 }
 extern "C" void native_browser_event(unsigned kind,int a,int b,int flags){NativePaint::input(kind,a,b,flags);native_browser_pump();}
+extern "C" void native_browser_form_navigate(char const* address){NativePaint::navigate_form(address);}
+extern "C" void native_browser_frame(){
+ if(!NativePaint::active_document)return;
+ Web::HTML::main_thread_event_loop().queue_task_to_update_the_rendering();
+ native_browser_pump();
+}

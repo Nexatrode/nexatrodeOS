@@ -244,4 +244,4 @@ extern "C" void native_browser_pump(){
  NativePaint::active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
  if(before!=NativePaint::capture_count)NativePaint::render(101,NativePaint::scroll_y);
 }
-extern "C" void native_browser_event(unsigned kind,int a,int b,int flags){NativePaint::input(kind,a,b,flags);native_browser_pump();}
+extern "C" void native_browser_event(unsigned kind,int a,int b,int flags){NativePaint::input(kind,a,b,flags);native_browser_pump();if(kind==1)printf("BROWSER_INPUT|ACK|kind=1|x=%d|y=%d\n",a,b);else if(kind==2||kind==3)printf("BROWSER_INPUT|ACK|kind=%u|state=%d|code=%d|flags=%d\n",kind,kind==2?a:b,a,flags);}

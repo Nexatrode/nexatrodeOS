@@ -1,5 +1,5 @@
 import "../assets/fonts/Roboto-Variable.ttf";
-export struct DesktopWindow { id: int, left: int, top: int, shown: bool, active: bool }
+export struct DesktopWindow { id: int, left: int, top: int, shown: bool, active: bool, title: string }
 component DockItem inherits Rectangle {
     in property <string> label;
     in property <image> icon;
@@ -31,6 +31,7 @@ export component DesktopShell inherits Window {
     in property <bool> maps-running: false;
     in property <bool> browser-enabled: false;
     in property <bool> browser-running: false;
+    in property <string> browser-name: "NetSurf";
     in property <bool> notes-running;
     in property <bool> calculator-running;
     callback command(int, int, int, int);
@@ -52,7 +53,7 @@ export component DesktopShell inherits Window {
         border-radius: 14px; border-width: 1px;
         border-color: win.active ? #7bc8ce : #425c6c;
         background: #0b1c2a;
-        Text { x: 20px; y: 1px; height: 42px; text: root.real-apps ? (win.id == 1 ? "SimpleX" : win.id == 2 ? "NexaWal" : win.id == 3 ? "NetSurf" : "Maps") : (win.id == 1 ? "Notes" : "Calculator"); color: win.active ? #e9fcff : #95adbd; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+        Text { x: 20px; y: 1px; height: 42px; text: root.real-apps ? win.title : (win.id == 1 ? "Notes" : "Calculator"); color: win.active ? #e9fcff : #95adbd; font-size: 15px; font-weight: 600; vertical-alignment: center; }
         drag := TouchArea {
             x: 0px; y: 0px; width: parent.width - 92px; height: 42px;
             property <float> start-x;
@@ -87,6 +88,6 @@ export component DesktopShell inherits Window {
         DockItem { x: 16px; y: 8px; label: root.real-apps ? "SimpleX" : "Notes"; icon: root.real-apps ? @image-url("../assets/icons/simplex.svg") : @image-url("../assets/icons/notes.svg"); running: root.notes-running; launch => { root.command(1, 1, 0, 0); } }
         DockItem { x: 100px; y: 8px; label: root.real-apps ? "NexaWal" : "Calculator"; icon: root.real-apps ? @image-url("../assets/icons/nexawal.svg") : @image-url("../assets/icons/calculator.svg"); running: root.calculator-running; launch => { root.command(1, 2, 0, 0); } }
         if root.maps-enabled: DockItem { x: 268px; y: 8px; label: "Maps"; icon: @image-url("../assets/icons/maps.svg"); running: root.maps-running; launch => { root.command(1, 4, 0, 0); } }
-        if root.browser-enabled: DockItem { x: 184px; y: 8px; label: "NetSurf"; icon: @image-url("../assets/icons/browser.svg"); running: root.browser-running; launch => { root.command(1, 3, 0, 0); } }
+        if root.browser-enabled: DockItem { x: 184px; y: 8px; label: root.browser-name; icon: @image-url("../assets/icons/browser.svg"); running: root.browser-running; launch => { root.command(1, 3, 0, 0); } }
     }
 }

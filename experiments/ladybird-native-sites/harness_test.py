@@ -8,7 +8,11 @@ import utm
 from contract import SYSTEM
 
 class ResultPersistence(unittest.TestCase):
- def run_fixture(self,registration_times_out,start_times_out=False,start_transition=False,stop_transition=False,start_status="running",exercise_failed=False):
+ def test_registration_probe_is_uuid_scoped(self):
+  source=Path(utm.__file__).read_text()
+  self.assertIn("ctl('status',tag)",source)
+  self.assertNotIn("ctl('list')",source)
+ def run_fixture(self,registration_times_out,start_times_out=False,start_transition=False,stop_transition=False,start_status="running",exercise_failed=False,console_locked=False,qmp_only=False):
   with tempfile.TemporaryDirectory(prefix='ladybird-harness-test-') as directory,ExitStack() as stack:
    stage=Path(directory);loader=stage/'loader.img';loader.write_bytes(b'disposable-not-booted')
    (stage/'input.system').write_text(SYSTEM)
@@ -17,9 +21,7 @@ class ResultPersistence(unittest.TestCase):
    template=stage/'template.plist';template.write_bytes(plistlib.dumps(dict(System=dict(Architecture='aarch64',CPUCount=4),QEMU=dict(Hypervisor=True),Information={},Display=[{}])))
    active=[False];transitions=[int(start_transition),0]
    def external_control(*args):
-    if args==('list',):
-     if registration_times_out:raise subprocess.TimeoutExpired(['utmctl','list'],40)
-     return subprocess.CompletedProcess(args,0,json.loads((stage/'session.json').read_text())['uuid'],'')
+    if args[0]=='status' and registration_times_out:raise subprocess.TimeoutExpired(['utmctl','status',args[1]],40)
     if args[0]=='start':
      if start_times_out:
       active[0]=True;raise subprocess.TimeoutExpired(['utmctl','start'],40)
@@ -39,15 +41,15 @@ class ResultPersistence(unittest.TestCase):
     def send(command,*args):
      if command=='quit':active[0]=False
     stack.enter_context(patch.object(utm,'QmpPipe',return_value=SimpleNamespace(connect=lambda:None,close=lambda:None,send=send)))
-    def failed_exercise(q,trace,*args):trace.write_text('failed disposable exercise');return dict(passed=False)
+    def failed_exercise(q,trace,*args,**kwargs):trace.write_text('failed disposable exercise');return dict(passed=False)
     stack.enter_context(patch.object(utm,'exercise',side_effect=failed_exercise))
    if start_status=='started':
     ticks=iter(range(0,10000,10))
     stack.enter_context(patch.object(utm.time,'monotonic',side_effect=lambda:next(ticks)))
     stack.enter_context(patch.object(utm.time,'sleep'))
-   stack.enter_context(patch.object(utm,'serving',lambda _:__import__('contextlib').nullcontext()));stack.enter_context(patch.object(utm,'STAGE',stage));stack.enter_context(patch.object(utm,'locked',return_value=False));stack.enter_context(patch.object(utm,'ctl',side_effect=external_control))
+   stack.enter_context(patch.object(utm,'serving',lambda _:__import__('contextlib').nullcontext()));stack.enter_context(patch.object(utm,'STAGE',stage));stack.enter_context(patch.object(utm,'locked',return_value=console_locked));stack.enter_context(patch.object(utm,'ctl',side_effect=external_control))
    stack.enter_context(patch.object(utm.subprocess,'run',return_value=subprocess.CompletedProcess(['open'],0)))
-   stack.enter_context(patch.object(sys,'argv',['utm.py','--template',str(template),'--boots','1']))
+   stack.enter_context(patch.object(sys,'argv',['utm.py','--template',str(template),'--boots','1']+(['--qmp-only'] if qmp_only else [])))
    with self.assertRaises((subprocess.TimeoutExpired,AssertionError,TimeoutError)):utm.main()
    return json.loads((stage/'validation.json').read_text())
  def test_failed_exercise_never_passes(self):
@@ -77,4 +79,11 @@ class ResultPersistence(unittest.TestCase):
  def test_actual_utm_started_status_is_active(self):
   result=self.run_fixture(False,True,start_status='started')
   self.assertTrue(result.get('disposable_fixture_deleted',False));self.assertFalse(result.get('cleanup_error'))
+ def test_locked_console_allows_explicit_disposable_qmp_mode(self):
+  result=self.run_fixture(False,exercise_failed=True,console_locked=True,qmp_only=True)
+  self.assertTrue(result['qmp_only']);self.assertFalse(result['passed']);self.assertTrue(result['disposable_fixture_deleted'])
+ def test_locked_console_blocks_default_mode_before_utm_control(self):
+  with patch.object(sys,'argv',['utm.py','--template','unused.plist']),patch.object(utm,'locked',return_value=True),patch.object(utm,'ctl') as control:
+   with self.assertRaises(RuntimeError):utm.main()
+   control.assert_not_called()
 if __name__=='__main__':unittest.main()

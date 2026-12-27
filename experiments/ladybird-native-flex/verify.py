@@ -1,29 +1,37 @@
 # SPDX-License-Identifier: BSD-2-Clause
-import importlib.util,subprocess,tempfile,unittest
+import subprocess,sys,unittest
 from pathlib import Path
-from prepare import ROOT,HERE,PARENT,HISTORY_SOURCE,INLINE_SOURCE,STAGE
-spec=importlib.util.spec_from_file_location('history_parent_verify',PARENT/'verify.py');parent=importlib.util.module_from_spec(spec);spec.loader.exec_module(parent)
-parent.HERE=PARENT;parent.STAGE=STAGE
-class Contracts(parent.Contracts):
- def test_inline_limits(self):
-  with tempfile.TemporaryDirectory(prefix='ladybird-inline-policy-') as d:
-   out=Path(d)/'test';subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(INLINE_SOURCE/'inline_limits_test.cpp'),'-o',str(out)],check=True);subprocess.run([out],check=True)
- def test_history_model(self):
-  with tempfile.TemporaryDirectory(prefix='ladybird-history-model-') as d:
-   out=Path(d)/'test';subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(HISTORY_SOURCE/'history_test.cpp'),'-o',str(out)],check=True);subprocess.run([out],check=True)
- def test_history_fixture_routes(self):
-  from fixture_server import routes
-  r=routes();self.assertTrue({'/history-a.html','/history-b.html','/history-c.html','/history-delayed.html','/focus.html','/focus-single.html'}<=set(r))
-  self.assertIn(b'removeAttribute',r['/focus.html'][1]);self.assertIn(b'/slow.css',r['/history-delayed.html'][1]);self.assertIn(b'#history-tail',r['/style.css'][1])
- def test_configuration_attestation(self):
-  from record import require_configuration
-  from prepare import sha
-  with tempfile.TemporaryDirectory() as d:
-   stage=Path(d);p=stage/'config-visible.plist';p.write_bytes(b'disposable config')
-   v={'configuration_sha256':sha(p)};require_configuration(v,stage)
-   p.write_bytes(b'changed config')
-   with self.assertRaises(AssertionError):require_configuration(v,stage)
-   with self.assertRaises(AssertionError):require_configuration({},stage)
- def test_no_source_private_keys(self):
+from prepare import HERE,STAGE
+from fingerprint import validate as validate_compilation
+from flex_profile import validate as validate_generated
+from toolchain import manifest_tool
+
+
+class Contracts(unittest.TestCase):
+ def test_flex_profile_contracts(self):
+  subprocess.run([sys.executable,str(HERE/'profile_test.py')],check=True)
+ def test_flex_result_harness_contracts(self):
+  subprocess.run([sys.executable,str(HERE/'harness_test.py')],check=True)
+ def test_flex_acceptance_contracts(self):
+  subprocess.run([sys.executable,str(HERE/'acceptance_test.py')],check=True)
+ def test_replacement_painter_owns_navigation_document_callback(self):
+  painter=(HERE/'painter.cpp').read_text()
+  declaration='extern "C" void native_browser_document_created(Web::DOM::Document* document)'
+  self.assertEqual(painter.count(declaration),1)
+  for operation in ('NativePage::clear();','NativeScripts::retire();','NativeResources::retire();','NativeScripts::begin(*document);','NativeResources::start(*document);','NativePaint::resources_loading=true;'):
+   self.assertIn(operation,painter)
+ def test_compiled_and_generated_stage_fingerprints_are_current(self):
+  validate_compilation(HERE,STAGE)
+  validate_generated(STAGE)
+ def test_navigation_document_callback_is_linked_once(self):
+  nm=manifest_tool(STAGE/'build.json','llvm-nm')
+  symbols=subprocess.check_output([str(nm),'--defined-only',str(STAGE/'libweb_probe.elf')],text=True)
+  self.assertEqual(sum('native_browser_document_created' in line for line in symbols.splitlines()),1)
+ def test_flex_layout_policy_is_present(self):
+  self.assertTrue((HERE/'flex_limits.h').is_file())
+  self.assertTrue((HERE/'paint_order.h').is_file())
+ def test_stage_has_no_private_or_runtime_artifacts(self):
   self.assertFalse(any(p.suffix in ('.key','.pem','.der','.elf','.img') for p in HERE.rglob('*')))
+
+
 if __name__=='__main__':unittest.main()

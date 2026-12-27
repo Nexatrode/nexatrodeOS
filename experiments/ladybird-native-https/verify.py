@@ -3,9 +3,34 @@
 import hashlib,http.client,json,os,ssl,subprocess,sys,tempfile,unittest,xml.etree.ElementTree as ET
 from pathlib import Path
 from prepare import ROOT,HERE,BASE,STAGE,sha,validate_base
+sys.path.insert(0,str(ROOT/'experiments/ladybird-native-layout'))
+from adapt import function
 from contract import SYSTEM,POLL_SYSTEM,validate
 from fixture_server import serving,routes
 class Contracts(unittest.TestCase):
+ def test_https_image_profile_covers_current_image_regressions(self):
+  checks=(HERE/'image_checks.inc').read_text()
+  for trial in range(21,28):self.assertIn(f'if(image_trial=={trial})',checks)
+  painter=(HERE/'painter.cpp').read_text()
+  self.assertIn('printf("IMAGE|TRIAL-SELECTED|%u\\n",image_trial)',painter)
+ def test_legacy_image_constructor_is_bound_and_linked(self):
+  intrinsics=(STAGE/'profile/LinkIntrinsics.cpp').read_text()
+  self.assertIn('#include <LibWeb/Bindings/ImageConstructor.h>',intrinsics)
+  self.assertIn('m_constructors.set("Image"_fly_string, legacy_constructor.ptr());',intrinsics)
+  self.assertTrue((STAGE/'ImageConstructor.o').is_file())
+ def test_promise_jobs_without_a_handler_realm_use_active_document_context(self):
+  build=(HERE/'build.py').read_text()
+  self.assertIn("active_document=GC::Weak<DOM::Document>{*document}",build)
+  self.assertIn("if(realm)settings=",build)
+  self.assertIn("else{auto document=active_document.ptr();VERIFY(document);settings=",build)
+ def test_source_element_adapter_keeps_picture_and_excludes_media_service(self):
+  source=(STAGE/'profile/HTMLSourceElement.cpp').read_text()
+  method=function(source,'void HTMLSourceElement::inserted()')
+  self.assertIn('update_image_children_of_picture(*picture);',method)
+  self.assertNotIn('HTMLMediaElement',method)
+  self.assertNotIn('select_resource',method)
+  command=json.loads((STAGE/'HTMLSourceElement.command.json').read_text())
+  self.assertEqual(command[command.index('-c')+1],str(STAGE/'profile/HTMLSourceElement.cpp'))
  def test_compiled_policy(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'policy';subprocess.run(['c++','-std=c++20','-include','initializer_list','-I',str(HERE),str(HERE/'policy_test.cpp'),'-o',str(p)],check=True);subprocess.run([p],check=True)
@@ -14,7 +39,7 @@ class Contracts(unittest.TestCase):
    p=Path(d)/'authority';subprocess.run(['rustc','--test',str(HERE/'https-worker/src/authority.rs'),'-o',str(p)],env=dict(os.environ,LADYBIRD_GOOD_PORT='18443',LADYBIRD_BAD_PORT='18444'),check=True);subprocess.run([p],check=True)
  def test_exact_authority(self):
   validate(SYSTEM);validate(POLL_SYSTEM,True);r=ET.fromstring(SYSTEM);pd=r.find("protection_domain[@name='ladybird_web']")
-  self.assertEqual({m.get('mr'):m.get('perms') for m in pd.findall('map')},{'heap':'rw','gc_pool':'rw','vm_stack':'rw','frame':'rw','https_request':'rw','https_response':'r'})
+  self.assertEqual({m.get('mr'):m.get('perms') for m in pd.findall('map')},{'heap':'rw','gc_pool':'rw','vm_stack':'rw','frame':'rw','image_decode_slot':'rw','https_request':'rw','https_response':'r'})
   ET.SubElement(pd,'map',mr='device_page_0',vaddr='0x74000000',perms='rw')
   with self.assertRaises(AssertionError):validate(ET.tostring(r,encoding='unicode'))
  def test_fixture_tls_and_routes(self):

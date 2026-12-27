@@ -45,6 +45,7 @@ bool admit(HTML::HTMLScriptElement& el){
  ++current->admitted;current->elements.append(GC::Weak<HTML::HTMLScriptElement>(el));return true;
 }
 void error(HTML::HTMLScriptElement& el){
+ el.native_fail();
  Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(el.heap(),[self=GC::Ref{el}]{
   if(!active(self->document())){printf("SCRIPT|STALE-TASK-SUPPRESSED\n");return;}
   self->dispatch_event(DOM::Event::create(self->realm(),HTML::EventNames::error));

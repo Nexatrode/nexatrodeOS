@@ -929,3 +929,39 @@ a fresh disk. Never grow a populated vault in place: its history records are
 anchored at the partition end. The earlier memory figures above describe their
 original 65,536-node snapshots; the current larger node-state cap is accounted
 for in the full-region job figures and runtime verification report.
+
+### Searchable walking endpoints and private saved walks
+
+From either endpoint control, use offline address/POI search, an unlocked saved
+place in the current region, or a manual map point. A currently selected public
+place can still be accepted directly. The search result sets the named endpoint
+without loading a separate details page. Closing search cancels that endpoint
+selection; Clear, hiding Maps and OS lock discard transient planning state.
+
+The route panel's **Save** explicitly stores a named endpoint plan. **Walks**
+(or the Walks link in Saved places) opens up to six private saved walks. Each
+stores the two absolute coordinates and labels, the region identity/version and
+graph digest. Directions and route geometry are never persisted. Opening always
+recalculates against the installed graph; a changed version/digest is reported
+as fresh directions after a map update. A missing/replaced region cannot silently
+reuse another region's graph. Existing coverage/path/capacity errors still apply.
+Saved walks can be deleted from their list. Names are limited to 63 UTF-8 bytes.
+
+Saved walks use the same Maps-only derived OS-unlock key and two flushed,
+authenticated 4 KiB ciphertext banks as saved places. The private payload grows
+from 2,048 to 3,840 bytes, preserving all 16 saved-place slots and adding six
+walk slots. New bank identifiers are `NXMPS003` (separate passphrase) and
+`NXMPS004` (OS session key). Existing `NXMPS001`/`NXMPS002` banks remain readable:
+the old place payload is retained, with an empty zero-extended walks section.
+The next save writes the other bank in the new format; authentication failure
+or an interrupted newest write can recover the older complete bank. This is
+forward migration; an old binary cannot read the new format. It does not add
+hardware anti-rollback or change the existing OS-lock security scope.
+
+Cleartext records, pending names/endpoints and route state remain in the managed
+Maps renderer and are erased on OS lock. Persistence transfers only ciphertext;
+calculating a walk separately gives the managed routing worker its active
+coordinates, which are also erased with that worker on lock. The public graph
+cache and Files-selected-file authority
+remain unchanged. Tests use fresh `maps-saved-walks` disposable desktop/mobile
+fixtures, public map packs and dummy names/passphrases only.

@@ -2,7 +2,7 @@
 //! Dedicated browser transport. Desktop uses a separate wire page/session.
 use core::ptr::NonNull;
 use nexatrode_guest_https::{PollTransport, StreamError};
-use sel4_microkit::{Channel, MessageInfo, get_mr, memory_region_symbol};
+use sel4_microkit::{Channel, MessageInfo, debug_println, get_mr, memory_region_symbol};
 const SLOT: u32 = if cfg!(feature = "desktop-tcp") { 4 } else { 2 };
 const PAGE: usize = if cfg!(feature = "desktop-tcp") { 0 } else { 2 };
 const NET: Channel = Channel::new(1);
@@ -66,7 +66,9 @@ impl Tcp {
         let p = self.p();
         p.request[..host.len()].copy_from_slice(host.as_bytes());
         p.request_len = host.len() as u32;
-        match self.call(0x440) {
+        let reply = self.call(0x440);
+        debug_println!("BROWSER_NET|DNS_START|slot={}|length={}|reply=0x{:x}", SLOT, host.len(), reply);
+        match reply {
             0x430 | 0x433 => Ok(true),
             0x431 | 0x435 | 0x437 => Ok(false),
             _ => Err(()),
@@ -74,7 +76,9 @@ impl Tcp {
     }
     pub fn dns_poll(&mut self) -> Result<Option<[u8; 4]>, ()> {
         if self.literal_ip.is_some(){return Ok(self.literal_ip.take());}
-        match self.call(0x441) {
+        let reply = self.call(0x441);
+        debug_println!("BROWSER_NET|DNS_POLL|slot={}|reply=0x{:x}", SLOT, reply);
+        match reply {
             0x433 if self.p().response_len == 4 => {
                 let mut ip = [0u8; 4];
                 ip.copy_from_slice(&self.p().response[..4]);
@@ -87,7 +91,8 @@ impl Tcp {
     pub fn open(&mut self, ip: [u8; 4], port: u16) -> Result<(), ()> {
         self.p().ip = ip;
         self.p().port = port;
-        match self.call(0x421) {
+        let reply=self.call(0x421);
+        match reply {
             0x430 | 0x432 => Ok(()),
             _ => Err(()),
         }

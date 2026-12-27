@@ -4,12 +4,8 @@
 #include "runtime.c"
 #undef mmap
 #undef clock_gettime
-int clock_gettime(clockid_t id,struct timespec*t){
-    if(id==CLOCK_MONOTONIC||id==CLOCK_MONOTONIC_COARSE)return native_monotonic_clock_gettime(id,t);
-    // AK's wall-clock consumer ignores a failing clock_gettime. Stop explicitly
-    // rather than allowing Date/Temporal to consume an uninitialized timestamp.
-    printf("LADYBIRD_VM|DENY|unsupported|wall-clock\n");abort();
-}
+#include "vm_file_denials.c"
+#include "vm_clock.c"
 uintptr_t native_vm_stack;
 static int stack_mapping_active;
 void* mmap(void*addr,size_t n,int prot,int flags,int fd,off_t off){

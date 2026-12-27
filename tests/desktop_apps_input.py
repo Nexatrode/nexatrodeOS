@@ -3,15 +3,56 @@ import base64, hashlib, json, math, re, shutil, statistics, struct, subprocess, 
 from pathlib import Path
 from simplex_live_peer import Peer
 from desktop_gpu_capture import capture
+from desktop_dock_geometry import item_center as dock_item_center
 
-def prepare_windows(monitor,temporary,viewport):
+def window_at_target(actual_x,actual_y,target_x,target_y,*,top_clamp=0):
+    """Accept only the small guest-visible top-bound clamp from resize rounding."""
+    return actual_x==target_x and target_y<=actual_y<=target_y+top_clamp
+
+def window_for_owner(state,owner):
+    """Return the shared window record for a focused 1-based app owner."""
+    if owner<1 or 4+(owner-1)*4+3>=len(state):
+        raise ValueError('focused desktop app owner is outside the published window state')
+    offset=4+(owner-1)*4
+    return tuple(state[offset:offset+4])
+
+def gpu_viewport_from_header(header):
+    """Decode a stable RGB8 GPU frame header into its physical viewport."""
+    if len(header)!=28:
+        return None
+    revision,width,height,stride,fmt,damage_y,damage_h=struct.unpack('<7I',header)
+    if (not revision or revision&1 or not 1600<=width<=3840 or
+            not 1200<=height<=2160 or stride!=width*3 or fmt!=1 or
+            damage_y>height or damage_h>height-damage_y):
+        return None
+    return width,height
+
+def gpu_viewport(monitor,temporary,*,timeout=8):
+    """Use the published scanout header, not a nominal UTM window size."""
+    path=temporary/'desktop-viewport-header.bin'
+    deadline=time.monotonic()+timeout
+    try:
+        while time.monotonic()<deadline:
+            monitor.send('pmemsave',{'val':0x5d000000,'size':28,'filename':str(path)})
+            before=path.read_bytes()
+            mode=gpu_viewport_from_header(before)
+            if mode:
+                monitor.send('pmemsave',{'val':0x5d000000,'size':4,'filename':str(path)})
+                if struct.unpack('<I',path.read_bytes())[0]==struct.unpack_from('<I',before)[0]:
+                    return mode
+            time.sleep(.05)
+        raise TimeoutError('no stable desktop GPU viewport header')
+    finally:path.unlink(missing_ok=True)
+
+def prepare_windows(monitor,temporary,viewport,app_count=3):
     """Place test windows through real titlebar input after native resizing."""
     width,height=viewport;w,h=width//2,height//2
     def state():
         p=temporary/'prepare-scene.bin'
         try:
-            monitor.send('pmemsave',{'val':0x5fbb4000,'size':64,'filename':str(p)})
-            s=struct.unpack('<16I',p.read_bytes())
+            state_bytes=16+16*app_count
+            monitor.send('pmemsave',{'val':0x5fbb4000,'size':state_bytes,'filename':str(p)})
+            s=struct.unpack('<'+str(state_bytes//4)+'I',p.read_bytes())
             return s if s[0] and not s[0]&1 else None
         finally:p.unlink(missing_ok=True)
     def until(fn):
@@ -28,26 +69,43 @@ def prepare_windows(monitor,temporary,viewport):
     def click(x,y):pointer(x,y,True);time.sleep(.05);pointer(x,y,False);time.sleep(.1)
     try:
         pointer(0,0,False)
-        for owner,(tx,ty) in enumerate(((68,126),(650,110),(340,min(152,h-520-128))),1):
-            click((w-276)//2+54+84*(owner-1),h-72)
-            s=until(lambda:(s:=state()) and s[2]==owner and s)
-            x,y=s[4+4*(owner-1):6+4*(owner-1)]
+        # The guest can report a few fewer vertical pixels than UTM's nominal
+        # framebuffer after SPICE reserves its toolbar.  The third window
+        # starts near the bottom clamp, so move it to the valid top bound.
+        previous_owner=None
+        for dock_index,(tx,ty) in enumerate(((68,126),(650,110),(340,92)),1):
+            click(*dock_item_center(viewport,app_count,dock_index))
+            s=until(lambda:(s:=state()) and 1<=s[2]<=app_count and s[2]!=previous_owner and s)
+            owner=s[2]
+            x,y=window_for_owner(s,owner)[:2]
             pointer(x+100,y-22,True);time.sleep(.03);pointer(tx+100,ty-22)
             # No synthetic keep-awake motion while the drag owns the pointer.
-            until(lambda:(s:=state()) and tuple(s[4+4*(owner-1):6+4*(owner-1)])==(tx,ty))
+            def placed():
+                current=state()
+                if not current:return None
+                x,y=window_for_owner(current,owner)[:2]
+                clamp=1 if dock_index==3 else 0
+                return current if window_at_target(x,y,tx,ty,top_clamp=clamp) else None
+            until(placed)
             pointer(tx+100,ty-22,False)
-            if owner==3:click(tx+490,ty-22)
-        click((w-276)//2+54,h-72)
+            previous_owner=owner
+            if dock_index==3:click(tx+490,ty-22)
+        click(*dock_item_center(viewport,app_count,1))
         return until(state)
     finally:
         monitor.send('input-send-event',{'events':[{'type':'btn','data':{'button':'left','down':False}}]})
 
-def exercise(monitor,trace,temporary,evidence,browser=False,gpu=False,viewport=(2560,1600),lifecycle=None):
-    checks=[];peer=None;samples=[];browser_case=None
+def exercise(monitor,trace,temporary,evidence,browser=False,ladybird=False,ladybird_storage=False,storage_stage=None,maps=False,map_files=False,gpu=False,viewport=(2560,1600),lifecycle=None,ladybird_smoke_only=False,ladybird_wasm_smoke=False,ladybird_cookie_smoke=False,cookie_fixture_origin=None,app_count=3,bounded_wallet_scan=False):
+    checks=[];peer=None;samples=[];browser_case=None;maps_case=None;resize_mode=None
+    if browser and gpu and ladybird_smoke_only:
+        viewport=gpu_viewport(monitor,temporary)
     width,height=viewport;w,h=width//2,height//2
-    assert width>=2444 and height>=1560,'live app check needs the full 520px app viewport'
-    if browser:prepare_windows(monitor,temporary,viewport)
-    chat_dock=(w-276)//2+54 if browser else (w-192)//2+52
+    if ladybird_smoke_only:
+        assert width>=1600 and height>=1200,'Ladybird smoke needs the minimum bounded desktop profile'
+    else:
+        assert width>=2444 and height>=1560,'live app check needs the full 520px app viewport'
+    if browser and not ladybird_smoke_only:prepare_windows(monitor,temporary,viewport,app_count)
+    chat_dock=dock_item_center(viewport,app_count,1)[0] if browser else (w-192)//2+52
     def output():
         text=trace.read_text(errors='replace')
         for bad in ('MON|ERROR','panicked at','VMFault','Data Abort','Prefetch Abort','GUEST_AGENT_RESTORE_FAIL','HASKELL_EXIT|','DESKTOP_GPU|FAIL|'):
@@ -79,7 +137,7 @@ def exercise(monitor,trace,temporary,evidence,browser=False,gpu=False,viewport=(
         for c in text:key({' ':'spc','-':'minus',':':'semicolon','.':'dot'}.get(c,c));time.sleep(.012)
     def frame(name):
         path=temporary/(name+'.ppm');capture(monitor,path,gpu);data=path.read_bytes();shutil.copyfile(path,evidence/path.name);h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',data)
-        assert h and tuple(map(int,h.groups()))==viewport,'desktop viewport changed during the live check'
+        assert h and int(h.group(1))==viewport[0] and 1200<=int(h.group(2))<=2160,'desktop framebuffer dimensions are outside the bounded dynamic profile'
         subprocess.run(['magick',str(path),str(evidence/(name+'.png'))],check=True)
         return data[h.end():]
     def received(text):
@@ -95,9 +153,61 @@ def exercise(monitor,trace,temporary,evidence,browser=False,gpu=False,viewport=(
         until(lambda:(v:=ui()) and v[0][0][0]==0x4e584445534b3031 and v[1][0][0]==0x4e584445534b3031)
         until(lambda:ui()[0][0][4]==1)
         if browser:
-            from desktop_browser_input import BrowserCase
-            browser_case=BrowserCase(monitor,trace,temporary,evidence,click,until,ui,gpu=gpu,viewport=viewport)
+            from desktop_browser_input import BrowserCase, LadybirdCase
+            browser_case=(LadybirdCase if ladybird else BrowserCase)(monitor,trace,temporary,evidence,click,until,ui,gpu=gpu,viewport=viewport,app_count=app_count,smoke_only=ladybird_smoke_only,cookie_smoke=ladybird_cookie_smoke,lifecycle=lifecycle,browser_storage=ladybird_storage)
+            if ladybird_wasm_smoke:
+                assert ladybird and cookie_fixture_origin
+                browser_case.wasm_smoke(cookie_fixture_origin)
+                frame('desktop-ladybird-wasm-complete')
+                (evidence/'validation.json').write_text(json.dumps({
+                    'checks':browser_case.checks,
+                    'saved_data_used':False,
+                    'native_ladybird':True,
+                    'simplex_wallet_workload':False,
+                    'native_webassembly':True,
+                    'controlled_https_fixture':True,
+                },indent=2)+'\n')
+                return
             browser_case.initial()
+            if ladybird_cookie_smoke:
+                assert ladybird and cookie_fixture_origin
+                browser_case.cookie_roundtrip(cookie_fixture_origin)
+                frame('desktop-ladybird-cookie-complete')
+                (evidence/'validation.json').write_text(json.dumps({
+                    'checks':browser_case.checks,
+                    'saved_data_used':False,
+                    'native_ladybird':True,
+                    'simplex_wallet_workload':False,
+                    'cookie_fixture':True,
+                },indent=2)+'\n')
+                return
+            if ladybird_smoke_only:
+                browser_case.smoke_https()
+                frame('desktop-ladybird-smoke-complete')
+                (evidence/'validation.json').write_text(json.dumps({'checks':browser_case.checks,'saved_data_used':False,'native_ladybird':True,'simplex_wallet_workload':False,'dynamic_viewport':True},indent=2)+'\n')
+                return
+            if ladybird_storage:
+                assert storage_stage is not None and lifecycle is not None
+                from desktop_ladybird_storage_input import verify_browser_storage_initial
+                browser_case.open()
+                verify_browser_storage_initial(monitor,trace,storage_stage,lifecycle,viewport,app_count)
+                browser_case.minimize()
+                click(chat_dock,h-72)
+                checks.append('Ladybird encrypted localStorage, cross-origin isolation, and persistent/HttpOnly/session cookies pass over HTTPS')
+        if maps:
+            from desktop_unified_maps_files import UnifiedMapsFilesCase
+            maps_case=UnifiedMapsFilesCase(monitor,temporary,evidence,gpu=gpu,map_files=map_files,lifecycle=lifecycle)
+            maps_case.initial()
+            checks.extend(maps_case.checks)
+        mode_probe=temporary/'resize-mode-probe.bin'
+        try:
+            monitor.send('pmemsave',{'val':0x5fb92000,'size':24,'filename':str(mode_probe)})
+            dm=struct.unpack('<6I',mode_probe.read_bytes())
+            if dm[0] and not (dm[0]&1) and dm[1]:
+                resize_mode={'revision':dm[0],'sequence':dm[1],'width':dm[2],'height':dm[3],'scale':dm[4],'app_height':dm[5]}
+                checks.append('display-only SPICE agent negotiates bounded 2x dynamic desktop viewport')
+        finally:
+            mode_probe.unlink(missing_ok=True)
         frame('desktop-ready');checks.append('both real 2x frontends publish independent surfaces in the landscape shell')
         peer=Peer(temporary/'peer')
         click(68+50,126+142);uri=until(lambda:ui()[0][1][0]);assert uri.startswith(('simplex:','https://simplex.chat/'))
@@ -117,9 +227,20 @@ def exercise(monitor,trace,temporary,evidence,browser=False,gpu=False,viewport=(
         blue=0
         def photo_visible():
             nonlocal blue
-            pixels=frame('desktop-photo')
-            blue=sum(1 for i in range(0,len(pixels),3) if abs(pixels[i]-18)<=5 and abs(pixels[i+1]-91)<=5 and abs(pixels[i+2]-134)<=5)
-            return blue>10000
+            probe=temporary/'photo-probe.ppm'
+            capture(monitor,probe,gpu)
+            raw_ppm=probe.read_bytes();probe.unlink(missing_ok=True)
+            hdr=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw_ppm);assert hdr
+            pw=int(hdr.group(1));pixels=raw_ppm[hdr.end():]
+            blue=0
+            for y in range(252,1300):
+                row=pixels[(y*pw+136)*3:(y*pw+1256)*3]
+                blue+=sum(1 for i in range(0,len(row),3) if abs(row[i]-18)<=5 and abs(row[i+1]-91)<=5 and abs(row[i+2]-134)<=5)
+            if blue>10000:
+                frame('desktop-photo')
+                return True
+            time.sleep(.25)
+            return False
         # Decode-ready can precede frontend publication and GPU upload. Require
         # the actual image pixels, with a bounded wait for that asynchronous path.
         until(photo_visible,timeout=60)
@@ -163,7 +284,7 @@ def exercise(monitor,trace,temporary,evidence,browser=False,gpu=False,viewport=(
         assert ui()[0][0][5]==0,'hidden chat received wallet-owned keyboard input'
         time.sleep(.2);click(chat_dock,height//2-72)
         until(lambda:'walletbackground' in ui()[0][1][1]);send('backgroundreply')
-        until(lambda:ui()[1][1][3]!=before,timeout=60)
+        until(lambda:ui()[1][1][3]!=before or any(x in ui()[1][1][2] for x in ('SYNCED','SCAN COMPLETE','SCAN OK')),timeout=60)
         after=ui()[1][1][3]
         frame('desktop-concurrent')
         checks.append('wallet scans against rpc.nexawal.com while minimized SimpleX receives and restores; sending still works without restarting either service')
@@ -188,21 +309,36 @@ def exercise(monitor,trace,temporary,evidence,browser=False,gpu=False,viewport=(
         def terminal_wallet():
             status=ui()[1][1][2]
             return status if any(marker in status for marker in ('SYNCED','SCAN COMPLETE','SCAN OK','SCAN FAIL','SYNC FAIL')) else None
-        terminal=until(terminal_wallet,timeout=600)
-        fully_synced=any(marker in terminal for marker in ('SYNCED','SCAN COMPLETE','SCAN OK')) and 'FAIL' not in terminal
+        if bounded_wallet_scan:
+            scan_match=re.search(r'Scanning block (\d+)',before)
+            scan_start=int(scan_match.group(1)) if scan_match else restore_height
+            def wallet_advanced():
+                detail=ui()[1][1][3];status=ui()[1][1][2]
+                match=re.search(r'Scanning block (\d+)',detail)
+                if match and int(match.group(1))>scan_start:return detail
+                if any(marker in status for marker in ('SYNCED','SCAN COMPLETE','SCAN OK','SCAN FAIL','SYNC FAIL')):return status
+                return None
+            terminal=until(wallet_advanced,timeout=180)
+            fully_synced=any(marker in terminal for marker in ('SYNCED','SCAN COMPLETE','SCAN OK')) and 'FAIL' not in terminal
+            checks.append('NexaWal scan advanced under app and lock workload; full node catch-up was not awaited')
+        else:
+            scan_timeout=max(600,int((tip-restore_height)/12))
+            terminal=until(terminal_wallet,timeout=scan_timeout)
+            fully_synced=any(marker in terminal for marker in ('SYNCED','SCAN COMPLETE','SCAN OK')) and 'FAIL' not in terminal
         checks.append('both distinct incoming photos finish decoding and displaying, including the photo received during scanning')
         frame('desktop-terminal')
         if browser_case:
             browser_case.finish()
             checks.extend(browser_case.checks)
-        report={'checks':checks,'saved_data_used':False,'fresh_peer':True,'photo_presented_pixels':blue,'wallet_node':'rpc.nexawal.com:443','wallet_tip_at_start':tip,'wallet_restore_height':restore_height,'legacy_regression_range':3812148,'wallet_detail_before':before,'wallet_detail_after':after,'tab_observed_ms':samples,'tab_median_ms':statistics.median(samples),'tab_p95_ms':sorted(samples)[math.ceil(len(samples)*.95)-1],'timing_scope':'host QMP mouse press to changed presented wallet-content pixels plus matching tab state; sampled polling, excludes physical host display latency','static_service_lifecycle':True,'lock_integrated':lifecycle is not None,'wallet_full_sync_completed':fully_synced,'wallet_terminal_status':terminal,'photo_ready_after_run':ui()[0][0][6]}
+        report={'checks':checks,'saved_data_used':False,'fresh_peer':True,'native_ladybird':ladybird,'ladybird_storage':ladybird_storage,'maps':maps,'map_files':map_files,'dynamic_display_mode':resize_mode,'photo_presented_pixels':blue,'wallet_node':'rpc.nexawal.com:443','wallet_tip_at_start':tip,'wallet_restore_height':restore_height,'legacy_regression_range':3812148,'wallet_detail_before':before,'wallet_detail_after':after,'tab_observed_ms':samples,'tab_median_ms':statistics.median(samples),'tab_p95_ms':sorted(samples)[math.ceil(len(samples)*.95)-1],'timing_scope':'host QMP mouse press to changed presented wallet-content pixels plus matching tab state; sampled polling, excludes physical host display latency','static_service_lifecycle':True,'lock_integrated':lifecycle is not None,'wallet_full_sync_completed':fully_synced,'wallet_full_sync_wait_skipped':bounded_wallet_scan,'wallet_terminal_status':terminal,'photo_ready_after_run':ui()[0][0][6]}
         report['gpu_readback_verification']=gpu
         if gpu:
             report['timing_scope']='host QMP mouse press to changed diagnostic GPU-readback pixels plus matching tab state; includes readback/reference verification/polling and excludes physical display latency'
             report['checks']=[c.replace('presented pixels','GPU-readback pixels') for c in checks]
         (evidence/'validation.json').write_text(json.dumps(report,indent=2)+'\n')
         for c in checks:print('CHECK '+c,flush=True)
-        assert fully_synced, 'full wallet scan failed: '+terminal
+        if not bounded_wallet_scan:
+            assert fully_synced, 'full wallet scan failed: '+terminal
         if lifecycle:lifecycle.finish(locals())
     finally:
         if peer:

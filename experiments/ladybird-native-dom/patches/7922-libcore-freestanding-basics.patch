@@ -1,0 +1,24 @@
+--- a/Libraries/LibCore/Rust/src/event_loop_handle.rs
++++ b/Libraries/LibCore/Rust/src/event_loop_handle.rs
+@@ -8,3 +8,4 @@
+ 
+ use ak::time::{Duration, MonotonicTime};
++use std::boxed::Box;
+ use std::cell::Cell;
+--- a/Libraries/LibCore/Rust/src/core_event_loop.rs
++++ b/Libraries/LibCore/Rust/src/core_event_loop.rs
+@@ -9,3 +9,4 @@
+ };
+ use ak::time::Duration;
++use std::boxed::Box;
+ use core::ffi::c_void;
+--- a/Libraries/LibCore/Rust/src/process.rs
++++ b/Libraries/LibCore/Rust/src/process.rs
+@@ -32,3 +32,7 @@
+         unsafe { libc::_exit(status) }
+     }
++    #[cfg(target_os = "none")]
++    {
++        std::process::abort()
++    }
+ }

@@ -284,6 +284,15 @@ The existing two-app and Notes/Calculator demo images retain their original
 stacking order. Titlebars, dragging, focus and all three dock launch actions
 remain owned by the trusted shell/manager.
 
+For the native Ladybird frontend, use `--ladybird --ladybird-stage ...` and a
+CNode-18 composer SDK via `--composer-sdk`. A disposable desktop image composed
+with CNode-17 booted into `OutOfSlots` in the seL4 CapDL initializer; the
+otherwise identical image composed with the existing four-core CNode-18 SDK
+reached the desktop and rendered Ladybird. The builder now rejects a CNode-17
+composer for Ladybird before spending time building the image. The source SDK
+bundle may remain CNode-17 for the app components; the selected composer SDK
+supplies the larger root CNode and initializer for the final image.
+
 In the three-app image the manager commits dock, minimize and close actions in
 input order. Keyboard focus no longer waits for a Slint paint callback. The
 shell still draws the chrome and handles dragging; the original two-app demo

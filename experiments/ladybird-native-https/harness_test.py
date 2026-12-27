@@ -39,7 +39,7 @@ class ResultPersistence(unittest.TestCase):
     def send(command,*args):
      if command=='quit':active[0]=False
     stack.enter_context(patch.object(utm,'QmpPipe',return_value=SimpleNamespace(connect=lambda:None,close=lambda:None,send=send)))
-    def failed_exercise(q,trace,*args):trace.write_text('failed disposable exercise');return dict(passed=False)
+    def failed_exercise(q,trace,*args,qmp_only=False):trace.write_text('failed disposable exercise');return dict(passed=False)
     stack.enter_context(patch.object(utm,'exercise',side_effect=failed_exercise))
    if start_status=='started':
     ticks=iter(range(0,10000,10))

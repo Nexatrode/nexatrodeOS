@@ -10,7 +10,10 @@ def prepare(stage,root,here):
  hook='''            // Native profile admission happens before processing this token.
             // No exception or nonlocal jump crosses the Rust/C++ boundary.
             let tag=token.tag_name();
-            let unsupported=if matches!(tag,"svg"|"math"){1}else if tag=="template"{2}else if tag.contains('-'){3}else{0};
+            // Autonomous custom-element names use upstream HTMLUnknownElement
+            // creation and CustomElementRegistry upgrade callbacks. MathML is
+            // still outside this native parser profile.
+            let unsupported=if tag=="math"{1}else{0};
             let attrs=match &token.payload {TokenPayload::Tag {attributes,..}=>attributes.len(),_=>0};
             if !unsafe {ladybird_html_parser_admit_token(self.host,self.stack_of_open_elements.len(),self.list_of_active_formatting_elements.len(),unsupported,attrs)} {
                 self.flush_character_insertions();
@@ -24,5 +27,3 @@ def prepare(stage,root,here):
  assert s!=original and '-> bool {\n        loop' in s
  p.write_text(s)
  shutil.copyfile(root/'build/ladybird-native-layout/aarch64-nexatrode.json',stage/'aarch64-nexatrode.json')
- shutil.copyfile(here/'parser_bridge.cpp',stage/'profile/ParserBridge.cpp')
- shutil.copyfile(here/'parser_bridge.h',stage/'parser_bridge.h')

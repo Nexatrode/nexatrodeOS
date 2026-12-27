@@ -4,9 +4,12 @@
 #[path="../../../../rust/src/record_crypto.rs"] mod record_crypto;
 #[path="../../../../rust/src/vault_key_prototype.rs"] mod vault_key_prototype;
 use zeroize::{Zeroize,Zeroizing};
-const BANK:usize=4096;const PAYLOAD:usize=2048;const HEADER:usize=128;
-const MAGIC:&[u8;8]=b"NXMPS001";
-const SESSION_MAGIC:&[u8;8]=b"NXMPS002";
+const BANK:usize=4096;const PAYLOAD:usize=3840;const HEADER:usize=128;
+const MAGIC:&[u8;8]=b"NXMPS003";
+const SESSION_MAGIC:&[u8;8]=b"NXMPS004";
+const OLD_MAGIC:&[u8;8]=b"NXMPS001";
+const OLD_SESSION_MAGIC:&[u8;8]=b"NXMPS002";
+fn payload_size(bank:&[u8])->usize {if &bank[..8]==OLD_MAGIC||&bank[..8]==OLD_SESSION_MAGIC {2048}else{PAYLOAD}}
 const ENV:usize=vault_key_prototype::ENVELOPE_SIZE;
 struct Session { key:[u8;32], envelope:[u8;ENV], open:bool, shared:bool }
 static mut SESSION:Session=Session{key:[0;32],envelope:[0;ENV],open:false,shared:false};
@@ -14,8 +17,8 @@ static mut SESSION:Session=Session{key:[0;32],envelope:[0;ENV],open:false,shared
 #[panic_handler] fn panic(_: &core::panic::PanicInfo)->! {loop {core::hint::spin_loop();}}
 fn generation(bank:&[u8])->Option<u64>{
     if bank.len()!=BANK||bank[28..32]!=[0;4]||bank[124..128]!=[0;4]{return None;}
-    if &bank[..8]==MAGIC {if !vault_key_prototype::supported_envelope(&bank[32..32+ENV]){return None;}}
-    else if &bank[..8]!=SESSION_MAGIC||bank[32..124].iter().any(|b|*b!=0){return None;}
+    if &bank[..8]==MAGIC||&bank[..8]==OLD_MAGIC {if !vault_key_prototype::supported_envelope(&bank[32..32+ENV]){return None;}}
+    else if (&bank[..8]!=SESSION_MAGIC&&&bank[..8]!=OLD_SESSION_MAGIC)||bank[32..124].iter().any(|b|*b!=0){return None;}
     let g=u64::from_le_bytes(bank[8..16].try_into().ok()?);if g==0||g==u64::MAX{None}else{Some(g)}
 }
 fn seal(key:&[u8;32],envelope:&[u8;ENV],payload:&[u8;PAYLOAD],nonce:&[u8;12],generation_number:u64,out:&mut[u8;BANK])->bool{
@@ -24,16 +27,16 @@ fn seal(key:&[u8;32],envelope:&[u8;ENV],payload:&[u8;PAYLOAD],nonce:&[u8;12],gen
 fn seal_mode(key:&[u8;32],envelope:&[u8;ENV],payload:&[u8;PAYLOAD],nonce:&[u8;12],generation_number:u64,out:&mut[u8;BANK],magic:&[u8;8])->bool{
     if generation_number==0||generation_number==u64::MAX{return false;}
     out.fill(0);out[..8].copy_from_slice(magic);out[8..16].copy_from_slice(&generation_number.to_le_bytes());out[16..28].copy_from_slice(nonce);out[32..32+ENV].copy_from_slice(envelope);
-    out[HEADER..HEADER+PAYLOAD].copy_from_slice(payload);
+    let n=payload_size(out);out[HEADER..HEADER+n].copy_from_slice(&payload[..n]);
     let (header,body)=out.split_at_mut(HEADER);
-    let Some(tag)=record_crypto::encrypt(key,nonce,header,&mut body[..PAYLOAD]) else {out.zeroize();return false;};
-    body[PAYLOAD..PAYLOAD+16].copy_from_slice(&tag);true
+    let Some(tag)=record_crypto::encrypt(key,nonce,header,&mut body[..n]) else {out.zeroize();return false;};
+    body[n..n+16].copy_from_slice(&tag);true
 }
 fn open(password:&[u8],bank:&[u8],payload:&mut[u8;PAYLOAD])->Option<Zeroizing<[u8;32]>>{
     generation(bank)?;
     let key=vault_key_prototype::open(password,&bank[32..32+ENV])?;
-    let mut clear=Zeroizing::new([0;PAYLOAD]);clear.copy_from_slice(&bank[HEADER..HEADER+PAYLOAD]);
-    if !record_crypto::decrypt(&key,bank[16..28].try_into().ok()?,&bank[..HEADER],&mut *clear,bank[HEADER+PAYLOAD..HEADER+PAYLOAD+16].try_into().ok()?){return None;}
+    let mut clear=Zeroizing::new([0;PAYLOAD]);let n=payload_size(bank);clear[..n].copy_from_slice(&bank[HEADER..HEADER+n]);
+    if !record_crypto::decrypt(&key,bank[16..28].try_into().ok()?,&bank[..HEADER],&mut clear[..n],bank[HEADER+n..HEADER+n+16].try_into().ok()?){return None;}
     payload.copy_from_slice(&*clear);Some(key)
 }
 // All FFI calls are serialized by the single-threaded Maps PD. Pointers refer
@@ -82,9 +85,9 @@ fn open(password:&[u8],bank:&[u8],payload:&mut[u8;PAYLOAD])->Option<Zeroizing<[u
     let mut clear=Zeroizing::new([0;PAYLOAD]);let mut found=None;
     let a=generation(&b[..BANK]).unwrap_or(0);let z=generation(&b[BANK..]).unwrap_or(0);let first=if z>a{1}else{0};
     for i in [first,1-first]{
-        let rec=&b[i*BANK..(i+1)*BANK];if generation(rec).is_none()||&rec[..8]!=SESSION_MAGIC{continue;}
-        clear.copy_from_slice(&rec[HEADER..HEADER+PAYLOAD]);
-        if record_crypto::decrypt(key,rec[16..28].try_into().unwrap(),&rec[..HEADER],&mut *clear,rec[HEADER+PAYLOAD..HEADER+PAYLOAD+16].try_into().unwrap()){found=Some((generation(rec).unwrap(),i));break;}
+        let rec=&b[i*BANK..(i+1)*BANK];if generation(rec).is_none()||(&rec[..8]!=SESSION_MAGIC&&&rec[..8]!=OLD_SESSION_MAGIC){continue;}
+        clear.fill(0);let n=payload_size(rec);clear[..n].copy_from_slice(&rec[HEADER..HEADER+n]);
+        if record_crypto::decrypt(key,rec[16..28].try_into().unwrap(),&rec[..HEADER],&mut clear[..n],rec[HEADER+n..HEADER+n+16].try_into().unwrap()){found=Some((generation(rec).unwrap(),i));break;}
     }
     let blank=b.iter().all(|x|*x==0);if found.is_none()&&!blank{return 0;}
     unsafe {let s=&mut *core::ptr::addr_of_mut!(SESSION);s.key.copy_from_slice(key);s.open=true;s.shared=true;
@@ -110,6 +113,15 @@ fn open(password:&[u8],bank:&[u8],payload:&mut[u8;PAYLOAD])->Option<Zeroizing<[u
    assert_eq!(mp_session_open(key.as_ptr(),banks.as_ptr(),clear.as_mut_ptr(),&mut g,&mut b),1);assert_eq!((g,b),(1,0));assert_eq!(clear,payload);
    assert_eq!(mp_session_open([99;32].as_ptr(),banks.as_ptr(),clear.as_mut_ptr(),&mut g,&mut b),0);assert_eq!(mp_cleared(),1);
    assert_eq!(mp_unlock(password.as_ptr(),password.len(),banks.as_ptr(),clear.as_mut_ptr(),&mut g,&mut b),0);
+   // Old 2 KiB banks expand with zeros; a first enlarged save may tear at
+   // any sector without destroying the previous authenticated bank.
+   let mut legacy=[0;BANK];assert!(seal_mode(&key,&[0;ENV],&payload,&[11;12],7,&mut legacy,OLD_SESSION_MAGIC));
+   let mut banks=[0;2*BANK];banks[..BANK].copy_from_slice(&legacy);
+   assert_eq!(mp_session_open(key.as_ptr(),banks.as_ptr(),clear.as_mut_ptr(),&mut g,&mut b),1);assert_eq!(g,7);assert_eq!(&clear[..2048],&payload[..2048]);assert!(clear[2048..].iter().all(|x|*x==0));
+   payload[3000..3012].copy_from_slice(b"PrivateWalk!");assert_eq!(mp_seal(payload.as_ptr(),[12;12].as_ptr(),8,new.as_mut_ptr()),1);
+   for cut in (0..=BANK).step_by(512){banks[BANK..].fill(0);banks[BANK..BANK+cut].copy_from_slice(&new[..cut]);assert_eq!(mp_session_open(key.as_ptr(),banks.as_ptr(),clear.as_mut_ptr(),&mut g,&mut b),1);assert_eq!(g,if cut>=HEADER+PAYLOAD+16 {8}else{7});}
+   assert!(!new.windows(12).any(|x|x==b"PrivateWalk!"));
+   let mut oldpass=[0;BANK];assert!(seal_mode(&key,&env,&payload,&[13;12],9,&mut oldpass,OLD_MAGIC));assert!(open(password,&oldpass,&mut clear).is_some());assert!(clear[2048..].iter().all(|x|*x==0));
    mp_lock();assert_eq!(mp_cleared(),1);
   }
  }

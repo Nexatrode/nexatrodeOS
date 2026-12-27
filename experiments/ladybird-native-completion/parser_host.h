@@ -9,6 +9,7 @@ namespace NativeParser {
 class Scope {
  GC::Root<JS::Cell> m_owner;
  void* m_previous;
+ bool m_temporary_owner { false };
 public:
  explicit Scope(Web::HTML::HTMLParser&);
  ~Scope();
@@ -16,6 +17,7 @@ public:
  Scope& operator=(Scope const&)=delete;
 };
 bool live(Web::HTML::HTMLParser&);
+void retire_stale(Web::HTML::HTMLParser&);
 void created();
 void prepared();
 void checkpoint();

@@ -7,6 +7,7 @@ mod freestanding;
 mod wallet_range_plan;
 
 pub mod app_view;
+pub mod browser_layout_activation;
 pub mod ath10k_board;
 pub mod ath10k_ce;
 pub mod ath10k_firmware;
@@ -251,11 +252,13 @@ pub mod sunfish_wlan_tx_pipeline;
 pub mod vault_backup;
 pub mod vault_blob_record;
 pub mod vault_blob_transfer;
+pub mod browser_storage_record;
 pub mod vault_crypto;
 #[cfg(any(test, feature = "utm-dynamic-vault-lock"))]
 pub mod vault_lifecycle;
 pub mod vault_file;
 pub mod vault_history;
+pub mod vault_layout;
 pub mod history_batch;
 pub mod receive_handoff;
 pub mod vault_record;

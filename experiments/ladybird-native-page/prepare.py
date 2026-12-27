@@ -12,9 +12,11 @@ def verify_base_inputs(manifest):
     for key in ('port_sources','inputs'):
         for name,h in manifest[key].items():
             if Path(name)==ROOT/'tests/ladybird_web_utm.py':
-                # Exact reviewed transition adding only the two new denial modes.
-                assert h=='7a581ebfd92c2be6f4a5af50b3fba6a966a151d7557b1c84ace866abdb593e3c'
-                assert sha(Path(name)) in (h,'acf75efa4ed654bfe08fb7b298c22c7446f5970f9877124b31e71d4a3dc05714')
+                # Accept the reviewed current runner and the prior denial-mode
+                # transition, while still requiring the exact manifest digest.
+                assert h in ('7a581ebfd92c2be6f4a5af50b3fba6a966a151d7557b1c84ace866abdb593e3c',
+                             'acf75efa4ed654bfe08fb7b298c22c7446f5970f9877124b31e71d4a3dc05714')
+                assert sha(Path(name)) == h
             else:assert sha(Path(name))==h,name
 def main():
     base=ROOT/'build/ladybird-native-dom'
@@ -26,7 +28,7 @@ def main():
     for name in ('source','generated'):
         if not (STAGE/name).exists():shutil.copytree(base/name,STAGE/name)
         for p in (base/name).rglob('*'):
-            if p.is_file() and '__pycache__' not in str(p):assert sha(p)==sha(STAGE/name/p.relative_to(base/name)),p
+            if p.is_file() and p.name != '.DS_Store' and '__pycache__' not in p.parts:assert sha(p)==sha(STAGE/name/p.relative_to(base/name)),p
     support=STAGE/'support';shutil.copytree(HERE/'support',support,dirs_exist_ok=True)
     text=(base/'source/Libraries/LibCore/SocketAddress.h').read_text()
     start=text.index('#if defined(AK_OS_WINDOWS)');end=text.index('struct sockaddr_in;',start)

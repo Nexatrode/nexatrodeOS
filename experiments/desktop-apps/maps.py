@@ -88,6 +88,12 @@ def attach(system, manager, mapping, mr, channel, *, storage=False, private=Fals
     if private:attach_private(system,app,mapping,mr,channel)
 
 
+def validate_app_memory_isolation(domains):
+    browser = 'ladybird_web' if 'ladybird_web' in domains else 'native_browser'
+    for name in ('chat_ui','wallet_ui',browser,'wallet_app','simplex_agent','vault'):
+        assert not {'map_frame','map_heap','map_input','map_observation'} & {m.get('mr') for m in domains[name].findall('map')}
+
+
 def validate(system):
     domains={p.get('name'):p for p in system.iter('protection_domain')}
     physical=sorted((int(m.get('phys_addr').replace('_',''),0),int(m.get('size').replace('_',''),0),m.get('name')) for m in system.findall('memory_region') if m.get('phys_addr'))
@@ -107,8 +113,7 @@ def validate(system):
     assert {i:peer for (pd,i),peer in links.items() if pd=='offline_map'}==({0:('desktop_manager',29),1:('desktop_manager',28)}|({2:('map_store',1)} if stored else {})|({3:('entropy_rng',5),4:('timer_driver',14)} if private else {})|({5:('vault',13)} if locked else {})|({6:('files_picker',1)} if files else {}))
     if stored:validate_storage(system)
     if private:validate_private(system)
-    for name in ('chat_ui','wallet_ui','native_browser','wallet_app','simplex_agent','vault'):
-        assert not {'map_frame','map_heap','map_input','map_observation'} & {m.get('mr') for m in domains[name].findall('map')}
+    validate_app_memory_isolation(domains)
     for name in ('desktop_manager','desktop_gpu'):
         assert domains[name].find("map[@mr='map_frame']").get('perms')==('rw' if locked and name=='desktop_manager' else 'r')
     assert domains['desktop_gpu'].find("map[@mr='map_input']") is None

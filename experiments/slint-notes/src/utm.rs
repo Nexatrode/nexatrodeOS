@@ -319,6 +319,8 @@ struct SlintService {
     pixels: NonNull<u8>,
     rendered: alloc::vec::Vec<u8>,
     pointer: NonNull<UiPointerState>,
+    #[cfg(feature = "utm-device-lock")]
+    lock_keyboard: personal_os_slint_notes_spike::lock_input::LockKeyboard,
     shift_down: bool,
     meta_down: bool,
     ctrl_down: bool,
@@ -713,6 +715,14 @@ struct MessagesServiceClient {
     snapshot_refresh: RefCell<personal_os_slint_notes_spike::snapshot_refresh::Refresh>,
     #[cfg(feature = "utm-transcript-worker")]
     snapshot_ticket: Cell<Option<personal_os_slint_notes_spike::snapshot_refresh::Ticket>>,
+    #[cfg(feature = "utm-transcript-worker")]
+    snapshot_poll_ticks: Cell<u8>,
+    #[cfg(feature = "utm-transcript-worker")]
+    transcript_poll_ticks: Cell<u8>,
+    #[cfg(feature = "utm-transcript-worker")]
+    receive_poll_ticks: Cell<u8>,
+    #[cfg(feature = "utm-transcript-worker")]
+    initial_empty_receive_done: Cell<bool>,
 }
 
 #[cfg(feature = "utm-transcript-worker")]
@@ -1225,7 +1235,12 @@ impl MessagesServiceClient {
     #[cfg(feature = "utm-transcript-worker")]
     fn transcript(&self, index: u64) -> Result<String, &'static str> {
         let index = usize::try_from(index).ok().filter(|&i| i < CHAT_SLOTS).ok_or("Unknown Messages chat")?;
-        self.transcript_queue.borrow_mut().request(index);
+        let tick = self.transcript_poll_ticks.get().wrapping_add(1);
+        self.transcript_poll_ticks.set(tick);
+        if self.history_cache.borrow()[index].is_none() || tick >= 25 {
+            self.transcript_poll_ticks.set(0);
+            self.transcript_queue.borrow_mut().request(index);
+        }
         self.start_transcript();
         self.history_cache.borrow()[index].as_ref().map(|(_, _, text)| text.clone())
             .ok_or("Messages history is loading")
@@ -3544,6 +3559,15 @@ impl SlintService {
         }
         }
         #[cfg(feature = "simplex-agent-ui")]
+        #[cfg(feature = "utm-transcript-worker")]
+        {
+            // Do not make the Slint startup/lock path wait on a synchronous
+            // snapshot RPC. The worker-backed live refresh path owns the
+            // request and applies the completed snapshot on a later turn.
+            self.messages_service.borrow().request_snapshot();
+            debug_println!("SLINT MESSAGES LOAD QUEUED");
+        }
+        #[cfg(all(feature = "simplex-agent-ui", not(feature = "utm-transcript-worker")))]
         match self.messages_service.borrow().load() {
             Ok(snapshot) => {
                 self._ui.set_message_service_ready(true);
@@ -4185,10 +4209,12 @@ fn init() -> SlintService {
     ui.set_wallet_node("".into());
     ui.set_wallet_node_status("Loading saved node…".into());
     personal_os_slint_notes_spike::suite::wire(&ui);
+    #[cfg(feature="mobile-maps-os-unlock")]
+    let mobile_lock_state=memory_region_symbol!(maps_lock_state:*mut u32).as_ptr();
     #[cfg(feature="mobile-netsurf")]
-    let mobile_browser=mobile_browser_utm::Browser::initialize(&ui);
+    let mobile_browser=mobile_browser_utm::Browser::initialize(&ui,#[cfg(feature="mobile-maps-os-unlock")] mobile_lock_state);
     #[cfg(feature="mobile-maps")]
-    let mobile_maps=mobile_maps_utm::Maps::initialize(&ui);
+    let mobile_maps=mobile_maps_utm::Maps::initialize(&ui,#[cfg(feature="mobile-maps-os-unlock")] mobile_lock_state);
     #[cfg(feature = "simplex-agent-ui")]
     ui.set_show_preview_privacy_controls(false);
     let notes_service = NotesServiceClient {
@@ -4267,6 +4293,14 @@ fn init() -> SlintService {
         snapshot_refresh: RefCell::new(personal_os_slint_notes_spike::snapshot_refresh::Refresh::new()),
         #[cfg(feature = "utm-transcript-worker")]
         snapshot_ticket: Cell::new(None),
+        #[cfg(feature = "utm-transcript-worker")]
+        snapshot_poll_ticks: Cell::new(0),
+        #[cfg(feature = "utm-transcript-worker")]
+        transcript_poll_ticks: Cell::new(0),
+        #[cfg(feature = "utm-transcript-worker")]
+        receive_poll_ticks: Cell::new(0),
+        #[cfg(feature = "utm-transcript-worker")]
+        initial_empty_receive_done: Cell::new(false),
     }));
     let chat_transcripts: Rc<RefCell<[String; CHAT_SLOTS]>> =
         Rc::new(RefCell::new(core::array::from_fn(|_| String::new())));
@@ -5506,6 +5540,8 @@ fn init() -> SlintService {
         pixels: NonNull::new(pixels).expect("frame pixels"),
         rendered: vec![0u8; FRAME_PIXEL_BYTES],
         pointer,
+        #[cfg(feature = "utm-device-lock")]
+        lock_keyboard: personal_os_slint_notes_spike::lock_input::LockKeyboard::new(),
         shift_down: false,
         meta_down: false,
         ctrl_down: false,
@@ -6150,18 +6186,28 @@ impl SlintService {
         let snapshot_result = {
             let service = self.messages_service.borrow();
             match service.take_snapshot() {
-                Some(result) => result,
-                None => { service.request_snapshot(); return; }
+                Some(result) => Some(result),
+                None => {
+                    let tick = service.snapshot_poll_ticks.get().wrapping_add(1);
+                    service.snapshot_poll_ticks.set(tick);
+                    if !self._ui.get_message_service_ready() || service.force_chat_refresh.get() || tick >= 25 {
+                        service.snapshot_poll_ticks.set(0);
+                        service.request_snapshot();
+                    }
+                    if !self._ui.get_message_service_ready() { return; }
+                    None
+                }
             }
         };
         #[cfg(not(feature = "utm-transcript-worker"))]
-        let snapshot_result = profile_live_call!("load", self.messages_service.borrow().load());
-        if let Ok(snapshot) = snapshot_result {
+        let snapshot_result = Some(profile_live_call!("load", self.messages_service.borrow().load()));
+        if let Some(Ok(snapshot)) = snapshot_result {
             #[cfg(feature = "utm-transcript-worker")]
             let forced = self.messages_service.borrow().force_chat_refresh.replace(false);
             #[cfg(not(feature = "utm-transcript-worker"))]
             let forced = false;
-            if forced || listed == 0 || snapshot.as_str() != self._ui.get_message_service_state().as_str() {
+            let has_snapshot_chats = snapshot.lines().any(|line| line.starts_with("CHAT "));
+            if forced || !self._ui.get_message_service_ready() || (listed == 0 && has_snapshot_chats) || snapshot.as_str() != self._ui.get_message_service_state().as_str() {
                 #[cfg(feature = "utm-transcript-worker")]
                 {
                     let current_owners = *self.messages_service.borrow().transcript_owners.borrow();
@@ -6223,9 +6269,22 @@ impl SlintService {
         let incoming = {
             let service = self.messages_service.borrow();
             match service.take_live_receive() {
-                Some(result) => result,
+                Some(result) => {
+                    service.initial_empty_receive_done.set(true);
+                    if !matches!(result, Ok((0, _, _))) {
+                        service.receive_poll_ticks.set(5);
+                    }
+                    result
+                }
                 None => {
-                    service.request_live_receive(false);
+                    let rx_tick = service.receive_poll_ticks.get().wrapping_add(1);
+                    service.receive_poll_ticks.set(rx_tick);
+                    if !service.initial_empty_receive_done.get()
+                        || (self._ui.get_message_has_connections() && rx_tick >= 5)
+                    {
+                        service.receive_poll_ticks.set(0);
+                        service.request_live_receive(false);
+                    }
                     Ok((0, String::new(), 0))
                 }
             }
@@ -7139,6 +7198,10 @@ impl SlintService {
             debug_println!("PERF|POINTER|{}|{}", perf_time_us(), value);
         }
         #[cfg(feature = "utm-device-lock")]
+        let lock_key_action = if device == DEVICE_KEYBOARD && event_type == EVENT_KEY {
+            self.lock_keyboard.action(self._ui.get_device_lock_stage() == 1 && self._ui.get_device_lock_welcome(), code, value)
+        } else { personal_os_slint_notes_spike::lock_input::LockKeyAction::Ignore };
+        #[cfg(feature = "utm-device-lock")]
         {
             if (device == DEVICE_TABLET && event_type == EVENT_KEY && code == BTN_LEFT && value != 0)
                 || (device == DEVICE_KEYBOARD && event_type == EVENT_KEY && value != 0) {
@@ -7167,10 +7230,25 @@ impl SlintService {
                     self.window.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
                 } else if device == DEVICE_KEYBOARD && event_type == EVENT_KEY {
                     if matches!(code, 42 | 54) { self.shift_down = value != 0; }
-                    else if value != 0 && !(self._ui.get_device_lock_stage() == 1 && self._ui.get_device_lock_welcome()) {
-                        if code == 28 { self._ui.invoke_device_lock_submit(); }
-                        else if let Some(key) = hardware_character(code, self.shift_down) { self._ui.invoke_device_lock_key(key.into()); }
-                        self.publish_frame(); SLINT_INPUT.notify();
+                    else {
+                        use personal_os_slint_notes_spike::lock_input::LockKeyAction;
+                        match lock_key_action {
+                            LockKeyAction::Ignore => {}
+                            LockKeyAction::Reveal => {
+                                self._ui.set_device_lock_welcome(false);
+                                self.publish_frame(); SLINT_INPUT.notify();
+                            }
+                            LockKeyAction::Submit => {
+                                self._ui.invoke_device_lock_submit();
+                                self.publish_frame(); SLINT_INPUT.notify();
+                            }
+                            LockKeyAction::Character => {
+                                if let Some(key) = hardware_character(code, self.shift_down) {
+                                    self._ui.invoke_device_lock_key(key.into());
+                                    self.publish_frame(); SLINT_INPUT.notify();
+                                }
+                            }
+                        }
                     }
                 }
                 return Ok(MessageInfo::new(REPLY_SLINT_EVENT_OK, 0));
@@ -7831,8 +7909,8 @@ impl Handler for SlintService {
         }
         #[cfg(feature="mobile-netsurf")]
         if channels.contains(Channel::new(17)) {
+            self.mobile_browser.borrow_mut().poll(&self._ui);
             if self._ui.get_page()==18 {self.publish_frame();SLINT_INPUT.notify();}
-            else {self.mobile_browser.borrow_mut().poll(&self._ui);}
         }
         #[cfg(feature="mobile-maps")]
         if channels.contains(Channel::new(19)) || cfg!(feature="mobile-map-files") && channels.contains(Channel::new(22)) {

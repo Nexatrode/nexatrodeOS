@@ -113,5 +113,25 @@ class CommandGuards(unittest.TestCase):
             self.assertIn('--leave-running',run.call_args.args)
             self.assertNotIn('--keep-running',run.call_args.args)
 
+    def test_live_check_holds_a_temporary_macos_awake_assertion(self):
+        process=unittest.mock.MagicMock()
+        process.poll.return_value=None
+        with patch.object(desktop.sys,'platform','darwin'), \
+             patch.object(desktop.subprocess,'Popen',return_value=process) as popen, \
+             patch.object(desktop.atexit,'register') as register, \
+             patch.object(desktop,'_awake_assertion',None):
+            desktop.hold_host_awake_for_check()
+        self.assertEqual(popen.call_args.args[0],['/usr/bin/caffeinate','-d','-i','-u','-t','3600'])
+        register.assert_called_once_with(desktop._release_awake_assertion)
+
+    def test_awake_assertion_is_terminated_when_check_exits(self):
+        process=unittest.mock.MagicMock()
+        process.poll.return_value=None
+        with patch.object(desktop,'_awake_assertion',process):
+            desktop._release_awake_assertion()
+        process.terminate.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=2)
+        self.assertIsNone(desktop._awake_assertion)
+
 
 if __name__=='__main__':unittest.main()

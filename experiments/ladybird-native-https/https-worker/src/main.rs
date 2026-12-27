@@ -147,6 +147,7 @@ impl Worker {
         if seq == 0 || seq == self.seen {
             return;
         }
+        let canceled_job = self.job.as_ref().map(|job| job.seq).unwrap_or(0);
         self.seen = seq;
         self.job = None;
         self.tcp.cancel();
@@ -156,6 +157,11 @@ impl Worker {
         let command = unsafe { ptr::read_volatile(ptr::addr_of!(request.command)) };
         let n = unsafe { ptr::read_volatile(ptr::addr_of!(request.length)) } as usize;
         if command == 2 {
+            debug_println!(
+                "HTTPS|CANCEL|command_seq={}|job_seq={}",
+                seq,
+                canceled_job
+            );
             return;
         }
         if magic != MAGIC || command != 1 || n == 0 || n > 2047 {

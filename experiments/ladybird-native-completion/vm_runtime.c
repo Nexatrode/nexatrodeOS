@@ -4,17 +4,8 @@
 #include "../ladybird-native/runtime.c"
 #undef mmap
 #undef clock_gettime
-uintptr_t native_rtc;
-int clock_gettime(clockid_t id,struct timespec*t){
-    if(id==CLOCK_MONOTONIC||id==CLOCK_MONOTONIC_COARSE)return native_monotonic_clock_gettime(id,t);
-    if(id==CLOCK_REALTIME||id==CLOCK_REALTIME_COARSE){
-        if(!native_rtc)abort();
-        // PL031 RTC_DR is a hardware/VM Unix-seconds readout. Only read access
-        // is mapped: the page cannot set the clock or acknowledge interrupts.
-        t->tv_sec=*(volatile uint32_t*)native_rtc;t->tv_nsec=0;return 0;
-    }
-    errno=ENOTSUP;return -1;
-}
+/* Share the read-only PL031 adapter with the standalone LibJS VM runtime. */
+#include "../ladybird-native/vm_clock.c"
 uintptr_t native_vm_stack;
 static int stack_mapping_active;
 void* mmap(void*addr,size_t n,int prot,int flags,int fd,off_t off){

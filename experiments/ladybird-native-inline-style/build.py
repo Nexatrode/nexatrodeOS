@@ -9,12 +9,17 @@ def main():
  validate_base();generated=inline_profile.validate(STAGE)
  inputs=[BASE/'build.json',STAGE/'generated-inputs.json',PARENT/'broker.cpp',PARENT/'policy.h',STAGE/'fixture.json',STAGE/'test-fixture-tls/ca.der']+[Path(p) for group in ('inputs','outputs') for p in generated[group]]
  old=json.loads((BASE/'painter.command.json').read_text());flags=old[1:old.index('-c')];flags=['-I',str(HERE),'-I',str(STAGE),'-I',str(STAGE/'generated'),'-I',str(HISTORY_SOURCE),*flags]
- jobs=[('painter',HERE/'painter.cpp',BASE/'painter.o'),('HTTPS',PARENT/'broker.cpp',BASE/'HTTPS.o'),('DOMElement',STAGE/'Element.cpp',SITES/'DOMElement.o'),('CSSStyleProperties',STAGE/'CSSStyleProperties.cpp',ROOT/'build/ladybird-native-layout/objects/profile_CSSStyleProperties.cpp.o')]
- jobs += [('binding_'+name,STAGE/'generated/LibWeb/Bindings'/(name+'.cpp'),ROOT/'build/ladybird-native-layout/objects'/('generated_LibWeb_Bindings_'+name+'.cpp.o')) for name in ('HTMLElement','CSSStyleDeclaration','CSSStyleProperties')]
- jobs += [('CSSStyleDeclaration',SITES/'source/Libraries/LibWeb/CSS/CSSStyleDeclaration.cpp',ROOT/'build/ladybird-native-layout/objects/LibWeb_CSS_CSSStyleDeclaration.cpp.o'),('HTMLElement',ROOT/'build/ladybird-native-forms/profile/HTMLElement.cpp',ROOT/'build/ladybird-native-forms/HTMLElement.o')]
- jobs += [('CSSParser',STAGE/'CSSParser.cpp',ROOT/'build/ladybird-native-paint/CSSParser.o')]
- jobs += [('StyleServices',STAGE/'StyleServices.cpp',ROOT/'build/ladybird-native-layout/objects/native_headless_services.cpp.o')]
- jobs += [('StyleIntrinsics',STAGE/'StyleIntrinsics.cpp',ROOT/'build/ladybird-native-layout/objects/profile_Intrinsics.cpp.o'),('NamedStyles',STAGE/'NamedStyles.cpp',None)]
+ # The current shared-sites link already carries the current painter, HTTPS
+ # worker adapter and bounded CSS parser. Replace only the inline-style-owned
+ # DOM/CSSOM units; using the older history experiment's painter/parser here
+ # would drop services added to the shared browser since that checkpoint.
+ jobs=[('DOMElement',STAGE/'Element.cpp',SITES/'DOMElement.o'),('CSSStyleProperties',STAGE/'CSSStyleProperties.cpp',SITES/'CSSStyleProperties.o')]
+ binding_objects={'HTMLElement':'binding_HTMLElement_inline.o','CSSStyleDeclaration':'binding_CSSStyleDeclaration_inline.o','CSSStyleProperties':'binding_CSSStyleProperties_inline.o'}
+ jobs += [('binding_'+name,STAGE/'generated/LibWeb/Bindings'/(name+'.cpp'),SITES/binding_objects[name]) for name in ('HTMLElement','CSSStyleDeclaration','CSSStyleProperties')]
+ jobs += [('CSSStyleDeclaration',SITES/'source/Libraries/LibWeb/CSS/CSSStyleDeclaration.cpp',SITES/'CSSStyleDeclaration_inline.o')]
+ jobs += [('StyleServices',STAGE/'StyleServices.cpp',SITES/'HeadlessServicesTrustedTypes.o')]
+ jobs += [('MutationObserverService',STAGE/'MutationObserverService.cpp',SITES/'MutationObserverService.o')]
+ jobs += [('NamedStyles',STAGE/'NamedStyles.cpp',SITES/'InlineStyleNamedStyles.o')]
  before=fingerprint.begin(HERE,STAGE,inputs+[source for name,source,old_object in jobs])
  replace={};outputs=[];deps=[]
  for name,source,old_object in jobs:
@@ -25,7 +30,7 @@ def main():
   if old_object is not None:replace[str(old_object)]=str(target)
  link=json.loads((BASE/'link-command.json').read_text());assert all(link.count(p)==1 for p in replace),{p:link.count(p) for p in replace}
  if a.baseline:replace.pop(str(SITES/'DOMElement.o'))
- link=[replace.get(p,p) for p in link]+[str(STAGE/'NamedStyles.o')];link[link.index('-o')+1]=str(STAGE/'libweb_probe.elf');(STAGE/'link-command.json').write_text(json.dumps(link,indent=2)+'\n')
+ link=[replace.get(p,p) for p in link];link[link.index('-o')+1]=str(STAGE/'libweb_probe.elf');(STAGE/'link-command.json').write_text(json.dumps(link,indent=2)+'\n')
  with (STAGE/'link.log').open('w') as out:r=subprocess.run(link,stdout=out,stderr=subprocess.STDOUT)
  if r.returncode:raise RuntimeError((STAGE/'link.log').read_text()[-6500:])
  from network import build_worker

@@ -2,8 +2,11 @@
 import importlib.util,unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
+import sys
 spec=importlib.util.spec_from_file_location('mobile_maps_adapter',Path(__file__).resolve().parents[1]/'experiments/desktop-apps/maps.py')
 maps=importlib.util.module_from_spec(spec);spec.loader.exec_module(maps)
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tests'))
+import mobile_maps_input
 class Contracts(unittest.TestCase):
     def setUp(self):
         self.s=ET.Element('system');self.ui=ET.SubElement(self.s,'protection_domain',name='slint_ui')
@@ -15,6 +18,9 @@ class Contracts(unittest.TestCase):
         maps.attach_mobile(self.s,self.ui,mapping,mr,channel)
     def domain(self,name):return self.s.find(f"protection_domain[@name='{name}']")
     def test_private_map_contract(self):maps.validate_mobile(self.s)
+    def test_combined_ladybird_profile_selects_ladybird_regression(self):
+        self.assertEqual(mobile_maps_input.browser_test_engine({'ladybird':True}), 'ladybird')
+        self.assertEqual(mobile_maps_input.browser_test_engine({'ladybird':False}), 'netsurf')
     def test_no_vault_read(self):
         ET.SubElement(self.domain('offline_map'),'map',mr='vault_transfer',perms='r')
         with self.assertRaises(AssertionError):maps.validate_mobile(self.s)

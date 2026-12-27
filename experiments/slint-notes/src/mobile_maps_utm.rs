@@ -8,15 +8,18 @@ pub struct Maps {
     active:bool,searching:bool,height:u32,down:bool,reset_pending:bool,
     #[cfg(feature="mobile-maps-os-unlock")]
     lifecycle_revision:u32,
+    #[cfg(feature="mobile-maps-os-unlock")]
+    lifecycle_state:*const u32,
 }
 impl Maps {
-    pub fn initialize(ui:&NotesWindow)->Rc<RefCell<Self>> {
+    pub fn initialize(ui:&NotesWindow,#[cfg(feature="mobile-maps-os-unlock")] lifecycle_state:*const u32)->Rc<RefCell<Self>> {
         ui.set_maps_available(true);
         let result=Rc::new(RefCell::new(Self {
             frame:memory_region_symbol!(mobile_maps_frame:*mut u32).as_ptr(),
             queue:memory_region_symbol!(mobile_maps_input:*mut u32).as_ptr(),
             state:memory_region_symbol!(mobile_maps_state:*mut u32).as_ptr(),
             #[cfg(feature="mobile-maps-os-unlock")] lifecycle_revision:0,
+            #[cfg(feature="mobile-maps-os-unlock")] lifecycle_state,
             sent:0,revision:0,active:false,searching:false,height:0,down:false,reset_pending:false,
         }));
         let b=result.clone();ui.on_maps_key(move |key| {
@@ -60,7 +63,7 @@ impl Maps {
     }
     #[cfg(feature="mobile-maps-os-unlock")]
     fn lifecycle_open(&mut self)->bool {
-        let p=memory_region_symbol!(maps_lock_state:*mut u32).as_ptr();
+        let p=self.lifecycle_state;
         let rev=Self::revision(p);let active=Self::read(unsafe{p.add(1)});
         fence(Ordering::Acquire);
         if rev==0||rev&1!=0||rev!=Self::revision(p){return false;}

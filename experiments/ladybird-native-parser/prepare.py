@@ -2,6 +2,8 @@
 import hashlib,json,shutil,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_input
 INLINE_SCRIPTS_SOURCE=ROOT/'experiments/ladybird-native-inline-scripts'
 GLOBALS_SOURCE=ROOT/'experiments/ladybird-native-globals'
 SELECTION_SOURCE=ROOT/'experiments/ladybird-native-selection'
@@ -21,7 +23,7 @@ def validate_base():
  assert v['passed'] and v['normal_cold_boots']==2 and v['artifacts']==m['artifacts']
  assert m['network'] and m['certificate_verification'] and not any(m[k] for k in ('saved_data_used','storage','regular_vm_touched','pixel_wifi_touched'))
  for group in ('inputs','port_sources','licenses'):
-  for path,digest in m[group].items():assert sha(Path(path))==digest,path
+  for path,digest in m[group].items():assert sha(resolve_pinned_input(Path(path),digest))==digest,path
  for path,digest in m['artifacts'].items():assert sha(BASE/path)==digest,path
  return m
 def main():

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Isolate upstream HTMLLinkElement lifecycle with a bounded package transport."""
+import sys
 import hashlib,json,shutil,sys,importlib.util,re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_tool
 BASE=ROOT/'build/ladybird-native-resources';LAYOUT=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-stylesheets'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def validate_base():
  m=json.loads((BASE/'build.json').read_text())
  for k in ('saved_data_used','network','storage','regular_vm_touched','pixel_wifi_touched'):assert not m[k]
  for group in ('inputs','port_sources'):
-  for p,h in m[group].items():assert sha(Path(p))==h,p
+  for p,h in m[group].items():assert sha(resolve_pinned_tool(Path(p),h))==h,p
  for p,h in m['artifacts'].items():assert sha(BASE/p)==h,p
  return m
 def main():
@@ -19,7 +22,7 @@ def main():
   if not (STAGE/name).exists():shutil.copytree(BASE/name,STAGE/name)
  shutil.copytree(BASE/'profile',STAGE/'profile',dirs_exist_ok=True)
  for name in ('input_handoff.h','stb_image.h'):shutil.copyfile(BASE/name,STAGE/name)
- sys.path.insert(0,str(ROOT/'experiments/ladybird-native-layout'));from extend import patch
+ sys.path.append(str(ROOT/'experiments/ladybird-native-layout'));from extend import patch
  from adapt import function
  web=STAGE/'source/Libraries/LibWeb';profile=STAGE/'profile'
  spec=importlib.util.spec_from_file_location('links_generate',ROOT/'experiments/ladybird-native-layout/generate.py');g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)

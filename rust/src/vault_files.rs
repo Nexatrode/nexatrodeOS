@@ -34,7 +34,7 @@ impl Vault {
   let page=files_transfer();
   match (request.label(),request.count()) {
    (0x45a,1)=>{
-    let mut cursor=get_mr(0);let end=self.history_end(self.block.capacity_blocks()?)?;
+    let mut cursor=get_mr(0);let history_blocks=self.history_partition_blocks()?;let end=self.history_end(history_blocks)?;
     while cursor<end {
      cursor+=1;set_mr(0,cursor);match self.history_request_on_page(MessageInfo::new(vault_protocol::REQUEST_HISTORY_READ,1),page){Ok(_)=>{},Err(REPLY_NO_BLOB)=>continue,Err(e)=>return Err(e)}
      if get_mr(0)!=vault_protocol::LIBRARY_OWNER{continue;}

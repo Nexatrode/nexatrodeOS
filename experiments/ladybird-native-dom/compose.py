@@ -15,7 +15,7 @@ def sha(p):
 
 def files(directory):
     return {str(p.relative_to(directory)): sha(p) for p in sorted(directory.rglob('*'))
-            if p.is_file() and '__pycache__' not in str(p)}
+            if p.is_file() and p.name != '.DS_Store' and '__pycache__' not in p.parts}
 
 def main():
     assert (STAGE / '.disposable-build').is_file()
@@ -48,7 +48,7 @@ def main():
     (licenses / 'LibWeb-bindings-copyrights.txt').write_text('\n'.join(copyrights) + '\n')
     inputs = dict(base['inputs'])
     inputs[str(web / 'build.json')] = sha(web / 'build.json')
-    for directory in ('source', 'generated', 'overlay', 'profile', 'runtime-objects'):
+    for directory in ('source', 'generated', 'overlay', 'profile', 'runtime-objects', 'objects'):
         inputs.update({str(STAGE / directory / n): h for n, h in files(STAGE / directory).items()})
     for name in ('preparation.json', 'generation.json', 'profile.json', 'link-command.json'):
         inputs[str(STAGE / name)] = sha(STAGE / name)

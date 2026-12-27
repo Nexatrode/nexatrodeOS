@@ -5,6 +5,6 @@
 namespace NativeLinks {
 using Completion=GC::Function<void(bool,Web::Fetch::Infrastructure::Response&,ReadonlyBytes)>;
 void initialize(Web::DOM::Document&);
-void fetch(Web::DOM::Document&,URL::URL,GC::Ref<Completion>);
+void fetch(Web::DOM::Document&,URL::URL,GC::Ref<Completion>,bool script_request=false,bool cors_request=false,bool include_credentials=false);
 unsigned pending();
 }

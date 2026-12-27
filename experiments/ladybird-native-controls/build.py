@@ -15,7 +15,7 @@ def main():
   command=json.loads((BASE/(name+'.command.json')).read_text());source=Path(command[command.index('-c')+1])
   if name.startswith('binding_'):source=STAGE/'generated/LibWeb/Bindings'/(name.removeprefix('binding_')+'.cpp')
   jobs.append((name,own.get(name,source),BASE/(name+'.o')))
- jobs += [('HTMLInputElement',STAGE/'HTMLInputElement.cpp',ROOT/'build/ladybird-native-forms/HTMLInputElement.o'),('binding_HTMLInputElement',STAGE/'generated/LibWeb/Bindings/HTMLInputElement.cpp',ROOT/'build/ladybird-native-forms/binding_HTMLInputElement.o'),('TextInputBox',SITES/'source/Libraries/LibWeb/Layout/TextInputBox.cpp',None),('HTMLNumbers',SITES/'source/Libraries/LibWeb/HTML/Numbers.cpp',None),('NativeFonts',STAGE/'NativeFonts.cpp',ROOT/'build/ladybird-native-layout/objects/profile_NativeFonts.cpp.o'),('raster',HERE/'raster.c',SITES/'raster.o')]
+ jobs += [('HTMLInputElement',STAGE/'HTMLInputElement.cpp',ROOT/'build/ladybird-native-forms/HTMLInputElement.o'),('binding_HTMLInputElement',STAGE/'generated/LibWeb/Bindings/HTMLInputElement.cpp',ROOT/'build/ladybird-native-forms/binding_HTMLInputElement.o'),('TextInputBox',SITES/'source/Libraries/LibWeb/Layout/TextInputBox.cpp',None),('NativeFonts',STAGE/'NativeFonts.cpp',ROOT/'build/ladybird-native-layout/objects/profile_NativeFonts.cpp.o'),('raster',HERE/'raster.c',SITES/'raster.o')]
  before=fingerprint.begin(HERE,STAGE,inputs+[s for n,s,o in jobs]);replace={};outputs=[];deps=[]
  for name,source,old_object in jobs:
   target=STAGE/(name+'.o')

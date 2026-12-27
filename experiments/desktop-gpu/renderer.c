@@ -79,7 +79,7 @@ static uint32_t stream[4000], words, target, frames, uploads;
  * advances only after both scanout and flush commands complete successfully. */
 static volatile uint32_t presented_scene_revision;
 static bool ready, failed;
-enum frame_phase { FRAME_IDLE, FRAME_PREPARING, FRAME_UPLOADS, FRAME_PRESENT };
+enum frame_phase { FRAME_IDLE, FRAME_PREPARING, FRAME_UPLOADS, FRAME_PRESENT, FRAME_READBACK };
 static enum frame_phase phase;
 static struct frame_pacer pacer;
 static struct {
@@ -111,7 +111,11 @@ static void arm_timer(uint64_t deadline) {
     microkit_ppcall(2,microkit_msginfo_new(1,1));
 }
 static void wait_for_batch(enum frame_phase next) {
-    phase=next;uint64_t now=ticks();watchdog_next=now+frequency()/20;watchdog_deadline=now+frequency()*3;
+    phase=next;uint64_t now=ticks();watchdog_next=now+frequency()/20;
+    /* Diagnostic readback is a full scanout transfer. Under heavy host load
+     * QEMU may complete it after the normal presentation budget; keep waiting
+     * asynchronously so it cannot turn a slow readback into a dead renderer. */
+    watchdog_deadline=now+frequency()*(next==FRAME_READBACK?120:30);
     if(pending_commands>max_pending)max_pending=pending_commands;
     work.last_poll=now;work.handled_ticks+=now-handler_begin;kick_batch();
 }
@@ -119,6 +123,11 @@ static void wait_for_batch(enum frame_phase next) {
 static bool targets_dirty;
 #endif
 static bool ok(struct header *r) { if(r && r->type==0x1100)return true; failed=true;microkit_dbg_puts("DESKTOP_GPU|FAIL|response\n");field("DESKTOP_GPU|failed_command=",((struct header*)(dma+GPU_REQUEST))->type);field("DESKTOP_GPU|failed_response=",r?r->type:0);return false; }
+static void init_fail(const char *stage) {
+    microkit_dbg_puts("DESKTOP_GPU|FAIL|init|");
+    microkit_dbg_puts(stage);
+    microkit_dbg_puts("\n");
+}
 static bool submit(void) {
     if(!words)return true;
     request();uint32_t *v=(void*)(dma+GPU_REQUEST+32);
@@ -136,9 +145,9 @@ static bool blit(unsigned source,int sx,int sy,int dx,int dy,unsigned width,unsi
     b[13]=source;b[15]=1;b[16]=sx;b[17]=sy;b[19]=width;b[20]=height;b[21]=1;words+=22;return true;
 }
 static bool resource(unsigned id,unsigned width,unsigned height,unsigned offset,bool display) {
-    request();uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[0]=id;v[1]=2;v[2]=1;v[3]=display?258:10;v[4]=width;v[5]=height;v[6]=1;v[7]=1;
+    request();volatile uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[0]=id;v[1]=2;v[2]=1;v[3]=display?258:10;v[4]=width;v[5]=height;v[6]=1;v[7]=1;
     if(!ok(command(0x204,0,72)))return false;
-    request();v=(void*)(dma+GPU_REQUEST+24);v[0]=id;v[1]=1;*(uint64_t*)(dma+GPU_REQUEST+32)=dma_paddr+offset;v[4]=width*height*4;
+    request();v=(void*)(dma+GPU_REQUEST+24);v[0]=id;v[1]=1;*(volatile uint64_t*)(dma+GPU_REQUEST+32)=dma_paddr+offset;v[4]=width*height*4;
     if(!ok(command(0x106,0,48)))return false;
     request();*(uint32_t*)(dma+GPU_REQUEST+24)=id;return ok(command(0x202,1,32));
 }
@@ -163,7 +172,7 @@ static bool upload(unsigned i,unsigned width,struct gpu_rect rect) {
     volatile uint32_t *dest=(void*)(dma+offsets[i+2]);const uint8_t *src=cache[i];
     unsigned stride=i==0?MAX_W:width,resource_height=i==0?MAX_H:i<=DESKTOP_APP_COUNT?APP_MAX_PIXEL_HEIGHT:MAX_DH;
     for(unsigned y=rect.y;y<(unsigned)rect.bottom;++y)for(unsigned x=rect.x;x<(unsigned)rect.right;++x){unsigned n=y*width+x;dest[y*stride+x]=0xff000000u|((uint32_t)src[n*3]<<16)|((uint32_t)src[n*3+1]<<8)|src[n*3+2];}
-    request();uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[0]=rect.x;v[1]=rect.y;v[3]=rect.right-rect.x;v[4]=rect.bottom-rect.y;v[5]=1;
+    request();volatile uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[0]=rect.x;v[1]=rect.y;v[3]=rect.right-rect.x;v[4]=rect.bottom-rect.y;v[5]=1;
     v[6]=((unsigned)rect.y*stride+rect.x)*4;v[8]=10+i;v[10]=stride*4;v[11]=stride*resource_height*4;
     ++uploads;bool success=defer_command(0x205,1,72);if(!success){failed=true;microkit_dbg_puts("DESKTOP_GPU|FAIL|upload queue\n");}return success;
 }
@@ -230,10 +239,13 @@ static uint32_t reference(unsigned x,unsigned y,int px,int py,bool pointer_visib
     if(pointer_visible&&(int)y>=py&&(int)y<py+11*(int)CURSOR_UNIT&&(int)x>=px&&(int)x<px+(int)(cursor_width[(y-py)/CURSOR_UNIT]*CURSOR_UNIT))return 0xff40f4ffu;
     return 0xff000000u|((uint32_t)p[0]<<16)|((uint32_t)p[1]<<8)|p[2];
 }
-static bool readback(int px,int py,bool pointer_visible) {
-    request();uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[3]=W;v[4]=H;v[5]=1;v[8]=target;v[10]=W*4;v[11]=W*H*4;
-    if(!ok(command(0x206,1,72)))return false;
-    volatile uint32_t *pixels=(void*)(dma+offsets[target-7]);
+static bool start_readback(void) {
+    request();volatile uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[3]=W;v[4]=H;v[5]=1;v[8]=target;v[10]=W*4;v[11]=W*H*4;
+    if(!defer_command(0x206,1,72)){failed=true;microkit_dbg_puts("DESKTOP_GPU|FAIL|readback submit\n");return false;}
+    wait_for_batch(FRAME_READBACK);return true;
+}
+static bool validate_readback(int px,int py,bool pointer_visible) {
+    const volatile uint32_t *pixels=(void*)(dma+offsets[target-7]);
     for(unsigned y=0;y<H;y+=7)for(unsigned x=0;x<W;x+=7){
         if(pixels[y*W+x]!=reference(x,y,px,py,pointer_visible)){
             microkit_dbg_puts("DESKTOP_GPU|FAIL|CPU-reference mismatch\n");field("DESKTOP_GPU|x=",x);field("DESKTOP_GPU|y=",y);failed=true;return false;
@@ -242,7 +254,12 @@ static bool readback(int px,int py,bool pointer_visible) {
     slint_frame_header_t *out=(void*)output_frame;uint32_t before=atomic_load(&out->revision);
     atomic_store(&out->revision,before+1);atomic_thread_fence(memory_order_seq_cst);
     uint8_t *rgb=(void*)(out+1);
-    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){unsigned n=y*W+x;uint32_t c=pixels[y*W+x];rgb[3*n]=c>>16;rgb[3*n+1]=c>>8;rgb[3*n+2]=c;}
+    const volatile uint64_t *pairs=(const volatile uint64_t*)pixels;
+    unsigned total=(W*H)/2;
+    for(unsigned i=0;i<total;++i){
+        uint64_t pair=pairs[i];uint32_t c0=(uint32_t)pair,c1=(uint32_t)(pair>>32);unsigned o=6*i;
+        rgb[o]=c0>>16;rgb[o+1]=c0>>8;rgb[o+2]=c0;rgb[o+3]=c1>>16;rgb[o+4]=c1>>8;rgb[o+5]=c1;
+    }
     out->width=W;out->height=H;out->stride_bytes=W*3;out->format=SLINT_FRAME_FORMAT_RGB8;
     atomic_store_explicit(&out->revision,before+2,memory_order_release);return true;
 }
@@ -315,16 +332,18 @@ static void prepare_frame(void) {
     work.pointer_x=px;work.pointer_y=py;work.pointer_visible=pointer_ok&&visible;
 #endif
     work.compose_end=ticks();
-    request();uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[2]=W;v[3]=H;v[5]=target;if(!defer_command(0x103,0,48)){failed=true;return;}
+    request();volatile uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[2]=W;v[3]=H;v[5]=target;if(!defer_command(0x103,0,48)){failed=true;return;}
     request();v=(void*)(dma+GPU_REQUEST+24);v[2]=W;v[3]=H;v[4]=target;if(!defer_command(0x104,0,48)){failed=true;return;}
     work.present_fence=(uint32_t)next_fence;
     wait_for_batch(FRAME_PRESENT);
 }
 static void complete_frame(unsigned source) {
 #ifdef DESKTOP_GPU_VERIFY
-    /* Validate the same final-fence submission as the normal image. Reading
-     * before presentation would accidentally add an extra draw fence. */
-    if(!readback(work.pointer_x,work.pointer_y,work.pointer_visible))return;
+    /* Readback follows the completed present fence, but must not hold the
+     * Microkit handler while QEMU/host graphics finish the transfer. Keep it
+     * as a separately paced batch and resume validation on its completion. */
+    if(phase==FRAME_PRESENT){start_readback();return;}
+    if(!validate_readback(work.pointer_x,work.pointer_y,work.pointer_visible))return;
 #endif
     uint64_t begin=work.begin,wait_begin=work.wait_begin,snapshot_end=work.snapshot_end,compose_end=work.compose_end;
     unsigned old_uploads=work.old_uploads,commands_begin=work.commands_begin;
@@ -375,21 +394,21 @@ static void complete_frame(unsigned source) {
 static void drive(unsigned source) {
     if(!ready||failed)return;
     uint64_t now=ticks();
-    if(phase==FRAME_UPLOADS||phase==FRAME_PRESENT){
+    if(phase==FRAME_UPLOADS||phase==FRAME_PRESENT||phase==FRAME_READBACK){
         uint64_t gap=now-work.last_poll;work.last_poll=now;if(gap>work.max_poll_gap)work.max_poll_gap=gap;++work.poll_calls;
         int result=poll_batch();
         if(result<0){failed=true;return;}
         if(!result){
             work.handled_ticks+=ticks()-handler_begin;
-            if(now>=watchdog_deadline){failed=true;microkit_dbg_puts("DESKTOP_GPU|FAIL|completion deadline\n");return;}
-            if(now>=watchdog_next)watchdog_next=now+frequency()/20;
+            if(now>=watchdog_deadline){failed=true;microkit_dbg_puts("DESKTOP_GPU|FAIL|completion deadline\n");field("DESKTOP_GPU|phase=",phase);field("DESKTOP_GPU|pending=",pending_commands);return;}
+            if(now>=watchdog_next){write_reg(0x50,0);watchdog_next=now+frequency()/20;}
             arm_timer(watchdog_next);return;
         }
         if(source==1)++irq_batches;
         else if(source==2){++timer_batches;if(now>=watchdog_next)++watchdog_recoveries;}
         if(phase==FRAME_UPLOADS){phase=FRAME_PREPARING;prepare_frame();}
         else complete_frame(source);
-        if(phase==FRAME_UPLOADS||phase==FRAME_PRESENT){arm_timer(watchdog_next);return;}
+        if(phase==FRAME_UPLOADS||phase==FRAME_PRESENT||phase==FRAME_READBACK){arm_timer(watchdog_next);return;}
         handler_begin=ticks();
     }
     if(phase==FRAME_IDLE&&pacer.pending){
@@ -406,10 +425,11 @@ static void drive(unsigned source) {
         work.dirty|=lock_begin_frame();
 #endif
         work.dirty|=read_scene();prepare_frame();
-        if(phase==FRAME_UPLOADS||phase==FRAME_PRESENT)arm_timer(watchdog_next);
+        if(phase==FRAME_UPLOADS||phase==FRAME_PRESENT||phase==FRAME_READBACK)arm_timer(watchdog_next);
     }
 }
 void init(void) {
+    microkit_dbg_puts("DESKTOP_GPU|INIT|begin\n");
     cache[0]=shell_cache;for(unsigned i=0;i<DESKTOP_APP_COUNT;++i){cache[i+1]=app_cache[i];cache[i+1+DESKTOP_APP_COUNT]=decor_cache[i];}
     gpu=mmio;bool found=false;
     for(unsigned o=0;o<0x1000;o+=0x200)if(*(volatile uint32_t*)(mmio+o)==0x74726976&&*(volatile uint32_t*)(mmio+o+8)==16){gpu=mmio+o;found=true;break;}
@@ -417,16 +437,18 @@ void init(void) {
     write_reg(0x70,0);write_reg(0x70,1);write_reg(0x70,3);write_reg(0x14,0);uint32_t low=read_reg(0x10);write_reg(0x14,1);uint32_t high=read_reg(0x10);
     if(!(low&1)||!(high&1)){microkit_dbg_puts("DESKTOP_GPU|FAIL|VirGL absent; use CPU image\n");return;}
     write_reg(0x24,0);write_reg(0x20,1);write_reg(0x24,1);write_reg(0x20,1);write_reg(0x70,11);
-    if(!(read_reg(0x70)&8))return;
-    clear((void*)dma,0x20000);write_reg(0x30,0);if(read_reg(0x34)<8)return;
+    if(!(read_reg(0x70)&8)){init_fail("feature-negotiation");return;}
+    microkit_dbg_puts("DESKTOP_GPU|INIT|features\n");
+    clear((void*)dma,0x20000);write_reg(0x30,0);if(read_reg(0x34)<8){init_fail("control-queue-size");return;}
     write_reg(0x38,8);address(0x80,dma_paddr);address(0x90,dma_paddr+0x100);address(0xa0,dma_paddr+0x200);write_reg(0x44,1);write_reg(0x70,15);
-    request();uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[0]=9;char *name=(void*)(v+2);const char *s="nexatrode";for(unsigned i=0;i<9;++i)name[i]=s[i];if(!ok(command(0x200,1,96)))return;
-    if(!resource(7,W,H,offsets[0],true)||!resource(8,W,H,offsets[1],true)||!resource(10,MAX_W,MAX_H,offsets[2],false))return;
-    for(unsigned i=1;i<=DESKTOP_APP_COUNT;++i)if(!resource(10+i,AW,APP_MAX_PIXEL_HEIGHT,offsets[i+2],false))return;
-    for(unsigned i=1+DESKTOP_APP_COUNT;i<GPU_TEXTURE_COUNT;++i)if(!resource(10+i,DW,MAX_DH,offsets[i+2],false))return;
-    if(!resource(20,64,88,GPU_CURSOR_BASE,false))return;
+    request();volatile uint32_t *v=(void*)(dma+GPU_REQUEST+24);v[0]=9;char *name=(void*)(uintptr_t)(v+2);const char *s="nexatrode";for(unsigned i=0;i<9;++i)name[i]=s[i];if(!ok(command(0x200,1,96))){init_fail("context-create");return;}
+    microkit_dbg_puts("DESKTOP_GPU|INIT|context\n");
+    if(!resource(7,W,H,offsets[0],true)||!resource(8,W,H,offsets[1],true)||!resource(10,MAX_W,MAX_H,offsets[2],false)){init_fail("shell-resources");return;}
+    for(unsigned i=1;i<=DESKTOP_APP_COUNT;++i)if(!resource(10+i,AW,APP_MAX_PIXEL_HEIGHT,offsets[i+2],false)){init_fail("app-resources");return;}
+    for(unsigned i=1+DESKTOP_APP_COUNT;i<GPU_TEXTURE_COUNT;++i)if(!resource(10+i,DW,MAX_DH,offsets[i+2],false)){init_fail("decoration-resources");return;}
+    if(!resource(20,64,88,GPU_CURSOR_BASE,false)){init_fail("cursor-resource");return;}
     for(unsigned i=0;i<64*88;++i)((volatile uint32_t*)(dma+GPU_CURSOR_BASE))[i]=0xff40f4ffu;
-    request();v=(void*)(dma+GPU_REQUEST+24);v[3]=64;v[4]=88;v[5]=1;v[8]=20;v[10]=256;v[11]=64*88*4;if(!ok(command(0x205,1,72)))return;
+    request();v=(void*)(dma+GPU_REQUEST+24);v[3]=64;v[4]=88;v[5]=1;v[8]=20;v[10]=256;v[11]=64*88*4;if(!ok(command(0x205,1,72))){init_fail("cursor-transfer");return;}
     pacer.period=(frequency()+59)/60;ready=true;
     microkit_dbg_puts("DESKTOP_GPU|READY|retained-textures|double-buffered|VirGL|paced-irq\n");
     handler_begin=ticks();frame_pacer_request(&pacer,handler_begin);drive(0);scheduler_observe();

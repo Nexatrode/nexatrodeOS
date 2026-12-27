@@ -30,21 +30,44 @@ def compile_source(pair):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--source', type=Path, default=Path.home() / 'github/ladybird',
+                    help='Git checkout containing the pinned public Ladybird commit')
     denial = ap.add_mutually_exclusive_group()
     denial.add_argument('--denial-test', action='store_true')
     denial.add_argument('--named-property-denial-test', action='store_true')
     args = ap.parse_args()
     assert (STAGE / '.disposable-build').is_file()
-    subprocess.run(['python3', str(HERE / 'prepare.py')], check=True)
+    subprocess.run(['python3', str(HERE / 'prepare.py'), '--source', str(args.source)], check=True)
+    subprocess.run(['python3', str(HERE / 'generate.py')], check=True)
     generation = json.loads((STAGE / 'generation.json').read_text())
     for name, expected in generation['files'].items():
         assert sha(STAGE / 'generated' / name) == expected, f'Generated binding changed: {name}'
     assert sha(STAGE / 'host-tools/bin/BindingsGenerator') == generation['generator_sha256']
     overlay_files = {p.relative_to(STAGE / 'overlay').as_posix() for p in (STAGE / 'overlay').rglob('*') if p.is_file()}
     expected_overlay = {f'LibWeb/DOM/{name}.{ext}' for name in ('ExperimentalNode', 'ExperimentalDocument') for ext in ('h', 'idl')}
+    expected_overlay |= {
+        'LibSync/RWLock.h',
+        'LibCore/Timer.h',
+        'LibIPC/Transport.h',
+        'LibWeb/HTML/MessagePort.h',
+    }
     assert overlay_files == expected_overlay, 'Unexpected native header override'
-    for name in overlay_files:
+    for name in (f'LibWeb/DOM/{interface}.{extension}'
+                 for interface in ('ExperimentalNode', 'ExperimentalDocument')
+                 for extension in ('h', 'idl')):
         assert (STAGE / 'overlay' / name).read_bytes() == (HERE / Path(name).name).read_bytes(), name
+    assert (STAGE / 'overlay/LibSync/RWLock.h').read_bytes() == (HERE / 'native_rwlock.h').read_bytes()
+    assert (STAGE / 'overlay/LibCore/Timer.h').read_bytes() == (ROOT / 'experiments/ladybird-native-page/support/LibCore/Timer.h').read_bytes()
+    assert (STAGE / 'overlay/LibIPC/Transport.h').read_bytes() == (HERE / 'native_ipc_transport_forward.h').read_bytes()
+    message_port_source = (STAGE / 'source/Libraries/LibWeb/HTML/MessagePort.h').read_text()
+    message_port_source = message_port_source.replace('#include <LibCore/Socket.h>', '')
+    message_port_source = message_port_source.replace(
+        '#include <LibIPC/Transport.h>',
+        '#include <AK/OwnPtr.h>\n#include <LibIPC/Forward.h>',
+    )
+    assert (STAGE / 'overlay/LibWeb/HTML/MessagePort.h').read_text() == message_port_source
+    subprocess.run(['python3', str(HERE / 'platform_adapter_test.py')], check=True)
+    subprocess.run(['python3', str(HERE / 'compile.py')], check=True)
     web = ROOT / 'build/ladybird-native-web'
     baseline = json.loads((web / 'build.json').read_text())
     assert baseline['saved_data_used'] is baseline['storage'] is baseline['network'] is False

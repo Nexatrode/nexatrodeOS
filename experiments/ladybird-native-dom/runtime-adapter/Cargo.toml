@@ -1,0 +1,19 @@
+[package]
+name = "ladybird-nexatrode-runtime-adapter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "BSD-2-Clause"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+mobile = []
+browser-stack = []
+
+[dependencies]
+getrandom = { version = "=0.4.2", default-features = false }
+sel4 = { git = "https://github.com/seL4/rust-sel4", rev = "891b59622306e94ad428193838f0d6214bb5c7aa" }
+sel4-microkit = { git = "https://github.com/seL4/rust-sel4", rev = "891b59622306e94ad428193838f0d6214bb5c7aa" }

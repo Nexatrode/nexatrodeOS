@@ -4,7 +4,7 @@ import importlib.util,json,os,shutil,subprocess
 from pathlib import Path
 from prepare import ROOT,HERE,STAGE,sha
 
-def files(directory):return {str(p.relative_to(directory)):sha(p) for p in directory.rglob('*') if p.is_file() and '__pycache__' not in str(p) and '/target/' not in str(p)}
+def files(directory):return {str(p.relative_to(directory)):sha(p) for p in directory.rglob('*') if p.is_file() and p.name!='.DS_Store' and '__pycache__' not in p.parts and '/target/' not in str(p)}
 def main():
     base=ROOT/'build/ladybird-native-html-dom';m=json.loads((base/'build.json').read_text())
     for key in ('inputs','port_sources'):

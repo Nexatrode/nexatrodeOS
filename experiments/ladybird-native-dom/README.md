@@ -8,6 +8,11 @@ The upstream source revision is
 `162412c81a44f37b9aa5686a431c1c5b0f9dd31c`, read using `git archive` from
 `~/github/ladybird`. Uncommitted changes in that checkout are not build inputs.
 All staging and generated files live in `build/ladybird-native-dom`.
+See [`docs/ladybird-upstream-update.md`](../../docs/ladybird-upstream-update.md)
+for the port's update and compatibility-review procedure.
+To inspect a local upstream ref before changing the pin, run
+`python3 experiments/ladybird-native-dom/upstream_delta.py --source ~/github/ladybird --target origin/master`.
+It is read-only and does not fetch or update the source checkout.
 
 ## What runs natively
 
@@ -55,10 +60,16 @@ networking, storage, threads or general browser services are provided here.
 `Document` currently constructs a Page-backed style computer, font computer,
 font-face set, editing host, stylesheet and cursor timer, and registers with the
 HTML event loop. Its compile boundary also reaches socket and synchronization
-headers. Those are real porting work, not evidence that seL4 must become Linux.
-The next step is a genuine headless Page/PageClient and event-loop/service
-boundary, followed by actual Document/Element creation and substitution of the
-parser callbacks. Using fake constructors would conceal that work.
+headers. The native compile profile now gives `Document.cpp`, `Element.cpp`,
+`EventTarget.cpp`, `Node.cpp` and `PlatformObject.cpp` the real pinned upstream
+definitions while keeping LibIPC transport opaque and using a checked
+single-mutator `RWLock`. This does not implement `MessagePort` transport or
+inter-thread locking: those remain explicit porting work, not reasons to add a
+general POSIX layer. `Document.cpp` is compile-only and is not yet linked or
+executed. The next step is native message delivery and a real headless
+Page/PageClient boundary, followed by actual Document/Element creation and
+substitution of the parser callbacks. Using fake constructors would conceal
+that work.
 
 ## Build
 
@@ -71,6 +82,7 @@ does not read regular-VM installation metadata, saved disks or embedded keys.
 python3 experiments/ladybird-native-dom/prepare.py
 python3 experiments/ladybird-native-dom/host_tools.py
 python3 experiments/ladybird-native-dom/generate.py
+python3 experiments/ladybird-native-dom/platform_adapter_test.py
 python3 experiments/ladybird-native-dom/build.py
 python3 experiments/ladybird-native-dom/compose.py
 python3 tests/ladybird_dom_utm.py --template build/ladybird-native-web/config-positive.plist

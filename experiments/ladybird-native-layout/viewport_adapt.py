@@ -33,6 +33,7 @@ def main():
         'bool BrowsingContext::is_top_level() const',
         'GC::Ref<TraversableNavigable> BrowsingContext::top_level_traversable() const',
         'bool url_matches_about_blank(', 'bool url_matches_about_srcdoc(',
+        'SandboxingFlagSet determine_the_creation_sandboxing_flags(',
     ])
     bc+='''namespace Web::HTML {
 GC::Ref<BrowsingContext> BrowsingContext::create_native_layout_context(GC::Ref<Page> page,GC::Ref<DOM::Document> document) {
@@ -52,8 +53,26 @@ GC::Ref<BrowsingContext> BrowsingContext::create_native_layout_context(GC::Ref<P
         'void Navigable::initialize_navigable(',
         'GC::Ptr<BrowsingContext> Navigable::active_browsing_context()',
         'GC::Ptr<DOM::Document> Navigable::active_document() const',
+        'Vector<GC::Root<Navigable>> Navigable::child_navigables() const',
+        'void Navigable::remove_from_all_navigables()',
         'RefPtr<SessionHistoryEntry> Navigable::active_session_history_entry() const',
+        'RefPtr<SessionHistoryEntry> Navigable::current_session_history_entry() const',
+        'void Navigable::set_current_session_history_entry(',
+        'RefPtr<SessionHistoryEntry> Navigable::get_the_target_history_entry(',
+        'bool Navigable::allowed_by_sandboxing_to_navigate(',
+        'TargetSnapshotParams Navigable::snapshot_target_snapshot_params()',
+        'Optional<UniqueNodeID> Navigable::active_document_id() const',
+        'void Navigable::set_active_document(',
+        'void Navigable::set_ongoing_navigation(',
+        'Vector<NonnullRefPtr<SessionHistoryEntry>>& Navigable::get_session_history_entries() const',
+        'static void queue_async_scroll_operation_promise_resolution(',
+        'void Navigable::resolve_all_pending_async_scroll_operations()',
+        'void Navigable::clear_compositor_surface()',
+        'void Navigable::destroy_compositor_context()',
         'GC::Ptr<DOM::Document> Navigable::container_document() const',
+        'bool Navigable::is_focused() const',
+        'void Navigable::perform_scroll_of_viewport_scrolling_box(CSSPixelPoint new_position)',
+        'void Navigable::scroll_offset_did_change()',
     ])
     # No compositor service exists in this geometry-only fixture. Real cell
     # construction and all edge tracing remain; an unexpected service fails.
@@ -100,6 +119,12 @@ void Navigable::set_viewport_size(CSSPixelSize size,InvalidateDisplayList) {
         'TraversableNavigable::~TraversableNavigable() = default;',
         'void TraversableNavigable::visit_edges(',
         'bool TraversableNavigable::is_top_level_traversable() const',
+        # This is Ladybird's upstream HTML algorithm. Keep it in the native
+        # profile so browser UI code can reason about the real session-history
+        # entries even while the async traversal queue is being ported.
+        'Vector<int> TraversableNavigable::get_all_used_history_steps() const',
+        'TraversableNavigable::HistoryObjectLengthAndIndex TraversableNavigable::get_the_history_object_length_and_index(',
+        'int TraversableNavigable::get_the_used_step(',
     ])
     tr=tr.replace('visitor.visit(m_apply_history_step_state);','VERIFY(!m_apply_history_step_state);').replace('visitor.visit(m_paused_apply_history_step_state);','VERIFY(!m_paused_apply_history_step_state);')
     tr+='''namespace Web::HTML {

@@ -4,12 +4,14 @@ import hashlib,importlib.util,json,shutil,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
 STAGE=ROOT/'build/ladybird-native-document'
+sys.path.insert(0,str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_tool
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def main():
     previous=ROOT/'build/ladybird-native-page';m=json.loads((previous/'build.json').read_text())
     assert m['saved_data_used'] is m['storage'] is m['network'] is False
     for key in ('port_sources','inputs'):
-        for name,h in m[key].items():assert sha(Path(name))==h,name
+        for name,h in m[key].items():assert sha(resolve_pinned_tool(Path(name),h))==h,name
     assert not STAGE.exists() or (STAGE/'.disposable-build').is_file()
     STAGE.mkdir(exist_ok=True);(STAGE/'.disposable-build').touch()
     for name in ('source','generated','support'):
@@ -42,7 +44,8 @@ def main():
     if 'pub use core::net;' not in shim.read_text():shim.write_text(shim.read_text()+'\npub use core::net;\n')
     shutil.copyfile(ROOT/'build/ladybird-native-web/aarch64-nexatrode.json',STAGE/'aarch64-nexatrode.json')
     assets=STAGE/'assets';assets.mkdir(exist_ok=True)
-    shutil.copyfile(ROOT/'build/ladybird-native-dom/host-tools/Libraries/LibURL/PublicSuffixData.h',STAGE/'generated/LibURL/PublicSuffixData.h')
+    generated_url=STAGE/'generated/LibURL';generated_url.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(ROOT/'build/ladybird-native-dom/host-tools/Libraries/LibURL/PublicSuffixData.h',generated_url/'PublicSuffixData.h')
     for name in ('Roboto-Regular.ttf','Roboto-OFL.txt'):shutil.copyfile(ROOT/'experiments/slint-notes/assets/fonts'/name,assets/name)
     shutil.copyfile(HERE/'port-Cargo.lock',port/'Cargo.lock')
     subprocess.run(['cargo','+nightly-2026-09-25','metadata','--offline','--no-deps','--format-version','1','--manifest-path',str(port/'Cargo.toml')],stdout=subprocess.DEVNULL,check=True)

@@ -7,6 +7,9 @@ license = "BSD-2-Clause"
 
 [features]
 desktop-tcp = []
+worker-client = []
+csp-report = []
+fetch-body = []
 test-fixtures = ["nexatrode-guest-https/browser-test-ca"]
 
 [dependencies]

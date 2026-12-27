@@ -2,10 +2,22 @@
 #include "page_limits.h"
 #include <cassert>
 int main(){
+ assert(PageLimits::admit_text(0,0));
+ assert(PageLimits::admit_text(256*1024,PageLimits::text_node_code_units));
+ assert(!PageLimits::admit_text(0,PageLimits::text_node_code_units+1));
+ assert(PageLimits::admit_text(PageLimits::text_bytes-1,1));
+ assert(!PageLimits::admit_text(PageLimits::text_bytes,1));
+ assert(!PageLimits::admit_text(PageLimits::text_bytes+1,0));
+ assert(PageLimits::intersects_vertical_viewport(80,16,0,100,false));
+ assert(!PageLimits::intersects_vertical_viewport(120,16,0,100,false));
+ assert(PageLimits::intersects_vertical_viewport(120,16,100,100,false));
+ assert(!PageLimits::intersects_vertical_viewport(120,16,100,100,true));
+ assert(PageLimits::intersects_vertical_viewport(80,16,500,100,true));
  assert(PageLimits::admit(1,0,0,0,0,0));
  assert(PageLimits::admit(100,5000,10,4,0,5));
  assert(!PageLimits::admit(500,0,2,0,0,0));
- assert(!PageLimits::admit(1,65537,0,0,0,0));
+ assert(PageLimits::admit(1,512*1024,0,0,0,0));
+ assert(!PageLimits::admit(1,512*1024+1,0,0,0,0));
  assert(!PageLimits::admit(1,0,49,0,0,0));
  assert(!PageLimits::admit(1,0,0,49,0,0));
  for(unsigned kind=1;kind<=3;++kind)assert(!PageLimits::admit(1,0,0,0,kind,0));

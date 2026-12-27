@@ -1992,8 +1992,43 @@ auto ua=NativeCSS::matching(abstract_element,CascadeOrigin::UserAgent);
 Vector<ScopedMatchingRule> author_matches,ua_matches;
 for(auto const& rule:author)author_matches.append(ScopedMatchingRule{.rule=&rule});
 for(auto const& rule:ua)ua_matches.append(ScopedMatchingRule{.rule=&rule});
+auto old_custom_property_data=abstract_element.custom_property_data();
+OrderedHashMap<FlyString,StyleProperty> custom_properties;
+cascade_custom_properties(abstract_element,author_matches,custom_properties);
+RefPtr<CustomPropertyData const> parent_data;
+auto inherit_from=abstract_element.element_to_inherit_style_from();
+if(inherit_from.has_value())parent_data=inheritable_custom_property_data(*inherit_from);
+OrderedHashMap<FlyString,StyleProperty> own_custom_properties;
+for(auto& [name,property]:custom_properties) {
+    if(parent_data) {
+        auto const* inherited=parent_data->get(name);
+        if(inherited && inherited->value.ptr()==property.value.ptr())continue;
+    }
+    own_custom_properties.set(name,move(property));
+}
+if(own_custom_properties.is_empty())abstract_element.set_custom_property_data(move(parent_data));
+else abstract_element.set_custom_property_data(CustomPropertyData::create(move(own_custom_properties),move(parent_data)));
+if(did_change_custom_properties.has_value())did_change_custom_properties.value()=old_custom_property_data.ptr()!=abstract_element.custom_property_data().ptr();
 auto cascade=document().heap().allocate<CascadedProperties>();
 cascade_declarations(cascade,abstract_element,ua_matches,CascadeOrigin::UserAgent,Important::No,{});
+if (!abstract_element.pseudo_element().has_value()) {
+    auto& element = abstract_element.element();
+    Vector<StyleProperty> presentational_hint_properties;
+    // Presentational hints participate after UA normal rules and before author
+    // rules in the author-presentational-hint cascade origin.
+    element.apply_presentational_hints(presentational_hint_properties);
+    if (element.supports_dimension_attributes()) {
+        auto const& dimension_source = is<HTML::HTMLImageElement>(element)
+            ? static_cast<HTML::HTMLImageElement const&>(element).dimension_attribute_source()
+            : element;
+        collect_dimension_attribute(presentational_hint_properties, dimension_source, HTML::AttributeNames::width, PropertyID::Width);
+        collect_dimension_attribute(presentational_hint_properties, dimension_source, HTML::AttributeNames::height, PropertyID::Height);
+    }
+    if (!presentational_hint_properties.is_empty()) {
+        apply_property_list_to_cascade(*cascade, abstract_element, presentational_hint_properties,
+            CascadeOrigin::AuthorPresentationalHint, Important::No, {}, nullptr, nullptr, BypassPseudoElementPropertyWhitelist::No);
+    }
+}
 cascade_declarations(cascade,abstract_element,author_matches,CascadeOrigin::Author,Important::No,{});
 cascade_declarations(cascade,abstract_element,author_matches,CascadeOrigin::Author,Important::Yes,{});
 cascade_declarations(cascade,abstract_element,ua_matches,CascadeOrigin::UserAgent,Important::Yes,{});
@@ -2019,9 +2054,96 @@ static bool is_monospace(StyleValue const& value)
 //       https://manishearth.github.io/blog/2017/08/10/font-size-an-unexpectedly-complex-css-property/
 RefPtr<StyleValue const> StyleComputer::recascade_font_size_if_needed(DOM::AbstractElement abstract_element, CascadedProperties& cascaded_properties, bool& depends_on_viewport_metrics) const
 {
-auto family=cascaded_properties.property(PropertyID::FontFamily);
-if(family && is_monospace(*family))NativePage::fail("Monospace fonts are not supported in this profile");
-return nullptr;
+    // Check for `font-family: monospace`. Note that `font-family: monospace, AnythingElse` does not trigger this path.
+    // Some CSS frameworks use `font-family: monospace, monospace` to work around this behavior.
+    auto font_family_value = cascaded_properties.property(CSS::PropertyID::FontFamily);
+    if (!font_family_value || !is_monospace(*font_family_value))
+        return nullptr;
+
+    // FIXME: This should be configurable.
+    constexpr CSSPixels default_monospace_font_size_in_px = 13;
+    static auto monospace_font_family_name = Platform::FontPlugin::the().generic_font_name(Platform::GenericFont::Monospace, 400, 0);
+    static auto monospace_font = Gfx::FontDatabase::the().get(monospace_font_family_name, default_monospace_font_size_in_px * 0.75f, 400, Gfx::FontWidth::Normal, 0);
+
+    // Reconstruct the line of ancestor elements we need to inherit style from, and then do the cascade again
+    // but only for the font-size property.
+    GC::ConservativeVector<DOM::AbstractElement> ancestors;
+    for (auto ancestor = abstract_element.element_to_inherit_style_from(); ancestor.has_value(); ancestor = ancestor->element_to_inherit_style_from())
+        ancestors.append(*ancestor);
+
+    NonnullRefPtr<StyleValue const> new_font_size = CSS::LengthStyleValue::create(CSS::Length::make_px(default_monospace_font_size_in_px));
+    CSSPixels current_size_in_px = default_monospace_font_size_in_px;
+    bool current_size_depends_on_viewport_metrics = false;
+
+    for (auto& ancestor : ancestors.in_reverse()) {
+        auto ancestor_computed_properties = ancestor.computed_properties();
+        if (!ancestor_computed_properties)
+            continue;
+        auto font_size_value = ancestor_computed_properties->raw_cascaded_font_size();
+
+        if (!font_size_value)
+            continue;
+        if (font_size_value->is_initial() || font_size_value->is_unset()) {
+            current_size_in_px = default_monospace_font_size_in_px;
+            current_size_depends_on_viewport_metrics = false;
+            continue;
+        }
+        if (font_size_value->is_inherit()) {
+            // Do nothing.
+            continue;
+        }
+
+        if (auto absolute_size = keyword_to_absolute_size(font_size_value->to_keyword()); absolute_size.has_value()) {
+            current_size_in_px = absolute_size_mapping(absolute_size.value(), default_monospace_font_size_in_px);
+            current_size_depends_on_viewport_metrics = false;
+            continue;
+        }
+
+        if (auto relative_size = keyword_to_relative_size(font_size_value->to_keyword()); relative_size.has_value()) {
+            current_size_in_px = relative_size_mapping(relative_size.value(), current_size_in_px);
+            continue;
+        }
+
+        // FIXME: Resolve `font-size: math`
+        if (font_size_value->to_keyword() == Keyword::Math) {
+            continue;
+        }
+
+        if (font_size_value->is_percentage()) {
+            current_size_in_px = CSSPixels::nearest_value_for(font_size_value->as_percentage().percentage().as_fraction() * current_size_in_px);
+            continue;
+        }
+
+        if (font_size_value->is_calculated()) {
+            dbgln("FIXME: Support calc() when time-traveling for monospace font-size");
+            continue;
+        }
+
+        VERIFY(font_size_value->is_length());
+
+        bool inherited_font_metrics_depend_on_viewport_metrics = false;
+        auto inherited_line_height = ancestor.element_to_inherit_style_from()
+                                         .map([&](auto&& parent_element) {
+                                             inherited_font_metrics_depend_on_viewport_metrics = parent_element.computed_properties()->font_metrics_depend_on_viewport_metrics();
+                                             return parent_element.computed_properties()->line_height();
+                                         })
+                                         .value_or(InitialValues::line_height());
+
+        bool did_resolve_viewport_relative_length = false;
+        Length::ResolutionContext resolution_context {
+            .viewport_rect = viewport_rect(),
+            .font_metrics = { current_size_in_px, monospace_font->with_size(current_size_in_px * 0.75f)->pixel_metrics(), inherited_line_height },
+            .root_font_metrics = m_root_element_font_metrics,
+            .font_metrics_depend_on_viewport_metrics = current_size_depends_on_viewport_metrics || inherited_font_metrics_depend_on_viewport_metrics,
+            .root_font_metrics_depend_on_viewport_metrics = m_root_element_font_metrics_depend_on_viewport_metrics,
+        };
+        resolution_context.set_did_resolve_viewport_relative_length(did_resolve_viewport_relative_length);
+        current_size_in_px = font_size_value->as_length().length().to_px(resolution_context);
+        current_size_depends_on_viewport_metrics = did_resolve_viewport_relative_length;
+    };
+
+    depends_on_viewport_metrics = current_size_depends_on_viewport_metrics;
+    return CSS::LengthStyleValue::create(CSS::Length::make_px(current_size_in_px));
 }
 
 GC::Ref<ComputedProperties> StyleComputer::compute_properties(DOM::AbstractElement abstract_element, CascadedProperties& cascaded_properties) const
@@ -2277,7 +2399,32 @@ NonnullRefPtr<StyleValue const> StyleComputer::compute_value_of_custom_property(
 
 void StyleComputer::compute_custom_properties(ComputedProperties&, DOM::AbstractElement abstract_element) const
 {
-VERIFY(!abstract_element.custom_property_data());
+    auto data=abstract_element.custom_property_data();
+    if(!data)return;
+
+    auto inherit_from=abstract_element.element_to_inherit_style_from();
+    if(inherit_from.has_value() && inherit_from->custom_property_data().ptr()==data.ptr())return;
+    if(data->own_values().is_empty())return;
+
+    RefPtr<CustomPropertyData const> parent_data;
+    if(inherit_from.has_value())parent_data=inheritable_custom_property_data(*inherit_from);
+
+    OrderedHashMap<FlyString,StyleProperty> resolved_own;
+    for(auto const& [name,style_property]:data->own_values()) {
+        auto resolved_value=compute_value_of_custom_property(abstract_element,name);
+        if(parent_data) {
+            auto const* parent_property=parent_data->get(name);
+            if(parent_property && resolved_value->equals(*parent_property->value))continue;
+        }
+        resolved_own.set(name,StyleProperty{.important=style_property.important,.property_id=style_property.property_id,.value=move(resolved_value)});
+    }
+
+    if(resolved_own.is_empty() && parent_data) {
+        abstract_element.set_custom_property_data(move(parent_data));
+        return;
+    }
+
+    abstract_element.set_custom_property_data(CustomPropertyData::create(move(resolved_own),parent_data?move(parent_data):data->parent()));
 }
 
 static CSSPixels line_width_keyword_to_css_pixels(Keyword keyword)

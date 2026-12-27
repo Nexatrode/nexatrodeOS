@@ -3,6 +3,9 @@
 import contextlib,hashlib,http.server,importlib.util,json,os,socket,ssl,subprocess,threading,time
 from pathlib import Path
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parents[1]
+_slow_response_release=None
+def release_slow_response():
+ if _slow_response_release is not None:_slow_response_release.set()
 def prepare(stage):
  def run(cmd,log):
   with open(log,'w') as out:subprocess.run(list(map(str,cmd)),stdout=out,stderr=subprocess.STDOUT,check=True)
@@ -43,7 +46,9 @@ def routes(port=443):
  return content
 @contextlib.contextmanager
 def serving(stage):
+ global _slow_response_release
  cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port']);replacement=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[]
+ _slow_response_release=threading.Event()
  class Handler(http.server.BaseHTTPRequestHandler):
   protocol_version='HTTP/1.1'
   def log_message(self,*args):pass
@@ -53,7 +58,7 @@ def serving(stage):
    path=self.path.split('?',1)[0];status=200;headers={}
    if path=='/replace-slow.html':replacement.clear();replacement.wait(20);path='/index.html'
    if path=='/index.html':replacement.set()
-   if path=='/slow.html':time.sleep(3);path='/index.html'
+   if path=='/slow.html':_slow_response_release.wait(30);path='/index.html'
    if path=='/slow.css':time.sleep(3);path='/style.css'
    if path in ('/redirect','/cross','/downgrade','/loop'):
     status=302;headers['Location']={'/redirect':'/index.html','/cross':f'https://10.0.2.2:{cfg["bad_port"]}/index.html','/downgrade':f'http://10.0.2.2:{cfg["good_port"]}/index.html','/loop':'/loop'}[path];mime,body='text/plain',b'redirect'
@@ -75,5 +80,6 @@ def serving(stage):
   yield cfg
  finally:
   replacement.set()
+  _slow_response_release.set();_slow_response_release=None
   for s in servers:s.shutdown();s.server_close()
   for t in threads:t.join(timeout=2)

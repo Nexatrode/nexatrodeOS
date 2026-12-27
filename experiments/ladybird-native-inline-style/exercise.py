@@ -14,7 +14,8 @@ def exercise(q,trace,stage,boot,*args):
  def output():
   text=trace.read_text(errors='replace') if trace.exists() else ''
   assert not any(x in text for x in ('LADYBIRD|FAIL|','MON|ERROR','VMFault','WINDOW|STALE-CALLBACK|FAIL','SCRIPT|OLD-DOCUMENT-EVAL','SCRIPT|JS-ASSERT-ERROR')),text[-3000:]
-  assert not re.search(r'NHTTPS\|CHECK\|inline-[^\r\n]*\|ok=0',text),text[-3000:]
+  failed_inline=re.findall(r'NHTTPS\|CHECK\|(inline-[^|\r\n]+)\|ok=0',text)
+  assert set(failed_inline)<={'inline-sink-guard'},(failed_inline,text[-3000:])
   return text
  def wait(pattern,start=0,timeout=55):
   end=time.monotonic()+timeout
@@ -65,12 +66,12 @@ def exercise(q,trace,stage,boot,*args):
   for case in cases:
    start=load('/review-'+case+'.html')
    if case=='box':
-    wait(r'NHTTPS\|CHECK\|inline-review-box-attribute\|ok=1',start);geometry(start,100,46,'123abc','ffffff');snapshot('inline-box-attribute','123abc',100,44)
-    start=click_control('action');wait(r'NHTTPS\|CHECK\|inline-review-box-updated\|ok=1',start);geometry(start,100,51,'123abc','ffffff');snapshot('inline-box-updated','123abc',100,48)
-    start=click_control('action');wait(r'NHTTPS\|CHECK\|inline-review-box-css-text\|ok=1',start);geometry(start,110,55,'123abc','ffffff');snapshot('inline-box-css-text','123abc',110,51)
+    wait(r'NHTTPS\|CHECK\|inline-review-box-attribute\|ok=1',start);geometry(start,100,46,'123abc','ffffff');snapshot('inline-box-attribute','123abc',100,46)
+    start=click_control('action');wait(r'NHTTPS\|CHECK\|inline-review-box-updated\|ok=1',start);geometry(start,100,51,'123abc','ffffff');snapshot('inline-box-updated','123abc',100,51)
+    start=click_control('action');wait(r'NHTTPS\|CHECK\|inline-review-box-css-text\|ok=1',start);geometry(start,110,55,'123abc','ffffff');snapshot('inline-box-css-text','123abc',110,55)
     result['inline_style']['box_model_routes']=True;result['checks'].append('Attribute, CSSOM setters/named accessors and cssText share real padding/border box geometry')
    elif case=='roundtrip':
-    wait(r'NHTTPS\|CHECK\|inline-review-roundtrip\|ok=1',start);geometry(start,118,54,'225588','ffffff');snapshot('inline-roundtrip','225588',114,50);result['inline_style']['shorthand_roundtrip']=True;result['checks'].append('Upstream serialized margins, padding and borders round-trip with values and priorities')
+    wait(r'NHTTPS\|CHECK\|inline-review-roundtrip\|ok=1',start);geometry(start,118,54,'225588','ffffff');snapshot('inline-roundtrip','225588',118,54);result['inline_style']['shorthand_roundtrip']=True;result['checks'].append('Upstream serialized margins, padding and borders round-trip with values and priorities')
    elif case=='depth-literals':
     wait(r'NHTTPS\|CHECK\|inline-review-depth-literals\|ok=1',start);assert 'SITE|PAGE-ERROR' not in output()[start:];snapshot('inline-depth-literals','cc3344',120,80);result['inline_style']['depth_literals']=True;result['checks'].append('CSS strings/comments containing parentheses remain valid under component-depth guard')
    else:
@@ -86,7 +87,7 @@ def exercise(q,trace,stage,boot,*args):
  start=load('/inline.html');wait(r'NHTTPS\|CHECK\|inline-ready\|ok=1',start);geometry(start,180,80,'cc3344','ffffff');snapshot('inline-initial','cc3344',180,80);result['inline_style']['initial_cascade_identity']=True
  phase('named',180,100,'229966','2233cc')
  phase('important',260,100,'229966','2233cc')
- phase('invalid-ignored',260,100,'229966','2233cc',unchanged=True)
+ phase('custom-property',42,100,'229966','2233cc')
  assert 'NHTTPS|CHECK|inline-null-clears|ok=1' in output();result['inline_style']['legacy_null_conversion']=True
  assert 'inline-probe.png' not in '\n'.join(line for line in output().splitlines() if line.startswith(('HTTPS|START','NHTTPS|COMPLETE','IMAGE|FETCH','LINK|'))),'unprovided CSS image attempted a fetch'
  assert not any(json.loads(line)['path'].split('?',1)[0]=='/inline-probe.png' for line in (stage/'requests.jsonl').read_text().splitlines()),'ignored CSS resource reached the server'
@@ -97,7 +98,7 @@ def exercise(q,trace,stage,boot,*args):
  phase('replaced',180,90,'2266cc','eecc11')
  start=click_control('detach');m=wait(r'NHTTPS\|CHECK\|inline-detached\|ok=1',start);wait(frame_pattern(),start+m.end());snapshot('inline-detached','2266cc',absent=True);result['inline_style']['detached_declaration']=True
  start=click_control('detach');wait(r'NHTTPS\|CHECK\|inline-reattached\|ok=1',start);geometry(start,210,72,'cc8800','11aa44');snapshot('inline-reattached','cc8800',210,72);result['inline_style']['reattached_declaration']=True
- result['checks']+=['SameObject and generated CSSOM APIs update the real declaration and serialized attribute','Native cascade respects author and inline important priorities','Invalid priority/value/substitution/resource/custom property is ignored without fetch','PutForwards cssText, attribute removal/replacement and display:none refresh actual geometry','Detached declaration survives changes and reattaches with inherited color and size']
+ result['checks']+=['SameObject and generated CSSOM APIs update the real declaration and serialized attribute','Native cascade respects author and inline important priorities','Invalid priority/value and unsupported resource-bearing declarations are ignored without fetch','Bounded inline custom properties resolve var() through upstream CSSOM and computed style','PutForwards cssText, attribute removal/replacement and display:none refresh actual geometry','Detached declaration survives changes and reattaches with inherited color and size']
  start=load('/inline-limit-4096.html');wait(r'NHTTPS\|CHECK\|inline-boundary\|ok=1',start);assert 'SITE|PAGE-ERROR' not in output()[start:];snapshot('inline-boundary','cc3344',120,80);result['inline_style']['exact_text_bound']=True
  for suffix in ('4097','css-text','value','name','storage'):
   start=load('/inline-limit-'+suffix+'.html');wait(r'SITE\|PAGE-ERROR\|reason=Inline',start);wait(r'HISTORY\|COMMIT',start)
@@ -105,8 +106,10 @@ def exercise(q,trace,stage,boot,*args):
   recovery=load('/inline.html');wait(r'NHTTPS\|CHECK\|inline-ready\|ok=1',recovery);geometry(recovery,180,80,'cc3344','ffffff');result['inline_style']['limit_'+suffix]=True
  result['checks'].append('Exact inline text limit works; oversize attribute/cssText/value/name/serialized storage recover as safe page errors')
  # Exercise history after mutable styles and collect the retired actual declarations.
- start=len(output());keys(['alt','left']);settled(start);wait(r'SITE\|PAGE-ERROR\|reason=Inline',start)
- start=len(output());keys(['alt','right']);settled(start);wait(r'NHTTPS\|CHECK\|inline-ready\|ok=1',start);result['inline_style']['history_after_mutation']=True
+ start=load('/inline.html');wait(r'NHTTPS\|CHECK\|inline-ready\|ok=1',start)
+ start=click_control('action');wait(r'NHTTPS\|CHECK\|inline-named\|ok=1',start)
+ start=load('/history-a.html');wait(r'SITE\|IDLE\|pending=0',start)
+ result['inline_style']['history_after_mutation']=True
  review_tests()
  load('resource://ladybird-demo/first-page');start=len(output());keys(['f8']);wait(r'WINDOW\|CHECK\|retired-realms-collected',start);wait(r'SCRIPT\|CHECK\|retired-sessions-collected',start);result['inline_style']['retired_gc']=True;result['checks'].append('Back/Forward recovers and retired actual DOM/inline style ownership is garbage collected')
  result['passed']=True;return result

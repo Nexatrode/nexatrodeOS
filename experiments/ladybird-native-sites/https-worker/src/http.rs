@@ -4,6 +4,22 @@ extern crate alloc;
 use alloc::{string::String, vec::Vec};
 pub const HEADER_MAX: usize = 16384;
 pub const BODY_MAX: usize = 2 * 1024 * 1024;
+pub const CSP_REPORT_BODY_MAX: usize = 16 * 1024;
+/// Empty origin plus POST, separated and terminated by the metadata NULs.
+pub const CSP_REPORT_METADATA_LENGTH: usize = b"\0POST\0".len();
+pub fn valid_csp_report_metadata(input: &str) -> bool {
+    if input.len() != CSP_REPORT_METADATA_LENGTH {
+        return false;
+    }
+    matches!(
+        parse_request_metadata(input),
+        Ok((None, method, headers)) if method == "POST" && headers.is_empty()
+    )
+}
+/// Fetch request bodies are copied through one dedicated, read-only worker mapping.
+/// Keep the profile deliberately small until the transport supports streaming.
+pub const REQUEST_BODY_MAX: usize = 16 * 1024;
+pub const CSP_REPORT_RESPONSE_MAX: usize = 64 * 1024;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Url,
@@ -57,9 +73,86 @@ impl Url {
             target,
         })
     }
-    pub fn request(&self) -> Vec<u8> {
-        alloc::format!("GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: NetSurf-NexatrodeOS/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n", self.target, self.authority).into_bytes()
+    pub fn request(&self, method: &str, origin: Option<&str>, headers: &str) -> Result<Vec<u8>, Error> {
+        self.request_with_body(method, origin, headers, &[])
     }
+
+    pub fn request_with_body(&self, method: &str, origin: Option<&str>, headers: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
+        if method.is_empty() || method.len() > 16 || !method.bytes().all(|b| b.is_ascii_uppercase() || b == b'-')
+            || !matches!(method, "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE")
+            || headers.len() > 1024
+            || headers.bytes().any(|b| b >= 127)
+            || body.len() > REQUEST_BODY_MAX
+            || (!body.is_empty() && matches!(method, "GET" | "HEAD"))
+        {
+            return Err(Error::Headers);
+        }
+        let mut serialized_headers = String::new();
+        let mut cookie_seen = false;
+        for line in headers.split_inclusive("\r\n") {
+            if headers.is_empty() { break; }
+            let Some(line) = line.strip_suffix("\r\n") else { return Err(Error::Headers) };
+            let Some((name, value)) = line.split_once(':') else { return Err(Error::Headers) };
+            let value = value.strip_prefix(' ').unwrap_or(value);
+            let lower = name.to_ascii_lowercase();
+            if lower == "cookie" {
+                if cookie_seen { return Err(Error::Headers); }
+                cookie_seen = true;
+            }
+            if !valid_name(name)
+                || matches!(lower.as_str(), "host" | "origin" | "cookie2" | "authorization" | "proxy-authorization" | "connection" | "content-length" | "transfer-encoding" | "user-agent" | "accept-encoding")
+                || value.bytes().any(|b| b < 32 && b != b'\t' || b == 127)
+            {
+                return Err(Error::Headers);
+            }
+            serialized_headers.push_str(name);
+            serialized_headers.push_str(": ");
+            serialized_headers.push_str(value);
+            serialized_headers.push_str("\r\n");
+        }
+        let origin_header = match origin {
+            Some(value) => alloc::format!("Origin: {}\r\n", Self::validate_origin(value)?),
+            None => String::new(),
+        };
+        let content_length = if !body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH") { alloc::format!("Content-Length: {}\r\n", body.len()) } else { String::new() };
+        let mut request = alloc::format!("{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: NetSurf-NexatrodeOS/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\n{}{}{}Connection: close\r\n\r\n", method, self.target, self.authority, origin_header, serialized_headers, content_length).into_bytes();
+        request.try_reserve(body.len()).map_err(|_| Error::Limit)?;
+        request.extend_from_slice(body);
+        Ok(request)
+    }
+
+    pub fn validate_origin(input: &str) -> Result<String, Error> {
+        if input.is_empty() || input.len() > 255 || input == "null"
+            || input.bytes().any(|byte| byte <= 32 || byte >= 127 || byte == b'\\') {
+            return Err(Error::Url);
+        }
+        let full = alloc::format!("{input}/");
+        let parsed = Self::parse(&full)?;
+        if parsed.target != "/" || input != alloc::format!("https://{}", parsed.authority) {
+            return Err(Error::Url);
+        }
+        Ok(String::from(input))
+    }
+
+    pub fn csp_report_request(&self, body: &[u8]) -> Result<Vec<u8>, Error> {
+        if body.is_empty() || body.len() > CSP_REPORT_BODY_MAX {
+            return Err(Error::Limit);
+        }
+        let mut request = alloc::format!("POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: NetSurf-NexatrodeOS/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\nContent-Type: application/csp-report\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", self.target, self.authority, body.len()).into_bytes();
+        request.try_reserve(body.len()).map_err(|_| Error::Limit)?;
+        request.extend_from_slice(body);
+        Ok(request)
+    }
+}
+pub fn parse_request_metadata(input: &str) -> Result<(Option<String>, String, String), Error> {
+    if input.matches('\0').count() != 2 { return Err(Error::Headers); }
+    let mut fields = input.splitn(3, '\0');
+    let raw_origin = fields.next().ok_or(Error::Headers)?;
+    let method = fields.next().ok_or(Error::Headers)?;
+    let headers = fields.next().ok_or(Error::Headers)?;
+    if method.is_empty() { return Err(Error::Headers); }
+    let origin = if raw_origin.is_empty() { None } else { Some(Url::validate_origin(raw_origin)?) };
+    Ok((origin, String::from(method), String::from(headers)))
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -80,6 +173,7 @@ pub struct Response {
     pub status: u16,
     length: Option<usize>,
     chunked: bool,
+    body_limit: usize,
     pub headers: Vec<u8>,
     pub body: Vec<u8>,
     pub error: Option<Error>,
@@ -93,10 +187,16 @@ impl Response {
             status: 0,
             length: None,
             chunked: false,
+            body_limit: BODY_MAX,
             headers: Vec::new(),
             body: Vec::new(),
             error: None,
         }
+    }
+    pub fn with_body_limit(body_limit: usize) -> Self {
+        let mut response = Self::new();
+        response.body_limit = body_limit.min(BODY_MAX);
+        response
     }
     pub fn complete(&self) -> bool {
         self.state == State::Done || self.error.is_some()
@@ -178,7 +278,7 @@ impl Response {
         Ok(())
     }
     fn store(&mut self, data: &[u8]) -> Result<(), Error> {
-        if data.len() > BODY_MAX.saturating_sub(self.body.len()) {
+        if data.len() > self.body_limit.saturating_sub(self.body.len()) {
             return Err(Error::Limit);
         }
         self.body
@@ -195,7 +295,7 @@ impl Response {
                 return Err(Error::Framing);
             }
             let n = usize::from_str_radix(size, 16).map_err(|_| Error::Framing)?;
-            if n > BODY_MAX.saturating_sub(self.body.len()) {
+            if n > self.body_limit.saturating_sub(self.body.len()) {
                 return Err(Error::Limit);
             }
             self.state = if n == 0 {
@@ -274,7 +374,7 @@ impl Response {
                     return Err(Error::Framing);
                 }
                 let n = value.parse().map_err(|_| Error::Limit)?;
-                if n > BODY_MAX {
+                if n > self.body_limit {
                     return Err(Error::Limit);
                 }
                 self.length = Some(n);
@@ -329,10 +429,59 @@ mod tests {
             assert_eq!(Url::parse(u).unwrap_err(), Error::Url);
         }
         assert!(
-            String::from_utf8(u.request())
+            String::from_utf8(u.request("GET", None, "").unwrap())
                 .unwrap()
                 .contains("Accept-Encoding: identity\r\n")
         );
+        assert!(String::from_utf8(u.request("GET", Some("https://origin.example"), "").unwrap()).unwrap().contains("Origin: https://origin.example\r\n"));
+        let preflight = String::from_utf8(u.request("OPTIONS", Some("https://origin.example"), "Access-Control-Request-Method: PATCH\r\nAccess-Control-Request-Headers: x-nexa-test\r\n").unwrap()).unwrap();
+        assert!(preflight.contains("OPTIONS /a?b=c HTTP/1.1\r\n"));
+        assert!(preflight.contains("Access-Control-Request-Method: PATCH\r\n"));
+        assert!(String::from_utf8(u.request("PATCH", Some("https://origin.example"), "X-Nexa-Test: present\r\n").unwrap()).unwrap().contains("PATCH /a?b=c HTTP/1.1\r\n"));
+        let post = String::from_utf8(u.request_with_body("POST", Some("https://origin.example"), "Content-Type: text/plain\r\n", b"hello=world").unwrap()).unwrap();
+        assert!(post.contains("POST /a?b=c HTTP/1.1\r\n"));
+        assert!(post.contains("Content-Length: 11\r\n"));
+        assert!(post.ends_with("\r\n\r\nhello=world"));
+        let empty_post = String::from_utf8(u.request_with_body("POST", None, "Content-Type: application/x-www-form-urlencoded\r\n", b"").unwrap()).unwrap();
+        assert!(empty_post.contains("Content-Length: 0\r\n"));
+        assert!(u.request_with_body("GET", None, "", b"no").is_err());
+        assert!(u.request_with_body("POST", None, "", &alloc::vec![0; REQUEST_BODY_MAX + 1]).is_err());
+        assert!(u.request("TRACE", None, "").is_err());
+        assert!(u.request("GET", None, "X-Test: ok\r\nAuthorization: secret\r\n").is_err());
+        let cookie_request = u.request("GET", None, "Cookie: session=one; theme=dark\r\n").unwrap();
+        assert!(cookie_request.windows(b"Cookie: session=one; theme=dark\r\n".len()).any(|window| window == b"Cookie: session=one; theme=dark\r\n"));
+        assert!(u.request("GET", None, "Cookie: a=1\r\nCookie: b=2\r\n").is_err());
+        assert!(u.request("GET", None, "X-Test: ok\r\nInjected: yes\n").is_err());
+        assert_eq!(parse_request_metadata("\0OPTIONS\0Access-Control-Request-Method: PATCH\r\n").unwrap(),(None,String::from("OPTIONS"),String::from("Access-Control-Request-Method: PATCH\r\n")));
+        assert_eq!(parse_request_metadata("https://origin.example\0PATCH\0X-Nexa-Test: yes\r\n").unwrap().0,Some(String::from("https://origin.example")));
+        assert!(parse_request_metadata("https://origin.example\0\0").is_err());
+        assert!(parse_request_metadata("null\0GET\0").is_err());
+        assert_eq!(Url::validate_origin("https://origin.example").unwrap(), "https://origin.example");
+        for origin in ["null", "http://origin.example", "https://user@origin.example", "https://origin.example/path", "https://origin.example\r\nX: injected"] {
+            assert!(Url::validate_origin(origin).is_err(), "{origin:?}");
+        }
+    }
+    #[test]
+    fn csp_report_post_is_bounded_and_omits_site_credentials() {
+        let metadata = "\0POST\0";
+        assert_eq!(metadata.len(), CSP_REPORT_METADATA_LENGTH);
+        assert_eq!(parse_request_metadata(metadata).unwrap(), (None, String::from("POST"), String::new()));
+        assert!(valid_csp_report_metadata(metadata));
+        for invalid in ["\0GET\0", "\0POST\0x", "https://site.example\0POST\0", "\0PATCH\0"] {
+            assert!(!valid_csp_report_metadata(invalid), "invalid CSP report metadata: {:?}", invalid);
+        }
+        let url = Url::parse("https://reports.example.test/security/csp?source=page").unwrap();
+        let body = br#"{"csp-report":{"document-uri":"https://site.example.test/","violated-directive":"script-src"}}"#;
+        let request = String::from_utf8(url.csp_report_request(body).unwrap()).unwrap();
+        assert!(request.starts_with("POST /security/csp?source=page HTTP/1.1\r\n"));
+        assert!(request.contains("Host: reports.example.test\r\n"));
+        assert!(request.contains("Content-Type: application/csp-report\r\n"));
+        assert!(request.contains(&alloc::format!("Content-Length: {}\r\n", body.len())));
+        assert!(request.ends_with(core::str::from_utf8(body).unwrap()));
+        assert!(!request.contains("Cookie:"));
+        assert!(!request.contains("Authorization:"));
+        assert_eq!(url.csp_report_request(b"").unwrap_err(), Error::Limit);
+        assert_eq!(url.csp_report_request(&alloc::vec![b'x'; CSP_REPORT_BODY_MAX + 1]).unwrap_err(), Error::Limit);
     }
     fn fragmented(wire: &[u8]) -> Response {
         let mut r = Response::new();
@@ -349,6 +498,23 @@ mod tests {
         assert!(r.complete());
         assert!(r.error.is_none());
         assert_eq!(r.body, b"hello");
+    }
+    #[test]
+    fn native_document_limit_accepts_responses_above_64k() {
+        let mut r = Response::with_body_limit(512 * 1024);
+        r.append(b"HTTP/1.1 200 OK\r\nContent-Length: 65537\r\n\r\n");
+        assert!(r.error.is_none());
+        let body = alloc::vec![b'x'; 65_537];
+        r.append(&body);
+        assert!(r.complete());
+        assert!(r.error.is_none());
+        assert_eq!(r.body.len(), 65_537);
+    }
+    #[test]
+    fn native_document_limit_rejects_responses_above_one_megabyte() {
+        let mut r = Response::with_body_limit(1024 * 1024);
+        r.append(b"HTTP/1.1 200 OK\r\nContent-Length: 1048577\r\n\r\n");
+        assert_eq!(r.error, Some(Error::Limit));
     }
     #[test]
     fn chunks_and_trailers() {

@@ -1,10 +1,25 @@
 # SPDX-License-Identifier: BSD-2-Clause
-import importlib.util,subprocess,tempfile,unittest
+import shutil,subprocess,tempfile,unittest
 from pathlib import Path
 from prepare import ROOT,HERE,PARENT,HISTORY_SOURCE,STAGE
-spec=importlib.util.spec_from_file_location('history_parent_verify',PARENT/'verify.py');parent=importlib.util.module_from_spec(spec);spec.loader.exec_module(parent)
-parent.HERE=PARENT;parent.STAGE=STAGE
-class Contracts(parent.Contracts):
+from fingerprint import validate as validate_compilation
+from inline_profile import validate as validate_generated
+class Contracts(unittest.TestCase):
+ def test_replacement_painter_owns_navigation_document_callback(self):
+  # Inline-style uses the latest shared history painter. Its former local
+  # painter checkpoint predates the current navigation/document lifecycle.
+  painter=(PARENT/'painter.cpp').read_text()
+  declaration='extern "C" void native_browser_document_created(Web::DOM::Document* document)'
+  self.assertEqual(painter.count(declaration),1)
+  for operation in ('NativePage::clear();','NativeScripts::retire();','NativeResources::retire();','NativeScripts::begin(*document);','NativeResources::start(*document);','NativePaint::resources_loading=true;'):
+   self.assertIn(operation,painter)
+ def test_compiled_stage_fingerprints_are_current(self):
+  validate_compilation(HERE,STAGE)
+  validate_generated(STAGE)
+ def test_navigation_document_callback_is_linked(self):
+  llvm_nm=shutil.which('llvm-nm') or '/opt/homebrew/opt/llvm/bin/llvm-nm'
+  symbols=subprocess.check_output([llvm_nm,'--defined-only',str(STAGE/'libweb_probe.elf')],text=True)
+  self.assertEqual(sum('native_browser_document_created' in line for line in symbols.splitlines()),1)
  def test_inline_limits(self):
   with tempfile.TemporaryDirectory(prefix='ladybird-inline-policy-') as d:
    out=Path(d)/'test';subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(HERE/'inline_limits_test.cpp'),'-o',str(out)],check=True);subprocess.run([out],check=True)

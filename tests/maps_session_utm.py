@@ -102,7 +102,7 @@ def main():
             tap(470,148);until(lambda:st()[849]==6);lc.word(NAME);lc.key('ret');until(lambda:st()[849]==1 and not st()[852] and st()[853]>=2)
         screen('saved-with-os-unlock',['Saved places',NAME]);assert not name_on_screen()
         raw=(data/'maps.img').read_bytes();assert NAME.encode() not in raw and PASSWORD.encode() not in raw
-        assert raw[1048576:1048584]==b'NXMPS002' and raw[1052672:1052680]==b'NXMPS002'
+        assert raw[1048576:1048584] in (b'NXMPS002',b'NXMPS004') and raw[1052672:1052680] in (b'NXMPS002',b'NXMPS004')
         checks.append('OS enrollment gates 16 services; saved place and rename use derived Maps key with no second passphrase; only ciphertext persists')
         epoch=lock();generation=lc.status()[8];lc.key('ret');time.sleep(.2);lc.word('incorrectpassword');lc.key('ret');lc.marker('LOCK_AUTH|DENIED');assert lc.locked(epoch) and lc.status()[8]==generation;erased()
         time.sleep(3);lc.word(PASSWORD);lc.key('ret');until(lambda:not lc.status()[1] and lc.status()[8]==generation+1);open_maps();saved();assert st()[851]==1;screen('correct-os-unlock',['Saved places',NAME])

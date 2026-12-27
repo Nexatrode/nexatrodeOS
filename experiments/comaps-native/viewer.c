@@ -49,7 +49,11 @@ static bool route_open,route_busy,route_step_pending;
 static unsigned route_have,route_pick;
 static uint64_t route_revision,route_elapsed,route_draw_at;
 static unsigned route_step=UINT32_MAX,route_offset;
-static bool route_steps;
+static bool route_steps,route_chooser,route_map_changed;
+static unsigned route_endpoint_target;
+static void route_endpoint_named(unsigned,struct walk_point,const char*),route_restore_walk(void);
+static void private_walk_draw(void),private_walk_choose(unsigned),private_walk_save(void);
+static bool private_walk_button(void);
 static char route_labels[2][WALK_NAME];
 static void route_cancel(bool),route_poll(void),route_reply(void);
 static bool route_button(unsigned);
@@ -232,8 +236,12 @@ static void profile(uint64_t start,uint64_t *phases,uint64_t rendered,uint64_t n
     }
 #ifdef MAP_PRIVATE
     p[848]=0x4e584d5052495631ULL;p[849]=private_mode;p[850]=mp_opened();p[851]=places.count;p[852]=private_busy;p[853]=private_generation;
-    unsigned cleared=1;const uint8_t *pv=(void*)&places;for(unsigned i=0;i<sizeof(places);i++)if(pv[i])cleared=0;
+    unsigned cleared=1;const uint8_t *pv=(void*)&private_data;for(unsigned i=0;i<sizeof(private_data);i++)if(pv[i])cleared=0;
     for(unsigned i=0;i<sizeof(private_password);i++)if(private_password[i]||private_confirm[i])cleared=0;
+#ifdef MAP_LARGE_IMPORT
+    for(unsigned i=0;i<sizeof(private_walk_pending);i++)if(((uint8_t*)&private_walk_pending)[i])cleared=0;
+    p[952]=walks.count;p[953]=route_endpoint_target;p[954]=route_chooser;p[955]=route_map_changed;p[956]=private_walk_target;p[957]=private_walk_naming;p[958]=loaded_region<MAP_REGION_COUNT?import_regions[loaded_region].version:0;
+#endif
     p[854]=cleared&&mp_cleared();p[855]=private_viewed;p[856]=private_ready;
 #ifdef MAP_SESSION_PRIVATE
     p[857]=private_session_epoch;
@@ -378,7 +386,7 @@ static void search_clamp(void){
 }
 static void search_close(void){
 #ifdef MAP_LARGE_IMPORT
- address_query_pending=false;if(address_loading){struct map_store_page*p=(void*)map_store_control;p->query_text[0]=0;__atomic_store_n(&p->query_revision,++address_query_revision,__ATOMIC_RELEASE);}
+ route_endpoint_target=0;address_query_pending=false;if(address_loading){struct map_store_page*p=(void*)map_store_control;p->query_text[0]=0;__atomic_store_n(&p->query_revision,++address_query_revision,__ATOMIC_RELEASE);}
 #endif
  search_open=search_keyboard=false;search_shift=search_ctrl=false;search_pressed=-1;held=false;map_gesture_cancel(&gesture);changed=true;}
 static void search_begin(void){
@@ -410,6 +418,9 @@ static void draw_search(void){
     clipped_text(16,TOP+35,17,search.query[0]?0xe9f7fb:0x91b5c5,search.query[0]?search.query:"Address, place or category",W-86,true);
     fill(W-48,TOP+8,40,42,0x183c4a);text(W-38,TOP+37,25,0x92e3e0,"×");
     const char *scope="Search this region offline";
+#ifdef MAP_LARGE_IMPORT
+    if(route_endpoint_target)scope=route_endpoint_target==1?"Choose walking start · offline search":"Choose walking destination · offline search";
+#endif
 #ifdef MAP_STORAGE
     if(region_spatial(loaded_region))scope="Search whole region offline";
 #endif
@@ -717,12 +728,16 @@ static void search_accept(unsigned i){
     if(storage_state==1||storage_state==3)return;
 #ifdef MAP_LARGE_IMPORT
     if(viewer_addresses){
+      if(route_endpoint_target){if(address_loading||id>=address_hits.count)return;unsigned which=route_endpoint_target-1;struct map_address_entry*e=&address_hits.entry[id];struct walk_point p={e->x,e->y};char name[96];memcpy(name,e->name,96);search_close();route_endpoint_named(which,p,name);return;}
       if(address_loading||id>=address_hits.count)return;address_selection=address_hits.entry[id];search_close();zoom_level=5;units=initial_units;for(unsigned n=0;n<zoom_level;n++)units/=1.5;
       cx=address_selection.x;cy=address_selection.y-49*units;constrain();last_layout.count=0;search_jump=true;address_marker_pending=true;spatial_selection.valid=false;requested_region=loaded_region;spatial_begin(true);spatial_selection.valid=false;return;
     }
 #endif
     if(search.catalogue){
         const struct map_search_entry e=search.catalogue[id];
+#ifdef MAP_LARGE_IMPORT
+        if(route_endpoint_target){unsigned which=route_endpoint_target-1;search_close();route_endpoint_named(which,(struct walk_point){e.x,e.y},e.name);return;}
+#endif
         search_close();zoom_level=3;units=initial_units;for(unsigned n=0;n<zoom_level;n++)units/=1.5;
         cx=e.x;cy=e.y-49*units;constrain();last_layout.count=0;
         memcpy(spatial_selection.name,e.name,96);spatial_selection.x=e.x;spatial_selection.y=e.y;spatial_selection.geometry=e.geometry;
@@ -733,6 +748,9 @@ static void search_accept(unsigned i){
 #endif
     if(id>=map.feature_count)return;
     const struct map_feature *f=&map.features[id];struct map_point p=map.points[f->first+f->count/2];
+#ifdef MAP_LARGE_IMPORT
+    if(route_endpoint_target){unsigned which=route_endpoint_target-1;char name[96];memcpy(name,f->name,96);search_close();route_endpoint_named(which,(struct walk_point){p.x,p.y},name);return;}
+#endif
     search_close();unsigned level=f->geometry==0?2:3;if(zoom_level<level)zoom_level=level;
     units=initial_units;for(unsigned n=0;n<zoom_level;n++)units/=1.5;
     cx=p.x;cy=p.y-49*units;constrain();last_layout.count=0;selection_set(id);changed=true;
@@ -788,6 +806,7 @@ static void motion(void) {
 }
 #ifdef MAP_LARGE_IMPORT
 #include "walk_view.h"
+#include "saved_walks_view.h"
 #endif
 static void map_button(unsigned value) {
 #ifdef MAP_IMPORT
@@ -1191,6 +1210,9 @@ static void storage_reply(void) {
 #endif
         return;
     }
+#ifdef MAP_LARGE_IMPORT
+    if(private_walk_target&&storage_state==0&&!spatial_loading)route_restore_walk();
+#endif
     load_progress_draw=us();spatial_maybe();draw();
 #ifdef MAP_PROFILE
     profile(0,NULL,0,0);

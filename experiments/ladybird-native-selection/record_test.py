@@ -32,4 +32,9 @@ class Seals(unittest.TestCase):
   m=self.api()
   for result in (dict(passed=False),dict(passed=True,disposable_fixture_deleted=False),dict(passed=True,disposable_fixture_deleted=True,cleanup_error='live process')):
    with self.subTest(result=result),self.assertRaises(AssertionError):m.require_cleanup(result)
+ def test_owned_compilation_set_is_unique_and_contains_critical_units(self):
+  m=self.api();mode=dict(owned_units=['painter','HTMLInputElement','binding_HTMLInputElement','FormAssociatedElement','HTMLOrSVGOrMathMLElement'],development=False,all_owned_units_rebuilt=True,inherited_engine=True)
+  self.assertEqual(m.require_owned_units(mode),mode['owned_units'])
+  for invalid in (dict(mode,owned_units=mode['owned_units']+['painter']),dict(mode,owned_units=['painter'])):
+   with self.subTest(invalid=invalid),self.assertRaises(AssertionError):m.require_owned_units(invalid)
 if __name__=='__main__':unittest.main()

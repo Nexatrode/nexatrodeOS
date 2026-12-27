@@ -19,6 +19,7 @@
 namespace NativeCSS {
 static GC::Root<Web::CSS::CSSStyleSheet> sheet,ua_sheet;
 static GC::Root<Web::DOM::Document> owner;
+static u64 last_style_dom_tree_version;
 void for_each_sheet(Web::DOM::Document const& document,Web::CSS::CascadeOrigin origin,Function<void(Web::CSS::CSSStyleSheet&)> const& callback) {
     if(owner.ptr()!=&document)return;
     if(origin==Web::CSS::CascadeOrigin::UserAgent){if(ua_sheet && !ua_sheet->disabled())callback(*ua_sheet);return;}
@@ -32,11 +33,12 @@ void install(Web::DOM::Document& document,StringView css) {
     VERIFY(css.length()<=16384);
     sheet=Web::parse_css_stylesheet(Web::CSS::Parser::ParsingParams(document),css,{});
     owner=&document;
+    last_style_dom_tree_version=document.dom_tree_version();
     VERIFY(sheet->rules().length()<=64);
     document.set_needs_style_update(true);
 }
 void install_ua(Web::DOM::Document& document,StringView css) {
-    VERIFY(css.length()<=4096);owner=&document;
+    VERIFY(css.length()<=4096);owner=&document;last_style_dom_tree_version=document.dom_tree_version();
     ua_sheet=Web::parse_css_stylesheet(Web::CSS::Parser::ParsingParams(document),css,{});
     VERIFY(ua_sheet->rules().length()<=32);document.set_needs_style_update(true);
 }
@@ -66,15 +68,29 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
 }
 void flush(Web::DOM::Document& document) {
     using namespace Web;
-    if(owner.ptr()!=&document || (!document.needs_style_update() && !document.child_needs_style_update()))return;
+    if(owner.ptr()!=&document)return;
+    bool dom_tree_changed=last_style_dom_tree_version!=document.dom_tree_version();
+    if(!document.needs_style_update() && !document.child_needs_style_update() && !dom_tree_changed) {
+        bool dirty_or_missing_style=false;
+        document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](auto& element){
+            if(!element.computed_properties() || element.needs_style_update() || element.child_needs_style_update()) {
+                dirty_or_missing_style=true;
+                return TraversalDecision::Break;
+            }
+            return TraversalDecision::Continue;
+        });
+        if(!dirty_or_missing_style)return;
+    }
     // All nodes are recomputed parent-first. This deliberately conservative
     // policy handles inherited, descendant and sibling dependencies without
     // pretending the production incremental invalidator is enabled yet.
+    document.style_computer().reset_has_result_cache();
+    document.style_computer().reset_ancestor_filter();
     if(document.navigable())document.set_needs_full_layout_tree_update(true);
     unsigned count=0;
     document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](auto& element){
         VERIFY(++count<=512);
-        auto style=document.style_computer().compute_style(DOM::AbstractElement{element,{}});
+        auto style=document.style_computer().compute_style_with_seeded_ancestors(DOM::AbstractElement{element,{}});
         element.set_computed_properties({},style);
         element.set_needs_style_update(false);
         element.set_child_needs_style_update(false);
@@ -84,5 +100,6 @@ void flush(Web::DOM::Document& document) {
         node.set_needs_style_update(false);node.set_child_needs_style_update(false);
         return TraversalDecision::Continue;
     });
+    last_style_dom_tree_version=document.dom_tree_version();
 }
 }

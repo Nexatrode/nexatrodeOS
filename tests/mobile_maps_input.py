@@ -1,7 +1,10 @@
 """Real phone scanout, touch gestures, measured labels and private app routing."""
 import json,re,shutil,struct,subprocess,time
 SCALE=2.6086957
-def exercise(q,data,evidence,*,browser_regression=True):
+def browser_test_engine(manifest):
+    return 'ladybird' if manifest.get('ladybird') else 'netsurf'
+
+def exercise(q,data,evidence,*,browser_regression=True,fetch_candidate=False,fetch_https_probe_candidate=False,fetch_fixture_origin=None,svg_images_candidate=False,trusted_types_candidate=False):
     evidence.mkdir(parents=True,exist_ok=True);checks=[];label_frames=[]
     def guard():
         s=(data/'trace.log').read_text(errors='replace')
@@ -66,7 +69,7 @@ def exercise(q,data,evidence,*,browser_regression=True):
     def open_maps():
         tap(300,360);until(lambda:ui()[1]==19 and state()[0][4]==1 and state()[0][3]>0)
     until(lambda:ui()[0]==0x4e584445534b3031 and state()[0][1]==0x4e584d4150303031)
-    home();screen('maps-home',['SIMPLEX','NETSURF','NEXAWAL','MAPS','TOOLS','SETTINGS'])
+    home();screen('maps-home',['SIMPLEX','LADYBIRD','NEXAWAL','MAPS','TOOLS','SETTINGS'])
     open_maps();raw=screen('maps-phone-open',['MAPS','HOME','Gibraltar','CoMaps','Zoom 0'])
     import numpy as np
     pixels=np.frombuffer(raw,dtype=np.uint8).reshape(2340,1080,3)[450:2150]
@@ -84,10 +87,10 @@ def exercise(q,data,evidence,*,browser_regression=True):
     map_tap(325,35);until(lambda:state()[0][8]==0 and state()[0][5:8]==initial[5:8]);labels('fit')
     checks.append('phone Home tile, real map colours, touch zoom/drag/Fit and measured nonoverlapping labels')
     home();old=state()[0][2:4];key('right');key('equal');time.sleep(.4);assert state()[0][2:4]==old
-    for page,x,y,words in [(6,80,190,['SIMPLEX']),(16,80,360,['Wallet']),(18,300,190,['Explore the web']),(10,80,550,['TOOLS']),(8,300,550,['SETTINGS'])]:
+    for page,x,y,words in [(6,80,190,['SIMPLEX']),(16,80,360,['Wallet']),(18,300,190,['LADYBIRD','NATIVE DOM EVENTS']),(10,80,550,['TOOLS']),(8,300,550,['SETTINGS'])]:
         tap(x,y);until(lambda:ui()[1]==page);screen('maps-navigation-'+str(page),words);home()
     open_maps();until(lambda:state()[0][5:9]==initial[5:9]);screen('maps-phone-restored',['Gibraltar','Zoom 0'])
-    checks.append('hidden Maps receives no keyboard events or redraws; Home/SimpleX/NexaWal/NetSurf/Tools/Settings navigation and map state recovery')
+    checks.append('hidden Maps receives no keyboard events or redraws; Home/SimpleX/NexaWal/Ladybird/Tools/Settings navigation and map state recovery')
     start=state()[0][3];samples={};workers=[]
     try:
         workers=[subprocess.Popen(['python3','-c','import time\ne=time.monotonic()+30\nx=1\nwhile time.monotonic()<e: x=(x*1664525+1013904223)&0xffffffff'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) for _ in range(4)]
@@ -108,10 +111,15 @@ def exercise(q,data,evidence,*,browser_regression=True):
     # The new launcher must also preserve the existing phone browser behavior.
     if browser_regression:
         home();browser_evidence=evidence/'browser-regression';browser_evidence.mkdir(exist_ok=True)
-        from mobile_browser_input import exercise as browser_exercise
-        browser_exercise(q,data,browser_evidence)
-        open_maps();screen('maps-phone-final',['MAPS','HOME','Gibraltar','CoMaps','Zoom 0'])
-        checks.append('existing nine phone browser scenario groups pass in the same four-app assembly')
+        manifest=json.loads((data/'build-manifest.json').read_text())
+        if browser_test_engine(manifest)=='ladybird':
+            from mobile_ladybird_input import exercise as browser_exercise
+            browser_exercise(q,data,browser_evidence,fetch_candidate=fetch_candidate,fetch_https_probe_candidate=fetch_https_probe_candidate,fetch_fixture_origin=fetch_fixture_origin,svg_images_candidate=svg_images_candidate,trusted_types_candidate=trusted_types_candidate)
+        else:
+            from mobile_browser_input import exercise as browser_exercise
+            browser_exercise(q,data,browser_evidence)
+        home();open_maps();screen('maps-phone-final',['MAPS','HOME','Gibraltar','CoMaps','Zoom 0'])
+        checks.append('native browser regression passes in the same four-app assembly')
     manifest=json.loads((data/'build-manifest.json').read_text())
     result=dict(passed=True,loader_sha256=manifest['loader_sha256'],checks=checks,browser_regression_passed=browser_regression,saved_data_used=False,pixel_wifi_touched=False,viewport=[1080,2340],map_scale=3,map_native_height=state()[0][9],colour_counts=counts,label_frames=label_frames,host_cpu_workers=4,
         input_handler_to_publication_ms=dict(median=timings[len(timings)//2],p95=timings[min(len(timings)-1,int(len(timings)*.95))],maximum=max(timings)),samples=list(samples.values()),scope='disposable phone map integration and guest timing; QMP input and real scanout, no physical touch latency, GPS, search, routing or shared wrapped-session lock guarantee')

@@ -65,6 +65,14 @@ class Contracts(unittest.TestCase):
   text=subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm','--defined-only',str(STAGE/'libweb_probe.elf')],text=True)
   symbols={name:int(value,16) for value,name in re.findall(r'^([0-9a-fA-F]+)\s+[A-Za-z]\s+(native_entropy_(?:start|end))$',text,re.M)}
   self.assertEqual(symbols['native_entropy_end']-symbols['native_entropy_start'],65536)
+ def test_monospace_font_faces_embedded(self):
+  source=(STAGE/'profile/FixtureAssets.S').read_text()
+  for font in ('SourceCodePro-Regular.ttf','SourceCodePro-Bold.ttf','SourceCodePro-It.ttf','SourceCodePro-BoldIt.ttf'):
+   self.assertIn(font,source)
+  symbols=subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm','--defined-only',str(STAGE/'FixtureAssets.o')],text=True)
+  for face in ('native_source_code_pro','native_source_code_pro_bold','native_source_code_pro_italic','native_source_code_pro_bold_italic'):
+   self.assertIn(face+'_start',symbols)
+   self.assertIn(face+'_end',symbols)
  def test_fingerprints(self):
   validate_base();self.assertTrue(json.loads((STAGE/'build-mode.json').read_text())['full_rebuild']);m=json.loads((STAGE/'build.json').read_text())
   for group in ('inputs','port_sources','licenses'):

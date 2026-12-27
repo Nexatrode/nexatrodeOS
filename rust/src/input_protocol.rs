@@ -11,6 +11,10 @@ pub const EVENT_ABS: u16 = 3;
 pub const SYN_REPORT: u16 = 0;
 pub const ABS_X: u16 = 0;
 pub const ABS_Y: u16 = 1;
+/// Release events needed by the Slint adapter's modifier and Enter edge state.
+/// Ordinary character releases can still be omitted from the bounded queue.
+pub fn slint_key_release_needed(code: u16) -> bool { matches!(code, 28 | 29 | 42 | 54 | 97 | 125 | 126) }
+
 pub const KEY_TAB: u16 = 15;
 pub const KEY_ESC: u16 = 1;
 pub const KEY_UP: u16 = 103;
@@ -898,5 +902,14 @@ mod tests {
         );
         assert_eq!(decode_routed_event(key_header, 1, 0), None);
         assert_eq!(decode_routed_event(key_header, 3, 42), None);
+    }
+}
+
+#[cfg(test)]
+mod slint_release_tests {
+    #[test]
+    fn enter_and_modifiers_keep_their_releases_without_doubling_text_bursts() {
+        for code in [28, 29, 42, 54, 97, 125, 126] { assert!(super::slint_key_release_needed(code)); }
+        for code in [2, 16, 30, 57, 272] { assert!(!super::slint_key_release_needed(code)); }
     }
 }

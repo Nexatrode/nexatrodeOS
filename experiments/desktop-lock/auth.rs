@@ -96,7 +96,7 @@ fn wrap_new_key(password: &[u8]) -> Option<([u8; wrapping::ENVELOPE_SIZE], [u8; 
 struct Auth {
     window: Rc<MinimalSoftwareWindow>, ui: LockWindow, form: Rc<RefCell<Form>>,
     controller: Option<LockController>, pending: Option<Credential>, epoch: u64, idle: u64,
-    stage: u8, locked: bool, welcome: bool, shift: bool, pointer: Option<LogicalPosition>,
+    stage: u8, locked: bool, welcome: bool, welcome_ready_logged: bool, shift: bool, pointer: Option<LogicalPosition>,
     #[cfg(feature = "desktop-wrapped-lock-ui")]
     pending_wrapped: Option<([u8; wrapping::ENVELOPE_SIZE], [u8; 32])>,
     #[cfg(feature = "desktop-wrapped-lock-ui")]
@@ -118,15 +118,15 @@ impl Auth {
             }
             self.form.borrow_mut().submit = false;
             if locked && self.controller.is_some() {
-                self.controller.as_mut().unwrap().lock(); self.stage = 1; self.welcome = true;
+                self.controller.as_mut().unwrap().lock(); self.stage = 1; self.welcome = true; self.welcome_ready_logged = false;
                 self.ui.set_status("".into());
             }
         }
         self.epoch = epoch; self.locked = locked;
-        if !locked { self.stage = 0; self.welcome = false; }
+        if !locked { self.stage = 0; self.welcome = false; self.welcome_ready_logged = false; }
         #[cfg(feature = "desktop-wrapped-lock-ui")]
         if get_mr(3) != 0 {
-            self.form.borrow_mut().clear(); self.stage = 4; self.welcome = false;
+            self.form.borrow_mut().clear(); self.stage = 4; self.welcome = false; self.welcome_ready_logged = false;
             self.ui.set_status("Vault lock failed. Restart required.".into());
         }
     }
@@ -151,22 +151,45 @@ impl Auth {
             h.revision.store(before.wrapping_add(2), Ordering::Release);
         }
         Channel::new(1).notify();
+        if self.welcome && drew && !self.welcome_ready_logged {
+            self.welcome_ready_logged = true;
+            debug_println!("LOCK_AUTH|WELCOME_READY");
+        }
+        if !self.welcome { self.welcome_ready_logged = false; }
     }
     fn submit(&mut self) {
-        if self.welcome { self.welcome = false; return; }
+        if self.welcome {
+            self.welcome = false;
+            self.welcome_ready_logged = false;
+            debug_println!("LOCK_AUTH|WELCOME_DISMISSED");
+            return;
+        }
         if self.stage == 2 {
             let f = self.form.borrow();
+            debug_println!("LOCK_AUTH|SETUP_INPUT|length={}", f.length);
+            let derive_started = now();
             self.pending = salt().ok().and_then(|salt| Credential::create(&f.input[..f.length], salt).ok());
+            debug_println!("LOCK_AUTH|VERIFIER_DERIVED|elapsed_ms={}", now().saturating_sub(derive_started));
             #[cfg(feature = "desktop-wrapped-lock-ui")]
             {
+                let wrap_started = now();
                 self.pending_wrapped = if self.pending.is_some() { wrap_new_key(&f.input[..f.length]) } else { None };
+                debug_println!("LOCK_AUTH|WRAP_DERIVED|elapsed_ms={}", now().saturating_sub(wrap_started));
                 if self.pending_wrapped.is_none() { self.pending = None; }
             }
             drop(f);
-            if self.pending.is_some() { self.stage = 3; self.ui.set_status("Enter the same passphrase again.".into()); }
+            if self.pending.is_some() {
+                self.stage = 3;
+                self.ui.set_status("Enter the same passphrase again.".into());
+                // The disposable UTM lifecycle harness needs a stable guest
+                // checkpoint before sending the confirmation string. Keep the
+                // marker content-free: it reports only the UI stage.
+                debug_println!("LOCK_AUTH|CONFIRM_READY");
+            }
             else { self.ui.set_status("Use at least 8 characters.".into()); }
         } else if self.stage == 3 {
             let f = self.form.borrow();
+            debug_println!("LOCK_AUTH|CONFIRM_INPUT|length={}", f.length);
             let valid = self.pending.as_ref().is_some_and(|c| c.verify(&f.input[..f.length])); drop(f);
             if valid {
                 let settings = LockSettings::enabled(self.pending.take().unwrap(), self.idle).unwrap();
@@ -179,11 +202,14 @@ impl Auth {
                     bootstrap::encode(&settings.encode(), &envelope, &hash).unwrap()
                 };
                 if save(&record).is_ok() {
-                    self.controller = settings.into_controller(now()).unwrap(); self.stage = 1; self.welcome = true;
+                    self.controller = settings.into_controller(now()).unwrap(); self.stage = 1; self.welcome = true; self.welcome_ready_logged = false;
                     self.ui.set_status("Passphrase saved. Unlock to start an app.".into());
                     debug_println!("LOCK_AUTH|ENROLLED");
                 } else { self.stage = 4; self.ui.set_status("Storage failed. Device stays locked.".into()); }
-            } else { self.ui.set_status("Confirmation did not match.".into()); }
+            } else {
+                self.ui.set_status("Confirmation did not match.".into());
+                debug_println!("LOCK_AUTH|CONFIRM_MISMATCH");
+            }
         } else if self.stage == 1 {
             debug_println!("LOCK_AUTH|VERIFY_BEGIN");
             let f = self.form.borrow();
@@ -304,7 +330,7 @@ fn init() -> Auth {
     let f = form.clone(); ui.on_submit(move || f.borrow_mut().submit = true);
     let f = form.clone(); ui.on_reveal(move || f.borrow_mut().reveal = true);
     let f = form.clone(); ui.on_lock_now(move || f.borrow_mut().lock = true);
-    let mut app = Auth { window, ui, form, controller: None, pending: None, epoch: 0, idle: 60000, stage: 4, locked: true, welcome: false, shift: false, pointer: None,
+    let mut app = Auth { window, ui, form, controller: None, pending: None, epoch: 0, idle: 60000, stage: 4, locked: true, welcome: false, welcome_ready_logged: false, shift: false, pointer: None,
         #[cfg(feature = "desktop-wrapped-lock-ui")] pending_wrapped: None,
         #[cfg(feature = "desktop-wrapped-lock-ui")] wrapped: None,
         #[cfg(feature = "desktop-wrapped-lock-ui")] abandon_next: false,
@@ -318,7 +344,7 @@ fn init() -> Auth {
             #[cfg(feature = "desktop-wrapped-lock-ui")]
             let settings = bootstrap::decode(&data).map(|(settings, envelope, _)| { app.wrapped = Some(envelope); settings });
             app.controller = settings.and_then(|data| LockSettings::decode(&data).ok()).and_then(|s| s.into_controller(now()).ok().flatten());
-            if app.controller.is_some() { app.stage = 1; app.welcome = true; debug_println!("LOCK_AUTH|RESTORED_LOCKED"); }
+            if app.controller.is_some() { app.stage = 1; app.welcome = true; app.welcome_ready_logged = false; debug_println!("LOCK_AUTH|RESTORED_LOCKED"); }
             else { app.ui.set_status("Invalid lock record. Device stays locked.".into()); }
         }
         Err(()) => app.ui.set_status("Storage unavailable. Device stays locked.".into()),

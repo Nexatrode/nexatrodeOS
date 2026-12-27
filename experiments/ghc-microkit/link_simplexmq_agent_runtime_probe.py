@@ -34,7 +34,15 @@ def main() -> None:
     compiler = GHC_TREE / "_build/stage0/bin/aarch64-unknown-none-ghc"
     ghc_pkg = GHC_TREE / "_build/stage0/bin/aarch64-unknown-none-ghc-pkg"
     target_db = GHC_TREE / "_build/stage1/lib/package.conf.d"
-    guest_db = ROOT / ".cache/sel4-tls-deps/guest-package.conf.d"
+    raw_guest_db = ROOT / ".cache/sel4-tls-deps/guest-package.conf.d"
+    guest_db = OUTPUT / "guest-package.conf.d"
+    guest_db.mkdir(parents=True, exist_ok=True)
+    for conf in raw_guest_db.glob("*.conf"):
+        text = conf.read_text()
+        if "/Users/steve/github/sel4-personal-os" in text and not Path("/Users/steve/github/sel4-personal-os").exists():
+            text = text.replace("/Users/steve/github/sel4-personal-os", str(ROOT))
+        (guest_db / conf.name).write_text(text)
+    run([str(ghc_pkg), f"--package-db={target_db}", f"--package-db={guest_db}", "recache"])
     c_object_names = {
         "sel4_libc_agent_runtime.o",
         "agentstore_qemu_test_time.o",
@@ -152,7 +160,8 @@ def main() -> None:
         str(compiler), "-v0", "-no-hs-main", "-no-global-package-db",
         "-package-env=-", "-package-db", str(target_db), "-package-db", str(guest_db),
         *[arg for package in packages for arg in ("-package-id", package)],
-        *objects, "-pgml", str(MICROKIT / "ghc-ld-lld.py"),
+        *objects, "-pgmc", str(Path(__file__).resolve().parent / "aarch64-clang"),
+        "-pgml", str(MICROKIT / "ghc-ld-lld.py"),
         "-optc-target", "-optcaarch64-none-elf",
         f"-optc-I{MICROKIT / 'freestanding-headers'}",
         f"-optc-I{GHC_TREE / 'rts/include'}", f"-optc-I{GHC_TREE / 'rts'}",

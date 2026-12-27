@@ -89,4 +89,23 @@ mod tests {
             assert_eq!(native_font_family(FONT.as_ptr(),FONT.len(),name.as_mut_ptr(),1025),0);
         }
     }
+
+    #[test]
+    fn embedded_roboto_italic_faces_report_real_slant_and_weight() {
+        static ITALIC: &[u8] = include_bytes!(env!("NATIVE_TEST_ITALIC"));
+        static BOLD_ITALIC: &[u8] = include_bytes!(env!("NATIVE_TEST_BOLD_ITALIC"));
+        for (font, expected_weight) in [(ITALIC, 400), (BOLD_ITALIC, 700)] {
+            let mut metrics=Metrics{units:0,glyphs:0,ascent:0,descent:0,x_height:0,zero_advance:0,weight:0,width:0,italic:0};
+            unsafe {
+                assert!(native_font_metrics(font.as_ptr(),font.len(),&mut metrics));
+                assert_eq!(metrics.units,2048);
+                assert_eq!(metrics.weight,expected_weight);
+                assert_eq!(metrics.italic,1);
+                assert!(metrics.glyphs>1000 && metrics.zero_advance>0);
+                let mut advance=0;
+                assert_ne!(native_font_glyph(font.as_ptr(),font.len(),'W' as u32,&mut advance),0);
+                assert!(advance>0);
+            }
+        }
+    }
 }

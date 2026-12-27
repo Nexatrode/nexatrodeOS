@@ -4,6 +4,7 @@
 #include <microkit.h>
 #include <stdint.h>
 #include "input_handoff.h"
+#include "scroll_route.h"
 uintptr_t input_handoff;
 static unsigned tail,dropped,x,y,modifiers;
 static void deliver(unsigned kind,int a,int b,int flags){
@@ -21,7 +22,7 @@ void notified(microkit_channel ch){
   if(e.device==INPUT_DEVICE_TABLET){
    if(e.type==3 && e.value<=32767 && e.code<=1){unsigned value=e.value*(e.code?999u:1599u)/32767u;if(e.code)y=value;else x=value;moved=1;}
    else if(e.type==1 && e.code==272 && e.value<=1){if(moved){deliver(1,x,y,0);moved=0;}deliver(2,e.value,0,0);}
-   else if(e.type==2 && e.code==8){int delta=(int32_t)e.value;if(delta>=-120 && delta<=120)deliver(4,delta,0,0);}
+   else {unsigned kind;int amount,scroll_x,scroll_y;if(ladybird_native_window_scroll_route(e.type,e.code,(int32_t)e.value,x,y,&kind,&amount,&scroll_x,&scroll_y))deliver(kind,amount,scroll_x,scroll_y);}
   }else if(e.device==INPUT_DEVICE_KEYBOARD && e.type==1 && e.value<=2){
    unsigned mask=e.code==42?1:e.code==54?2:e.code==29?4:e.code==97?8:e.code==56?16:e.code==100?32:0;
    if(mask){if(e.value)modifiers|=mask;else modifiers&=~mask;}

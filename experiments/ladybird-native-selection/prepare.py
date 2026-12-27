@@ -2,6 +2,8 @@
 import hashlib,json,shutil,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_input
 PARENT=ROOT/'experiments/ladybird-native-sites';CONTROLS_SOURCE=ROOT/'experiments/ladybird-native-controls';HISTORY_SOURCE=ROOT/'experiments/ladybird-native-history';INLINE_SOURCE=ROOT/'experiments/ladybird-native-inline-style';FLEX_SOURCE=ROOT/'experiments/ladybird-native-flex'
 BASE=ROOT/'build/ladybird-native-controls';SITES=ROOT/'build/ladybird-native-sites';STAGE=ROOT/'build/ladybird-native-selection';LAYOUT=ROOT/'build/ladybird-native-layout'
 for path in (CONTROLS_SOURCE,FLEX_SOURCE,INLINE_SOURCE,HISTORY_SOURCE,PARENT):
@@ -15,7 +17,7 @@ def validate_base():
  assert v['passed'] and v['disposable_fixture_deleted'] and len(v['boots'])==2 and v['artifacts']==m['artifacts']
  assert m['network'] and m['certificate_verification'] and not any(m[k] for k in ('saved_data_used','storage','regular_vm_touched','pixel_wifi_touched'))
  for group in ('inputs','port_sources','licenses'):
-  for name,digest in m[group].items():assert sha(Path(name))==digest,name
+  for name,digest in m[group].items():assert sha(resolve_pinned_input(Path(name),digest))==digest,name
  for name,digest in m['artifacts'].items():assert sha(BASE/name)==digest,name
  return m
 def main():

@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#pragma once
+
+#include "worker_agent_microkit_transport.h"
+#include "worker_agent_wire.h"
+#include <AK/Debug.h>
+#include <LibWeb/HTML/WorkerAgentTypes.h>
+
+namespace NativeWeb {
+
+class NativeWorkerPageClient final : public HeadlessPageClient {
+    GC_CELL(NativeWorkerPageClient, HeadlessPageClient);
+    GC_DECLARE_ALLOCATOR(NativeWorkerPageClient);
+
+public:
+    NativeWorkerPageClient(u64 agent_id, Web::HTML::WorkerAgentOwnerToken owner_token)
+        : m_agent_id(agent_id)
+        , m_owner_token(owner_token)
+    {
+        VERIFY(m_agent_id != 0 && m_owner_token != 0);
+    }
+
+    void did_finish_loading_worker_script(bool secure_context)
+    {
+        m_secure_context = secure_context;
+        m_start_pending = true;
+        flush_pending_lifecycle_events();
+    }
+
+    void did_fail_loading_worker_script()
+    {
+        m_start_failed_pending = true;
+        flush_pending_lifecycle_events();
+    }
+
+    void did_close_worker()
+    {
+        m_close_pending = true;
+        flush_pending_lifecycle_events();
+    }
+
+    bool terminal_event_published() const
+    {
+        return m_start_failed_published || m_close_published;
+    }
+
+    void flush_pending_lifecycle_events()
+    {
+        while (m_start_pending || m_start_failed_pending || m_close_pending) {
+            auto kind = m_start_pending ? LADYBIRD_WORKER_STARTED
+                : m_start_failed_pending ? LADYBIRD_WORKER_START_FAILED
+                                         : LADYBIRD_WORKER_CLOSED;
+            auto status = kind == LADYBIRD_WORKER_START_FAILED
+                ? LADYBIRD_WORKER_STATUS_FAILED : LADYBIRD_WORKER_STATUS_OK;
+            u8 payload = m_secure_context ? 1 : 0;
+            auto payload_length = kind == LADYBIRD_WORKER_STARTED ? 1u : 0u;
+            auto sequence = m_sequence + 1;
+            if (sequence == 0) {
+                dbgln("Native worker lifecycle sequence exhausted");
+                return;
+            }
+            auto result = native_worker_agent_publish(kind, status, m_agent_id,
+                m_owner_token, 0, sequence,
+                payload_length ? &payload : nullptr, payload_length);
+            if (result == LADYBIRD_WORKER_STATUS_FULL)
+                return;
+            if (result != LADYBIRD_WORKER_STATUS_OK) {
+                dbgln("Native worker lifecycle event could not be published: {}", result);
+                return;
+            }
+            m_sequence = sequence;
+            if (kind == LADYBIRD_WORKER_STARTED)
+                m_start_pending = false;
+            else if (kind == LADYBIRD_WORKER_START_FAILED) {
+                m_start_failed_pending = false;
+                m_start_failed_published = true;
+            } else {
+                m_close_pending = false;
+                m_close_published = true;
+            }
+        }
+    }
+
+private:
+    u64 m_agent_id { 0 };
+    Web::HTML::WorkerAgentOwnerToken m_owner_token { 0 };
+    u64 m_sequence { 0 };
+    bool m_secure_context { false };
+    bool m_start_pending { false };
+    bool m_start_failed_pending { false };
+    bool m_close_pending { false };
+    bool m_start_failed_published { false };
+    bool m_close_published { false };
+};
+
+}

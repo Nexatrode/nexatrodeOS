@@ -4,8 +4,6 @@
 #include <stddef.h>
 #include <stdbool.h>
 #define ROOT_VSPACE (4UL<<58)
-#define SESSION_SNAPSHOT_BYTES (1024*1024)
-#define SESSION_MAX_BOOT_PAGES 256
 static uint64_t lock_epoch=1,activation_epoch;
 static bool opened,closing;
 static void print(const char *s){microkit_dbg_puts(s);}
@@ -28,6 +26,24 @@ static void stop(void){
 }
 void init(void){simplex_session_boot();publish();print("MAPS_LOCK|BOOT_LOCKED\n");}
 void notified(microkit_channel ch){(void)ch;}
+seL4_Bool fault(microkit_child child,microkit_msginfo info,microkit_msginfo *reply){
+    (void)reply;
+    line("MAPS_LOCK|FAULT_CHILD=",child);
+    line("MAPS_LOCK|FAULT_LABEL=",microkit_msginfo_get_label(info));
+    line("MAPS_LOCK|FAULT_WORDS=",microkit_msginfo_get_count(info));
+    for(unsigned i=0;i<microkit_msginfo_get_count(info)&&i<4;i++){
+        microkit_dbg_puts("MAPS_LOCK|FAULT_MR=");microkit_dbg_putc('0'+i);
+        line("|",microkit_mr_get(i));
+    }
+    seL4_UserContext context={0};
+    seL4_Error error=seL4_TCB_ReadRegisters(BASE_TCB_CAP+(seL4_Word)child,false,0,
+        sizeof(context)/sizeof(seL4_Word),&context);
+    line("MAPS_LOCK|FAULT_REGS_ERROR=",error);
+    if(!error){line("MAPS_LOCK|FAULT_PC=",context.pc);line("MAPS_LOCK|FAULT_LR=",context.x30);
+        line("MAPS_LOCK|FAULT_X0=",context.x0);line("MAPS_LOCK|FAULT_X1=",context.x1);}
+    session_failed=true;publish();
+    return seL4_False; /* Fail closed; never reopen a partially restored app set. */
+}
 microkit_msginfo protected(microkit_channel ch,microkit_msginfo msg){
     if(ch!=0||microkit_msginfo_get_count(msg))return microkit_msginfo_new(0x7de,0);
     seL4_Word label=microkit_msginfo_get_label(msg);

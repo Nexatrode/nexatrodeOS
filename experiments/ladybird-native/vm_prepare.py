@@ -25,12 +25,26 @@ def main():
     stage=ROOT/'build/ladybird-native-vm';assert not stage.exists() or (stage/'.disposable-build').is_file()
     stage.mkdir(exist_ok=True);(stage/'.disposable-build').touch()
     src=stage/'source'
-    archive=subprocess.check_output(['git','-C',str(a.source.resolve()),'archive',PIN,'AK','Libraries','Meta/Generators','Cargo.toml','Cargo.lock','LICENSE'])
-    with tarfile.open(fileobj=io.BytesIO(archive)) as t:
-        expected={m.name:hashlib.sha256(t.extractfile(m).read()).hexdigest() for m in t if m.isfile()}
-    if not src.exists():
-        src.mkdir()
-        with tarfile.open(fileobj=io.BytesIO(archive)) as t:t.extractall(src,filter='data')
+    archive=None;archive_sha=None
+    try:
+        archive=subprocess.check_output(['git','-C',str(a.source.resolve()),'archive',PIN,'AK','Libraries','Meta/Generators','Cargo.toml','Cargo.lock','LICENSE'],stderr=subprocess.DEVNULL)
+    except (subprocess.CalledProcessError,FileNotFoundError):
+        # The source checkout may be absent after an upstream build has already
+        # staged the pinned tree. Reuse that tree only when the recorded commit
+        # and every file hash match; never substitute the current directory or
+        # an unpinned source snapshot.
+        previous=stage/'preparation.json'
+        assert src.is_dir() and previous.is_file(), 'pinned Ladybird Git checkout and verified source snapshot are both unavailable'
+        prior=json.loads(previous.read_text())
+        assert prior.get('upstream_commit')==PIN and prior.get('saved_data_used') is False
+        expected=prior['original'];archive_sha=prior['upstream_archive_sha256']
+    else:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as t:
+            expected={m.name:hashlib.sha256(t.extractfile(m).read()).hexdigest() for m in t if m.isfile()}
+        archive_sha=hashlib.sha256(archive).hexdigest()
+        if not src.exists():
+            src.mkdir()
+            with tarfile.open(fileobj=io.BytesIO(archive)) as t:t.extractall(src,filter='data')
     assert {str(p.relative_to(src)):hashlib.sha256(p.read_bytes()).hexdigest() for p in src.rglob('*') if p.is_file()}==expected,'pristine upstream snapshot changed'
     # Work in a second snapshot: every compatibility edit is separately hashed.
     port=stage/'port'
@@ -78,6 +92,6 @@ fn native_panic(info:&core::panic::PanicInfo<'_>)->! {
     parser=port/'Libraries/LibJS/Rust/src/parser/declarations.rs';text=parser.read_text();old='        ParsedParameters {\n            parameters,\n            function_length,\n            parameter_info,';assert text.count(old)==1;parser.write_text(text.replace(old,'        drop(seen_parameter_names);\n'+old))
     target=json.loads((ROOT/'rust/targets/aarch64-sel4-microkit.json').read_text());target['has-thread-local']=False;target.pop('link-script',None)
     (stage/'aarch64-nexatrode.json').write_text(json.dumps(target,indent=2)+'\n')
-    (stage/'preparation.json').write_text(json.dumps(dict(upstream_commit=PIN,upstream_archive_sha256=hashlib.sha256(archive).hexdigest(),saved_data_used=False,scope='Memory-only no_std parser/runtime experiment; no complete Rust std or POSIX layer',original={str(f.relative_to(src)):hashlib.sha256(f.read_bytes()).hexdigest() for f in src.rglob('*') if f.is_file()},port={str(f.relative_to(port)):hashlib.sha256(f.read_bytes()).hexdigest() for f in port.rglob('*') if f.is_file()}),indent=2)+'\n')
+    (stage/'preparation.json').write_text(json.dumps(dict(upstream_commit=PIN,upstream_archive_sha256=archive_sha,saved_data_used=False,scope='Memory-only no_std parser/runtime experiment; no complete Rust std or POSIX layer',original={str(f.relative_to(src)):hashlib.sha256(f.read_bytes()).hexdigest() for f in src.rglob('*') if f.is_file()},port={str(f.relative_to(port)):hashlib.sha256(f.read_bytes()).hexdigest() for f in port.rglob('*') if f.is_file()}),indent=2)+'\n')
     print(stage)
 if __name__=='__main__':main()

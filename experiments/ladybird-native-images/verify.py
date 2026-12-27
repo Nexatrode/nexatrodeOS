@@ -8,7 +8,7 @@ from adapt import function
 class Contracts(unittest.TestCase):
  def test_authority(self):
   validate(SYSTEM);validate(POLL_SYSTEM,poll_only=True);root=ET.fromstring(SYSTEM)
-  self.assertEqual({m.get('mr') for m in root.find("protection_domain[@name='ladybird_web']").findall('map')},{'heap','gc_pool','vm_stack','frame'})
+  self.assertEqual({m.get('mr') for m in root.find("protection_domain[@name='ladybird_web']").findall('map')},{'heap','gc_pool','vm_stack','frame','image_decode_slot'})
   for name in ('input_handoff','input_queues','gpu_mmio','gpu_dma','disk'):
    changed=ET.fromstring(SYSTEM);ET.SubElement(changed.find("protection_domain[@name='ladybird_web']"),'map',mr=name,vaddr='0x70000000',perms='rw')
    with self.assertRaises(AssertionError):validate(ET.tostring(changed,encoding='unicode'))
@@ -31,13 +31,14 @@ class Contracts(unittest.TestCase):
   self.assertIn('fetch_generation!=self->m_current_fetch_generation',profile)
   self.assertIn('relevant_settings_object(self->document()).discarded()',profile)
   self.assertIn('GC_DEFINE_ALLOCATOR(Load)',transport)
-  self.assertIn('body.size()+data.bytes().size()>16384',transport)
+  self.assertIn('body.size()+data.bytes().size()>65536',transport)
   self.assertNotIn('Fetch::Fetching::fetch(',profile)
   resources=(HERE/'resources.cpp').read_text();self.assertNotIn('tag=="link"',resources)
   self.assertIn('NativeLinks::pending()',resources)
  def test_bindings_and_bounds(self):
   p=json.loads((STAGE/'binding-profile.json').read_text())['interfaces'];self.assertIn('sheet;',p['HTML/HTMLLinkElement']);self.assertIn('style_sheets_for_bindings',p['DOM/Document'])
-  a=json.loads((STAGE/'assets-manifest.json').read_text());self.assertLess(sum(v['size'] for v in a.values()),65536);self.assertEqual(len(a),54)
+  a=json.loads((STAGE/'assets-manifest.json').read_text());self.assertLess(sum(v['size'] for v in a.values()),163840);self.assertEqual(len(a),54)
+  self.assertEqual(a['exact-limit.js']['size'],65536);self.assertEqual(a['over-limit.js']['size'],65537)
   source=(STAGE/'profile/HTMLLinkElement.cpp').read_text();self.assertIn('style_sheets().length()>=8',source)
  def test_real_script_cells_and_records(self):
   web=STAGE/'source/Libraries/LibWeb';original=(BASE/'source/Libraries/LibWeb/HTML/HTMLScriptElement.h').read_text();adapted=(web/'HTML/HTMLScriptElement.h').read_text()
@@ -52,7 +53,7 @@ class Contracts(unittest.TestCase):
   profiles=__import__('json').loads((STAGE/'binding-profile.json').read_text())['interfaces'];self.assertIn('attribute boolean async',profiles['HTML/HTMLScriptElement']);self.assertIn('currentScript',profiles['DOM/Document'])
  def test_script_errors_and_bounds(self):
   source=(HERE/'scripts.cpp').read_text();profile=(STAGE/'profile/HTMLScriptElement.cpp').read_text()
-  for boundary in ('admitted==8','outstanding==16','pending_loads()>=32','bytes.size()>16384'):self.assertIn(boundary,source)
+  for boundary in ('admitted==8','outstanding==16','pending_loads()>=32','NativeResourceLimits::admits_linked_bytes(bytes.size())'):self.assertIn(boundary,source)
   self.assertNotIn('NativeLinks::pending()>=16',source);self.assertIn('m_already_started',profile);self.assertIn('native_ready_steps=move',profile)
   reporter=(STAGE/'profile/ExceptionReport.cpp').read_text();self.assertIn('event_init.cancelable = true',reporter);self.assertIn('m_error_reporting_mode',reporter);self.assertIn('ErrorEvent::create',reporter);self.assertIn('principal_realm_settings_object(realm).discarded()', (STAGE/'profile/EventDispatcher.cpp').read_text())
   for queue in ('scripts_to_execute_when_parsing_has_finished','scripts_to_execute_as_soon_as_possible','scripts_to_execute_in_order_as_soon_as_possible'):self.assertIn('doc.'+queue+'().clear()',source)
@@ -67,15 +68,57 @@ class Contracts(unittest.TestCase):
   self.assertEqual(symbols['native_entropy_end']-symbols['native_entropy_start'],65536)
  def test_real_image_cells(self):
   web=STAGE/'source/Libraries/LibWeb';profile=STAGE/'profile'
+  native_css_fetch=(profile/'NativeCSSFetch.cpp').read_text()
+  self.assertIn('fetch_an_external_image_for_a_stylesheet',native_css_fetch)
+  self.assertNotIn('SharedResourceRequest::image_data()',native_css_fetch)
   for name in ('HTMLImageElement','SharedResourceRequest'):
    before=(BASE/'source/Libraries/LibWeb/HTML'/(name+'.h')).read_text();after=(web/'HTML'/(name+'.h')).read_text()
-   self.assertEqual(before[before.index('private:'):],after[after.index('private:'):])
+   private=after[after.index('private:'):]
+   if name=='SharedResourceRequest':
+    private=private.replace('    bool m_native_cors_mode { false };\n    bool m_native_credentials { true };\n    GC::Ptr<JS::Cell> m_native_load_state;\n','')
+   self.assertEqual(before[before.index('private:'):],private)
   original=(web/'HTML/HTMLImageElement.cpp').read_text();native=(profile/'HTMLImageElement.cpp').read_text()
   for signature in ('HTMLImageElement::HTMLImageElement(', 'void HTMLImageElement::initialize(', 'void HTMLImageElement::visit_edges(', 'bool HTMLImageElement::complete()', 'String HTMLImageElement::current_src()', 'void HTMLImageElement::upgrade_pending_request_to_current_request()'):
    self.assertEqual(function(original,signature),function(native,signature))
   self.assertIn('create<HTML::HTMLImageElement>',(profile/'ElementFactory.cpp').read_text())
   self.assertNotIn('package_decode_png',(HERE/'resources.cpp').read_text())
-  self.assertIn('readonly attribute unsigned long naturalWidth',json.loads((STAGE/'binding-profile.json').read_text())['interfaces']['HTML/HTMLImageElement'])
+  bindings=json.loads((STAGE/'binding-profile.json').read_text())['interfaces']['HTML/HTMLImageElement']
+  self.assertIn('attribute USVString srcset',bindings)
+  self.assertIn('readonly attribute unsigned long naturalWidth',bindings)
+  self.assertIn('SourceSet::create',native)
+  self.assertIn('parse_a_sizes_attribute(element, child->get_attribute_value(HTML::AttributeNames::sizes), img)',native)
+  self.assertIn('child->local_name() != TagNames::source',native)
+  self.assertIn('is_supported_image_type(mime_type)',native)
+  self.assertIn('parent_element()->local_name() == TagNames::picture',native)
+  source=(profile/'HTMLSourceElement.cpp').read_text()
+  self.assertIn('update_following_picture_images(*this)',source)
+  self.assertIn('HTML::AttributeNames::srcset',source)
+  self.assertIn('create<HTML::HTMLSourceElement>',(profile/'ElementFactory.cpp').read_text())
+  self.assertIn('create<HTML::HTMLPictureElement>',(profile/'ElementFactory.cpp').read_text())
+  picture_bindings=json.loads((STAGE/'binding-profile.json').read_text())['interfaces']['HTML/HTMLPictureElement']
+  self.assertEqual(picture_bindings,'')
+  source_bindings=json.loads((STAGE/'binding-profile.json').read_text())['interfaces']['HTML/HTMLSourceElement']
+  self.assertIn('[Reflect] attribute USVString srcset',source_bindings)
+  self.assertIn('document().page().client().device_pixel_ratio()',native)
+  self.assertIn('m_last_seen_viewport_size',native)
+  self.assertIn('set_current_pixel_density(pixel_density.value_or(1.0f))',native)
+  media=(profile/'MediaQuery.cpp').read_text()
+  self.assertIn('m_media_condition->evaluate',media)
+  self.assertIn('document->window()->query_media_feature',media)
+ def test_decoder_service_client_path(self):
+  browser=(HERE/'images.cpp').read_text();client=(HERE/'image_decode_client.c').read_text();service=(HERE/'decoder_service.c').read_text();raster=(HERE/'raster.c').read_text()
+  self.assertIn('image_decode_client_submit(',browser);self.assertIn('image_decode_client_poll(',browser)
+  self.assertIn('image_decode_client_cancel(',browser);self.assertIn('NativeImages::pump()', (HERE/'painter.cpp').read_text())
+  self.assertIn('channel==2 || channel==7',raster)
+  self.assertIn('microkit_notify(7)',client);self.assertIn('microkit_notify(0)',service)
+  self.assertIn('image_decode_slot',client);self.assertIn("setvar_vaddr='image_decode_slot'", (HERE/'contract.py').read_text())
+  self.assertIn('section(".data")',client);self.assertIn('section(".data")',service)
+  self.assertRegex(client,r'image_decode_slot[^;]*=\s*1\s*;')
+  self.assertRegex(service,r'image_decode_slot[^;]*=\s*1\s*;')
+  self.assertIn('image_decode_slot <= 1',client)
+  self.assertIn('image_decode_slot <= 1',service)
+  self.assertIn('visitor.visit(m_native_load_state)', (STAGE/'profile/SharedResourceRequest.cpp').read_text())
+  self.assertIn('NativeImages::cancel_request(*this)', (STAGE/'profile/SharedResourceRequest.cpp').read_text())
  def test_fingerprints(self):
   validate_base();self.assertTrue(json.loads((STAGE/'build-mode.json').read_text())['full_rebuild']);m=json.loads((STAGE/'build.json').read_text())
   for group in ('inputs','port_sources','licenses'):

@@ -11,8 +11,8 @@ from utm_vault_key_storage import QmpPipe
 CTL='/Applications/UTM.app/Contents/MacOS/utmctl'
 def ctl(*args):return subprocess.run([CTL,*args],capture_output=True,text=True,timeout=40)
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--template',type=Path,required=True);ap.add_argument('--boots',type=int,choices=(1,2),default=2);ap.add_argument('--keep-running',action='store_true');ap.add_argument('--poll-only',action='store_true');a=ap.parse_args()
-    if locked(force=True):raise RuntimeError('Mac is locked; unlock it before starting disposable UTM tests')
+    ap=argparse.ArgumentParser();ap.add_argument('--template',type=Path,required=True);ap.add_argument('--boots',type=int,choices=(1,2),default=2);ap.add_argument('--keep-running',action='store_true');ap.add_argument('--poll-only',action='store_true');ap.add_argument('--qmp-only',action='store_true',help='Run disposable guest checks through QMP while the host console is locked');a=ap.parse_args()
+    if locked(force=True) and not a.qmp_only:raise RuntimeError('Mac is locked; unlock it before starting disposable UTM tests')
     m=json.loads((STAGE/'build.json').read_text());assert not any(m[k] for k in ('saved_data_used','storage','network','regular_vm_touched','pixel_wifi_touched'))
     for group in ('inputs','port_sources'):
         for name,h in m[group].items():assert sha(Path(name))==h,name
@@ -29,7 +29,7 @@ def main():
     cfg['QEMU'].update(UEFIBoot=False,DebugLog=False,AdditionalArguments=['-global virtio-mmio.force-legacy=false',f'-device loader,file={data}/loader.img,addr=0x70000000,cpu-num=0',f'-serial file:{data}/trace.log',f'-qmp pipe:{data}/monitor','-device virtio-keyboard-device,bus=virtio-mmio-bus.30,indirect_desc=off,event_idx=off','-device virtio-tablet-device,bus=virtio-mmio-bus.29,indirect_desc=off,event_idx=off'])
     for suffix in ('.in','.out'):os.mkfifo(str(data/'monitor')+suffix,0o600)
     config=plistlib.dumps(cfg);(bundle/'config.plist').write_bytes(config);(STAGE/'config-visible.plist').write_bytes(config)
-    result=dict(passed=False,poll_only=a.poll_only,uuid=tag,bundle=str(bundle),saved_data_used=False,regular_vm_touched=False,pixel_wifi_touched=False,storage=False,network=False,loader_sha256=m['artifacts'][loader],harness_sha256=sha(Path(__file__)),configuration_sha256=hashlib.sha256(config).hexdigest(),boots=[])
+    result=dict(passed=False,poll_only=a.poll_only,qmp_only=a.qmp_only,uuid=tag,bundle=str(bundle),saved_data_used=False,regular_vm_touched=False,pixel_wifi_touched=False,storage=False,network=False,loader_sha256=m['artifacts'][loader],harness_sha256=sha(Path(__file__)),configuration_sha256=hashlib.sha256(config).hexdigest(),boots=[])
     (STAGE/'session.json').write_text(json.dumps(result,indent=2)+'\n')
     def save_result():(STAGE/'validation.json').write_text(json.dumps(result,indent=2)+'\n')
     save_result() # A new run must never inherit an older successful result.
@@ -51,7 +51,7 @@ def main():
         assert registered,'new disposable registration failed'
         for boot in range(a.boots):
             trace=data/'trace.log';trace.unlink(missing_ok=True);q=QmpPipe(data/'monitor');start_attempted=True;r=ctl('start',tag);assert r.returncode==0,r.stderr;started=True;q.connect()
-            evidence=exercise(q,data/'trace.log',STAGE,boot+1)
+            evidence=exercise(q,data/'trace.log',STAGE,boot+1,qmp_only=a.qmp_only)
             text=(data/'trace.log').read_text(errors='replace');(STAGE/f'boot-{boot+1}.log').write_text(text)
             result['boots'].append(evidence)
             save_result()
@@ -67,7 +67,7 @@ def main():
             if retain and result['passed']:
                 if q:q.close();q=None
                 result['retained_running']=True
-            elif started and locked(force=True):
+            elif started and locked(force=True) and not a.qmp_only:
                 if q:q.close();q=None
                 result['cleanup_pending']='Mac locked; stop/delete only this recorded disposable UUID after unlocking'
                 result['passed']=False

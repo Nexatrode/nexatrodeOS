@@ -34,8 +34,14 @@ def main():
     gfx=STAGE/'source/Libraries/LibGfx'
     color=(gfx/'ColorSpace.cpp').read_text();a=color.index('namespace Gfx {');b=color.index('ColorSpace::ColorSpace()')
     color=color[:b]+'''ColorSpace::~ColorSpace() {
-VERIFY(!m_color_space->color_space);
-(void)m_color_space->color_space.release();
+// ColorSpace is movable. A moved-from instance has no implementation object;
+// the native profile must tolerate that state just like the upstream owner.
+auto* implementation = m_color_space.leak_ptr();
+if (!implementation)
+    return;
+VERIFY(!implementation->color_space);
+(void)implementation->color_space.release();
+delete implementation;
 }
 }\n'''
     # Preserve the actual upstream opaque implementation definitions, never
@@ -90,13 +96,12 @@ m_needs_counter_style_cache_update=false;''')
     text=p/'Layout-TextNode.cpp'
     text.write_text(patch(text.read_text(),'static Utf16String apply_text_transform(','''VERIFY(text_transform==CSS::TextTransform::None);return string;
 // Other text-transform values are not admitted by the native CSS profile.'''))
-    # No image resources can enter through the bounded native stylesheet.
+    # Keep upstream image-observer rebuilding intact. CSS background images
+    # can now enter the bounded native resource profile, and replacing this
+    # method with an empty-layer assertion turns a normal style update into a
+    # fatal abort.
     node=p/'Layout-Node.cpp';text=node.read_text()
-    text=patch(text,'void NodeWithStyle::rebuild_image_observers()', '''VERIFY(computed_values().background_layers().is_empty());
-VERIFY(!m_list_style_image && !computed_values().mask_image() && m_image_observers.is_empty());''')
-    node.write_text(text)
-    text=patch(text,'void Node::prepare_for_detach_from_layout_tree()', '''VERIFY(!is_replaced_box());
-if(auto* node_with_style=as_if<NodeWithStyle>(*this))node_with_style->clear_image_observers();''')
+    text=patch(text,'void Node::prepare_for_detach_from_layout_tree()', '''if(auto* node_with_style=as_if<NodeWithStyle>(*this))node_with_style->clear_image_observers();''')
     node.write_text(text)
 
 if __name__=='__main__':main()

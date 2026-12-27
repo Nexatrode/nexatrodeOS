@@ -19,6 +19,13 @@ pub const SIMPLEX_AGENT_CHANNEL: Channel = Channel::new(7);
 pub const WALLET_APP_CHANNEL: Channel = Channel::new(8);
 /// Read-only preview worker endpoint; uses its own transfer page.
 pub const PHOTO_READER_CHANNEL: Channel = Channel::new(9);
+/// Ladybird storage endpoint; exposes authenticated origin-storage records only.
+/// Mobile uses vault endpoint 16 so endpoint 15 remains dedicated to files_picker.
+#[cfg(all(feature = "utm-browser-storage", feature = "utm-mobile-browser-storage"))]
+pub const BROWSER_APP_CHANNEL: Channel = Channel::new(16);
+/// Desktop storage endpoint; exposes authenticated origin-storage records only.
+#[cfg(all(feature = "utm-browser-storage", not(feature = "utm-mobile-browser-storage")))]
+pub const BROWSER_APP_CHANNEL: Channel = Channel::new(11);
 #[cfg(feature = "utm-device-lock")]
 pub const DEVICE_LOCK_CHANNEL: Channel = Channel::new(10);
 #[cfg(feature = "utm-device-lock")]
@@ -73,7 +80,7 @@ pub const REQUEST_PHOTO_COMMIT: MessageLabel = 0x437;
 pub const REQUEST_PHOTO_READ: MessageLabel = 0x438;
 pub const PHOTO_CHUNK: usize = 3072;
 /// Physical slot geometry is part of the existing disk format.
-pub const PHOTO_SLOT_CHUNKS: usize = 4;
+pub const PHOTO_SLOT_CHUNKS: usize = personal_os_rust_server::vault_file::PHOTO_SLOT_CHUNKS;
 /// Attachments may occupy multiple individually authenticated legacy slots.
 #[cfg(not(feature="utm-files-picker"))]
 pub const PHOTO_MAX: usize = 1024 * 1024;
@@ -120,6 +127,30 @@ pub const REQUEST_LIBRARY_COPY_TO_CHAT: MessageLabel = 0x44d;
 /// Read a bounded range of authenticated history records. MR0=start, MR1=end
 /// from a prior HISTORY_END; reply MR0=record count, MR1=payload length.
 pub const REQUEST_HISTORY_READ_BATCH: MessageLabel = 0x44e;
+/// Browser profile append protocol. BEGIN: MR0=serialized operation length;
+/// CHUNK: MR0=offset, MR1=length, payload=bytes; COMMIT/ABORT: no registers.
+/// SIZE replies MR0=visible record slots; READ_RECORD uses MR0=slot and replies
+/// with kind/transaction/offset/length/fragment-index/count in MR0..MR5 plus a
+/// plaintext fragment in the browser transfer page (commits have no payload).
+#[cfg(feature = "utm-browser-storage")]
+pub const REQUEST_BROWSER_STORAGE_BEGIN: MessageLabel = 0x460;
+#[cfg(feature = "utm-browser-storage")]
+pub const REQUEST_BROWSER_STORAGE_CHUNK: MessageLabel = 0x461;
+#[cfg(feature = "utm-browser-storage")]
+pub const REQUEST_BROWSER_STORAGE_COMMIT: MessageLabel = 0x462;
+#[cfg(feature = "utm-browser-storage")]
+pub const REQUEST_BROWSER_STORAGE_ABORT: MessageLabel = 0x463;
+#[cfg(feature = "utm-browser-storage")]
+pub const REQUEST_BROWSER_STORAGE_SIZE: MessageLabel = 0x464;
+#[cfg(feature = "utm-browser-storage")]
+pub const REQUEST_BROWSER_STORAGE_READ_RECORD: MessageLabel = 0x465;
+/// One-shot failure trigger for disposable browser-storage recovery tests.
+#[cfg(feature = "utm-browser-storage-failure-test")]
+pub const REQUEST_BROWSER_STORAGE_TEST_FAIL_NEXT_BEGIN: MessageLabel = 0x466;
+/// Arm a one-shot COW reset point: 1=after reservation, 2=after fragment,
+/// 3=after commit-record flush and before the metadata bank switch.
+#[cfg(feature = "utm-browser-storage-interruption-test")]
+pub const REQUEST_BROWSER_STORAGE_TEST_INTERRUPT_NEXT_UPDATE: MessageLabel = 0x467;
 pub const LIBRARY_OWNER: u64 = u64::MAX;
 pub const WALLET_TX_CHUNK: usize = 3072;
 pub const WALLET_TX_MAX: usize = 4 * WALLET_TX_CHUNK;

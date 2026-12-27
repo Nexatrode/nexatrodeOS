@@ -71,6 +71,37 @@ def main():
         for extension in ('h', 'idl'):
             shutil.copyfile(Path(__file__).parent / f'{name}.{extension}', native / f'{name}.{extension}')
         idls.append(native / f'{name}.idl')
+    sync_overlay = STAGE / 'overlay/LibSync'
+    sync_overlay.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).parent / 'native_rwlock.h', sync_overlay / 'RWLock.h')
+    core_overlay = STAGE / 'overlay/LibCore'
+    core_overlay.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(
+        ROOT / 'experiments/ladybird-native-page/support/LibCore/Timer.h',
+        core_overlay / 'Timer.h',
+    )
+    ipc_overlay = STAGE / 'overlay/LibIPC'
+    ipc_overlay.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).parent / 'native_ipc_transport_forward.h', ipc_overlay / 'Transport.h')
+
+    # Document.cpp needs MessagePort's DOM-facing declarations, but its header
+    # currently drags in LibCore's POSIX socket transport. Keep that transport
+    # opaque at this compile boundary; the native Microkit message transport is
+    # a separate runtime adapter and no socket symbols are made available here.
+    message_port = source / 'Libraries/LibWeb/HTML/MessagePort.h'
+    adapted_message_port = (STAGE / 'overlay/LibWeb/HTML/MessagePort.h')
+    adapted_message_port.parent.mkdir(parents=True, exist_ok=True)
+    message_port_text = message_port.read_text()
+    socket_include = '#include <LibCore/Socket.h>'
+    transport_include = '#include <LibIPC/Transport.h>'
+    assert message_port_text.count(socket_include) == 1
+    assert message_port_text.count(transport_include) == 1
+    message_port_text = message_port_text.replace(socket_include, '')
+    message_port_text = message_port_text.replace(
+        transport_include,
+        '#include <AK/OwnPtr.h>\n#include <LibIPC/Forward.h>',
+    )
+    adapted_message_port.write_text(message_port_text)
     assert all(p.is_file() for p in idls)
     bindings = gen / 'Bindings'
     bindings.mkdir(exist_ok=True)

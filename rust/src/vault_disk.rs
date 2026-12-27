@@ -27,8 +27,19 @@ use core::{
 };
 use personal_os_rust_server::vault_blob_record::{self, DecodedBlob};
 use personal_os_rust_server::vault_blob_transfer::BlobTransferPage;
+#[cfg(feature = "utm-browser-storage")]
+use personal_os_rust_server::browser_storage_record::{
+    self as browser_storage, BrowserAppendState, BrowserLogStore, BrowserRecordSource,
+    BrowserTransactionSink, RecordKind,
+};
+#[cfg(feature = "utm-browser-storage")]
+use personal_os_rust_server::browser_layout_activation::{
+    FreshBrowserActivation, decide_fresh_browser_activation, legacy_layout_is_writable,
+};
+#[cfg(feature = "utm-browser-storage")]
+const BROWSER_SLOT_SIZE: usize = vault_blob_record::SLOT_SIZE;
 use personal_os_rust_server::vault_crypto::DevelopmentCryptoProvider;
-use personal_os_rust_server::vault_file::{self, FileMetadata, VaultFileId};
+use personal_os_rust_server::vault_file::{self, FileMetadata, VaultFileAuthority, VaultFileId};
 use personal_os_rust_server::vault_history;
 use personal_os_rust_server::vault_record::{self, DecodedRecord, RecordFormat, SLOT_SIZE};
 use sel4_microkit::{
@@ -78,6 +89,23 @@ const MAX_WAIT_ITERATIONS: usize = 1_000_000;
 // The vault is single-threaded. Keep the larger staging buffer in BSS rather
 // than embedding it in the handler value, which otherwise exceeds its stack.
 static mut PHOTO_STAGE: [u8; vault_protocol::PHOTO_MAX] = [0; vault_protocol::PHOTO_MAX];
+
+#[cfg(feature = "utm-browser-storage-interruption-test")]
+static mut BROWSER_COW_INTERRUPT_PHASE: u8 = 0;
+
+#[cfg(feature = "utm-browser-storage-interruption-test")]
+fn browser_cow_interrupt_is_armed(phase: u8) -> bool {
+    unsafe { ptr::read_volatile(ptr::addr_of!(BROWSER_COW_INTERRUPT_PHASE)) == phase }
+}
+
+#[cfg(feature = "utm-browser-storage-interruption-test")]
+fn browser_cow_interrupt_if_armed(phase: u8) -> ! {
+    unsafe { ptr::write_volatile(ptr::addr_of_mut!(BROWSER_COW_INTERRUPT_PHASE), 0) };
+    debug_println!("BROWSER_STORAGE|COW-INTERRUPTED|phase={}", phase);
+    loop {
+        sel4::r#yield();
+    }
+}
 
 // Length zero was invalid in the original format, so it introduces the
 // extended header without changing the interpretation of existing files.
@@ -275,6 +303,8 @@ struct PersistentFileState {
     generation: u64,
     length: u32,
     active_slot: u32,
+    storage_bank: u32,
+    nonce_reservations: bool,
     exists: bool,
     loaded: bool,
     dirty: bool,
@@ -285,6 +315,8 @@ impl PersistentFileState {
         generation: 0,
         length: 0,
         active_slot: 1,
+        storage_bank: 1,
+        nonce_reservations: false,
         exists: false,
         loaded: false,
         dirty: false,
@@ -330,6 +362,9 @@ fn init() -> Vault {
     #[cfg(feature = "simplex-agent-vault")]
     let simplex_agent_transfer =
         memory_region_symbol!(simplex_agent_transfer: *mut BlobTransferPage).as_ptr();
+    #[cfg(feature = "utm-browser-storage")]
+    let browser_transfer =
+        memory_region_symbol!(browser_transfer: *mut BlobTransferPage).as_ptr();
     unsafe {
         ptr::write_volatile(
             state,
@@ -354,6 +389,16 @@ fn init() -> Vault {
         lifecycle: personal_os_rust_server::vault_lifecycle::VaultLifecycle::new(),
         #[cfg(feature = "utm-notes-interruption-test")]
         notes_interrupt: 0,
+        #[cfg(feature = "utm-browser-storage")]
+        browser_layout_checked: false,
+        #[cfg(feature = "utm-browser-storage")]
+        browser_cow_available: false,
+        #[cfg(feature = "utm-browser-storage")]
+        browser_append: BrowserAppendState::new(),
+        #[cfg(feature = "utm-browser-storage-failure-test")]
+        browser_fail_next_begin: false,
+        #[cfg(feature = "utm-browser-storage")]
+        browser_transfer,
         blob_transfer: [
             {
                 #[cfg(feature = "utm-device-lock")]
@@ -388,6 +433,16 @@ struct Vault {
     lifecycle: personal_os_rust_server::vault_lifecycle::VaultLifecycle,
     #[cfg(feature = "utm-notes-interruption-test")]
     notes_interrupt: u64,
+    #[cfg(feature = "utm-browser-storage")]
+    browser_layout_checked: bool,
+    #[cfg(feature = "utm-browser-storage")]
+    browser_cow_available: bool,
+    #[cfg(feature = "utm-browser-storage")]
+    browser_append: BrowserAppendState,
+    #[cfg(feature = "utm-browser-storage-failure-test")]
+    browser_fail_next_begin: bool,
+    #[cfg(feature = "utm-browser-storage")]
+    browser_transfer: *mut BlobTransferPage,
     blob_transfer: [*mut BlobTransferPage; NAMESPACE_COUNT],
     wallet_transfer: *mut BlobTransferPage,
     #[cfg(feature = "utm-photo-reader")]
@@ -489,6 +544,13 @@ impl Vault {
         self.wallet_tx_stage.zeroize();
         self.wallet_tx_staged = 0;
         self.photo_staged = 0;
+        #[cfg(feature = "utm-browser-storage")]
+        {
+            self.browser_append.abort();
+            if !self.browser_transfer.is_null() {
+                unsafe { (*self.browser_transfer).set_payload(&[]); }
+            }
+        }
         unsafe {
             core::slice::from_raw_parts_mut(ptr::addr_of_mut!(PHOTO_STAGE).cast::<u8>(), vault_protocol::PHOTO_MAX).zeroize();
             ptr::write_volatile(self.state, VaultState {
@@ -739,10 +801,175 @@ impl Vault {
         unsafe { ptr::write_volatile(ptr::addr_of_mut!((*self.state).files[file.index()]), state) }
     }
 
-    fn check_file_region(&self) -> Result<(), MessageLabel> {
+    fn file_capacity(&self, file: VaultFileId) -> Result<usize, MessageLabel> {
+        if file == VaultFileId::BrowserStorage {
+            #[cfg(feature = "utm-browser-storage")]
+            {
+                self.browser_layout()?;
+                return Ok(vault_file::BROWSER_CAPACITY);
+            }
+            #[cfg(not(feature = "utm-browser-storage"))]
+            return Err(REPLY_DENIED);
+        }
+        Ok(file.capacity())
+    }
+
+    fn file_physical_block(&self, file: VaultFileId, logical: usize) -> Result<usize, MessageLabel> {
+        let blocks = self.block.capacity_blocks()?;
+        file.physical_block_in(logical, blocks).ok_or(REPLY_BAD_REQUEST)
+    }
+
+    fn file_metadata_block(&self, file: VaultFileId, slot: usize) -> Result<usize, MessageLabel> {
+        let blocks = self.block.capacity_blocks()?;
+        file.metadata_block_in(slot, blocks).ok_or(REPLY_BAD_REQUEST)
+    }
+
+    fn check_file_region(&mut self, file: VaultFileId) -> Result<(), MessageLabel> {
         if self.block.capacity_blocks()? < vault_file::REQUIRED_BLOCKS {
             return Err(REPLY_STORAGE);
         }
+        if file == VaultFileId::BrowserStorage {
+            #[cfg(feature = "utm-browser-storage")]
+            self.ensure_browser_layout_activated()?;
+            #[cfg(not(feature = "utm-browser-storage"))]
+            return Err(REPLY_DENIED);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "utm-browser-storage")]
+    fn browser_layout(
+        &self,
+    ) -> Result<personal_os_rust_server::vault_layout::BrowserVaultLayout, MessageLabel> {
+        personal_os_rust_server::vault_layout::BrowserVaultLayout::new(
+            self.block.capacity_blocks()?,
+            MESSAGE_PHOTO_FIRST_BLOCK,
+        )
+        .ok_or(REPLY_STORAGE)
+    }
+
+    /// Activate the tail-reserved layout only on an empty tail or a tail that
+    /// already has authenticated BrowserStorage metadata. Legacy chat history
+    /// is therefore rejected instead of being overwritten or silently moved.
+    #[cfg(feature = "utm-browser-storage")]
+    fn ensure_browser_layout_activated(&mut self) -> Result<(), MessageLabel> {
+        if self.browser_layout_checked {
+            return Ok(());
+        }
+        let layout = self.browser_layout()?;
+        let mut active = false;
+        let mut reservations_ready = false;
+        let mut staged_bootstrap = None;
+        let mut unrecognized_metadata = false;
+        for slot in 0..vault_file::METADATA_SLOT_COUNT {
+            let block_number = layout.browser_metadata_block(slot).ok_or(REPLY_STORAGE)?;
+            let mut block = self.read_disk_block(block_number)?;
+            let nonzero = block.iter().any(|byte| *byte != 0);
+            if let Some(metadata) = vault_file::decode_metadata(
+                &self.crypto,
+                VaultFileId::BrowserStorage,
+                &mut block,
+            )
+            .map_err(|_| REPLY_STORAGE)? {
+                active = true;
+                reservations_ready |= metadata.nonce_reservations;
+            } else if nonzero {
+                let mut staged = self.read_disk_block(block_number)?;
+                match vault_file::decode_staged_browser_metadata(&self.crypto, &mut staged)
+                    .map_err(|_| REPLY_STORAGE)?
+                {
+                    Some(metadata)
+                        if !metadata.exists
+                            && metadata.length == 0
+                            && metadata.storage_bank == 1 =>
+                    {
+                        if staged_bootstrap.replace(slot).is_some() {
+                            unrecognized_metadata = true;
+                        }
+                    }
+                    _ => unrecognized_metadata = true,
+                }
+            }
+        }
+        let cow_available;
+        if !active {
+            let first = layout
+                .history_sequence_block(0)
+                .ok_or(REPLY_STORAGE)?;
+            let end = layout
+                .browser_metadata_block(0)
+                .ok_or(REPLY_STORAGE)?;
+            let decision = decide_fresh_browser_activation(
+                unrecognized_metadata,
+                staged_bootstrap,
+                self.disk_range_is_zero(first, end)?,
+            );
+            match decision {
+                FreshBrowserActivation::CorruptMetadata => return Err(REPLY_CORRUPT),
+                FreshBrowserActivation::DenyOccupied => return Err(REPLY_DENIED),
+                FreshBrowserActivation::CommitStagedBootstrap { slot } => {
+                    let block_number = layout.browser_metadata_block(slot).ok_or(REPLY_STORAGE)?;
+                    let mut staged = self.read_disk_block(block_number)?;
+                    if !vault_file::set_metadata_committed(&mut staged) {
+                        return Err(REPLY_CORRUPT);
+                    }
+                    self.write_disk_block(block_number, &staged)?;
+                    self.block.flush()?;
+                }
+                FreshBrowserActivation::Initialize => {
+                    for slot in 0..vault_file::METADATA_SLOT_COUNT {
+                        let block = layout.browser_metadata_block(slot).ok_or(REPLY_STORAGE)?;
+                        if self.read_disk_block(block)?.iter().any(|byte| *byte != 0) {
+                            return Err(REPLY_CORRUPT);
+                        }
+                    }
+                    let initial = FileMetadata {
+                        generation: 0,
+                        length: 0,
+                        exists: false,
+                        storage_bank: 1,
+                        // The range scan immediately above proved both banks empty.
+                        // Persist that fact so the first browser append does not scan
+                        // the selected bank again before reserving its first nonce.
+                        nonce_reservations: true,
+                    };
+                    let mut encoded = vault_file::encode_metadata(
+                        &self.crypto,
+                        VaultFileId::BrowserStorage,
+                        initial,
+                        false,
+                    )
+                    .map_err(|_| REPLY_STORAGE)?
+                    .ok_or(REPLY_CORRUPT)?;
+                    let block = layout
+                        .browser_metadata_block(0)
+                        .ok_or(REPLY_STORAGE)?;
+                    self.write_disk_block(block, &encoded)?;
+                    self.block.flush()?;
+                    if !vault_file::set_metadata_committed(&mut encoded) {
+                        return Err(REPLY_CORRUPT);
+                    }
+                    self.write_disk_block(block, &encoded)?;
+                    self.block.flush()?;
+                }
+            }
+            cow_available = true;
+        } else if reservations_ready {
+            // V2 is written only after the legacy extra extent has been
+            // checked and its selected bank has been committed.
+            cow_available = true;
+        } else {
+            // A legacy single-bank vault may have chat-history records in the
+            // proposed second bank. Keep reads available but refuse a write
+            // that would overwrite any nonzero legacy block.
+            let (extra_first, extra_end) = layout.browser_bank_range(0).ok_or(REPLY_STORAGE)?;
+            let history_first = layout.history_sequence_block(0).ok_or(REPLY_STORAGE)?;
+            let history_clear = self.disk_range_is_zero(history_first, extra_first)?;
+            let extra_bank_clear = self.disk_range_is_zero(extra_first, extra_end)?;
+            cow_available = legacy_layout_is_writable(extra_bank_clear, history_clear);
+        }
+        self.browser_cow_available = cow_available;
+        self.browser_layout_checked = true;
         Ok(())
     }
 
@@ -751,11 +978,12 @@ impl Vault {
         if cached.loaded {
             return Ok(cached);
         }
-        self.check_file_region()?;
+        self.check_file_region(file)?;
+        let capacity = self.file_capacity(file)?;
         let mut decoded: Option<(usize, FileMetadata)> = None;
         let mut any_nonzero = false;
         for slot in 0..vault_file::METADATA_SLOT_COUNT {
-            let block = file.metadata_block(slot).ok_or(REPLY_BAD_REQUEST)?;
+            let block = self.file_metadata_block(file, slot)?;
             let raw = self.read_disk_block(block)?;
             any_nonzero |= raw.iter().any(|byte| *byte != 0);
             let mut authenticated = raw;
@@ -763,6 +991,9 @@ impl Vault {
                 vault_file::decode_metadata(&self.crypto, file, &mut authenticated)
                     .map_err(|_| REPLY_STORAGE)?
             {
+                if metadata.length() > capacity {
+                    return Err(REPLY_CORRUPT);
+                }
                 if decoded.is_none_or(|(_, current)| metadata.generation > current.generation) {
                     decoded = Some((slot, metadata));
                 }
@@ -773,12 +1004,16 @@ impl Vault {
                 generation: metadata.generation,
                 length: metadata.length,
                 active_slot: active_slot as u32,
+                storage_bank: u32::from(metadata.storage_bank),
+                nonce_reservations: metadata.nonce_reservations,
                 exists: metadata.exists,
                 loaded: true,
                 dirty: false,
             },
             None if !any_nonzero => PersistentFileState {
                 loaded: true,
+                storage_bank: 1,
+                nonce_reservations: false,
                 ..PersistentFileState::UNLOADED
             },
             None => return Err(REPLY_CORRUPT),
@@ -800,6 +1035,33 @@ impl Vault {
         Ok(bytes)
     }
 
+    #[cfg(feature = "utm-browser-storage")]
+    fn disk_range_is_zero(&mut self, first: usize, end: usize) -> Result<bool, MessageLabel> {
+        let capacity = self.block.capacity_blocks()?;
+        if first > end || end > capacity {
+            return Err(REPLY_STORAGE);
+        }
+        let buffer_blocks = (self.block.data_size / BLOCK_SIZE)
+            .min(STORAGE_BLOCK_COUNT as usize);
+        if buffer_blocks == 0 {
+            return Err(REPLY_STORAGE);
+        }
+        let mut current = first;
+        while current < end {
+            let count = (end - current).min(buffer_blocks);
+            self.block
+                .transfer_at(BLOCK_READ, current, 0, count as u16)?;
+            let bytes = unsafe {
+                core::slice::from_raw_parts(self.block.data, count * BLOCK_SIZE)
+            };
+            if bytes.iter().any(|byte| *byte != 0) {
+                return Ok(false);
+            }
+            current += count;
+        }
+        Ok(true)
+    }
+
     fn write_disk_block(
         &mut self,
         block: usize,
@@ -812,7 +1074,234 @@ impl Vault {
         self.block.transfer_at(BLOCK_WRITE, block, 0, 1)
     }
 
+    #[cfg(feature = "utm-browser-storage")]
+    fn browser_storage_request(
+        &mut self,
+        request: MessageInfo,
+    ) -> Result<MessageInfo, MessageLabel> {
+        if self.browser_transfer.is_null() {
+            return Err(REPLY_DENIED);
+        }
+        // Chunk requests carry their bytes in this shared page. Clearing it
+        // before dispatch silently converted every non-empty chunk into an
+        // empty payload and made browser storage writes fail.
+        if request.label() != vault_protocol::REQUEST_BROWSER_STORAGE_CHUNK {
+            unsafe { (&mut *self.browser_transfer).set_payload(&[]); }
+        }
+        #[cfg(feature = "utm-browser-storage-failure-test")]
+        if request.label() == vault_protocol::REQUEST_BROWSER_STORAGE_TEST_FAIL_NEXT_BEGIN
+            && request.count() == 0
+        {
+            self.browser_fail_next_begin = true;
+            return Ok(MessageInfo::new(REPLY_OK, 0));
+        }
+        #[cfg(feature = "utm-browser-storage-interruption-test")]
+        if request.label()
+            == vault_protocol::REQUEST_BROWSER_STORAGE_TEST_INTERRUPT_NEXT_UPDATE
+            && request.count() == 1
+        {
+            let phase = u8::try_from(get_mr(0)).map_err(|_| REPLY_BAD_REQUEST)?;
+            if !(1..=3).contains(&phase) {
+                return Err(REPLY_BAD_REQUEST);
+            }
+            unsafe {
+                ptr::write_volatile(ptr::addr_of_mut!(BROWSER_COW_INTERRUPT_PHASE), phase)
+            };
+            return Ok(MessageInfo::new(REPLY_OK, 0));
+        }
+        match (request.label(), request.count()) {
+            (vault_protocol::REQUEST_BROWSER_STORAGE_BEGIN, 1) => {
+                #[cfg(feature = "utm-browser-storage-failure-test")]
+                if core::mem::replace(&mut self.browser_fail_next_begin, false) {
+                    return Err(REPLY_STORAGE);
+                }
+                let length = u32::try_from(get_mr(0)).map_err(|_| REPLY_BAD_REQUEST)?;
+                if self.browser_append.is_active() {
+                    return Err(REPLY_CONFLICT);
+                }
+                self.load_from_disk()?;
+                self.load_file_state(VaultFileId::BrowserStorage)?;
+                let layout = self.browser_layout()?;
+                let state_ptr = self.state;
+                let state = unsafe {
+                    &mut (*state_ptr).files[VaultFileId::BrowserStorage.index()]
+                };
+                let mut store = BrowserVaultLogStore {
+                    block: &mut self.block,
+                    crypto: &self.crypto,
+                    state,
+                    layout,
+                    cow_available: self.browser_cow_available,
+                };
+                let visible_slots = store.visible_slots()?;
+                let mut sink = BrowserValidationSink;
+                browser_storage::recover_log(
+                    &self.crypto,
+                    &mut store,
+                    visible_slots,
+                    &mut sink,
+                )
+                .map_err(browser_recovery_error)?;
+                browser_storage::begin_streamed_append(
+                    &mut self.browser_append,
+                    &mut store,
+                    length,
+                )
+                .map_err(browser_append_error)?;
+                #[cfg(feature = "utm-browser-storage-interruption-test")]
+                if browser_cow_interrupt_is_armed(1) {
+                    browser_cow_interrupt_if_armed(1);
+                }
+                Ok(MessageInfo::new(REPLY_OK, 0))
+            }
+            (vault_protocol::REQUEST_BROWSER_STORAGE_CHUNK, 2) => {
+                if !self.browser_append.is_active() {
+                    return Err(REPLY_CONFLICT);
+                }
+                let offset = u32::try_from(get_mr(0)).map_err(|_| REPLY_BAD_REQUEST)?;
+                let length = usize::try_from(get_mr(1)).map_err(|_| REPLY_BAD_REQUEST)?;
+                let page = unsafe { &mut *self.browser_transfer };
+                let input = page.payload().ok_or(REPLY_BAD_REQUEST)?;
+                if input.len() != length || length > vault_blob_record::MAX_PAYLOAD_SIZE {
+                    page.set_payload(&[]);
+                    return Err(REPLY_BAD_REQUEST);
+                }
+                let mut chunk = zeroize::Zeroizing::new(
+                    [0; vault_blob_record::MAX_PAYLOAD_SIZE],
+                );
+                chunk[..length].copy_from_slice(input);
+                page.set_payload(&[]);
+                self.load_from_disk()?;
+                self.load_file_state(VaultFileId::BrowserStorage)?;
+                let layout = self.browser_layout()?;
+                let state_ptr = self.state;
+                let state = unsafe {
+                    &mut (*state_ptr).files[VaultFileId::BrowserStorage.index()]
+                };
+                let mut store = BrowserVaultLogStore {
+                    block: &mut self.block,
+                    crypto: &self.crypto,
+                    state,
+                    layout,
+                    cow_available: self.browser_cow_available,
+                };
+                browser_storage::push_streamed_append(
+                    &self.crypto,
+                    &mut store,
+                    &mut self.browser_append,
+                    offset,
+                    &chunk[..length],
+                )
+                .map_err(browser_append_error)?;
+                #[cfg(feature = "utm-browser-storage-interruption-test")]
+                if self.browser_append.written_fragments() > 0
+                    && browser_cow_interrupt_is_armed(2)
+                {
+                    store.flush()?;
+                    browser_cow_interrupt_if_armed(2);
+                }
+                Ok(MessageInfo::new(REPLY_OK, 0))
+            }
+            (vault_protocol::REQUEST_BROWSER_STORAGE_COMMIT, 0) => {
+                if !self.browser_append.is_active() {
+                    return Err(REPLY_CONFLICT);
+                }
+                self.load_from_disk()?;
+                self.load_file_state(VaultFileId::BrowserStorage)?;
+                let layout = self.browser_layout()?;
+                let state_ptr = self.state;
+                let state = unsafe {
+                    &mut (*state_ptr).files[VaultFileId::BrowserStorage.index()]
+                };
+                let mut store = BrowserVaultLogStore {
+                    block: &mut self.block,
+                    crypto: &self.crypto,
+                    state,
+                    layout,
+                    cow_available: self.browser_cow_available,
+                };
+                let summary = browser_storage::commit_streamed_append(
+                    &self.crypto,
+                    &mut store,
+                    &mut self.browser_append,
+                )
+                .map_err(browser_append_error)?;
+                set_mr(0, summary.visible_slots as MessageRegisterValue);
+                Ok(MessageInfo::new(REPLY_OK, 1))
+            }
+            (vault_protocol::REQUEST_BROWSER_STORAGE_ABORT, 0) => {
+                self.browser_append.abort();
+                Ok(MessageInfo::new(REPLY_OK, 0))
+            }
+            (vault_protocol::REQUEST_BROWSER_STORAGE_SIZE, 0) => {
+                self.load_from_disk()?;
+                self.load_file_state(VaultFileId::BrowserStorage)?;
+                let layout = self.browser_layout()?;
+                let state_ptr = self.state;
+                let state = unsafe {
+                    &mut (*state_ptr).files[VaultFileId::BrowserStorage.index()]
+                };
+                let mut store = BrowserVaultLogStore {
+                    block: &mut self.block,
+                    crypto: &self.crypto,
+                    state,
+                    layout,
+                    cow_available: self.browser_cow_available,
+                };
+                set_mr(0, store.visible_slots()? as MessageRegisterValue);
+                Ok(MessageInfo::new(REPLY_OK, 1))
+            }
+            (vault_protocol::REQUEST_BROWSER_STORAGE_READ_RECORD, 1) => {
+                self.load_from_disk()?;
+                self.load_file_state(VaultFileId::BrowserStorage)?;
+                let layout = self.browser_layout()?;
+                let state_ptr = self.state;
+                let state = unsafe {
+                    &mut (*state_ptr).files[VaultFileId::BrowserStorage.index()]
+                };
+                let mut store = BrowserVaultLogStore {
+                    block: &mut self.block,
+                    crypto: &self.crypto,
+                    state,
+                    layout,
+                    cow_available: self.browser_cow_available,
+                };
+                let visible_slots = store.visible_slots()?;
+                let index = usize::try_from(get_mr(0)).map_err(|_| REPLY_BAD_REQUEST)?;
+                if index >= visible_slots {
+                    return Err(REPLY_BAD_REQUEST);
+                }
+                let mut slot = zeroize::Zeroizing::new([0; BROWSER_SLOT_SIZE]);
+                store.read_slot(index, &mut slot)?;
+                let record = browser_storage::decode(&self.crypto, &mut slot)
+                    .map_err(|_| REPLY_CORRUPT)?
+                    .ok_or(REPLY_CORRUPT)?;
+                let payload = if record.kind == RecordKind::Fragment {
+                    let start = vault_blob_record::CIPHERTEXT_OFFSET
+                        + browser_storage::HEADER_SIZE;
+                    &slot[start..start + record.data_length]
+                } else {
+                    &[]
+                };
+                unsafe { (&mut *self.browser_transfer).set_payload(payload); }
+                set_mr(0, record.kind as MessageRegisterValue);
+                set_mr(1, record.transaction_id as MessageRegisterValue);
+                set_mr(2, record.stream_offset as MessageRegisterValue);
+                set_mr(3, record.stream_length as MessageRegisterValue);
+                set_mr(4, record.fragment_index as MessageRegisterValue);
+                set_mr(5, record.fragment_count as MessageRegisterValue);
+                Ok(MessageInfo::new(REPLY_OK, 6))
+            }
+            _ => Err(REPLY_BAD_REQUEST),
+        }
+    }
+
     fn file_size(&mut self, file: VaultFileId) -> Result<PersistentFileState, MessageLabel> {
+        // Browser storage must use its dedicated encrypted record service.
+        // The generic file API stores payload bytes directly in disk blocks.
+        if file == VaultFileId::BrowserStorage {
+            return Err(REPLY_DENIED);
+        }
         self.load_file_state(file)
     }
 
@@ -823,6 +1312,11 @@ impl Vault {
         requested: usize,
         channel: Channel,
     ) -> Result<usize, MessageLabel> {
+        // Never expose the browser extent through the raw generic file API.
+        // Its future endpoint will authenticate/decrypt records itself.
+        if file == VaultFileId::BrowserStorage {
+            return Err(REPLY_DENIED);
+        }
         if requested > vault_file::FILE_TRANSFER_MAX {
             return Err(REPLY_BAD_REQUEST);
         }
@@ -843,9 +1337,7 @@ impl Vault {
             let logical_block = position / BLOCK_SIZE;
             let within_block = position % BLOCK_SIZE;
             let count = (BLOCK_SIZE - within_block).min(length - copied);
-            let physical = file
-                .physical_block(logical_block)
-                .ok_or(REPLY_BAD_REQUEST)?;
+            let physical = self.file_physical_block(file, logical_block)?;
             let block = self.read_disk_block(physical)?;
             output[copied..copied + count]
                 .copy_from_slice(&block[within_block..within_block + count]);
@@ -864,8 +1356,13 @@ impl Vault {
         bytes: &[u8],
         visible_length: &mut usize,
     ) -> Result<(), MessageLabel> {
+        // Browser profile values require authenticated encryption and
+        // crash-atomic transactions; this API writes clear bytes in place.
+        if file == VaultFileId::BrowserStorage {
+            return Err(REPLY_DENIED);
+        }
         let end = offset.checked_add(bytes.len()).ok_or(REPLY_BAD_REQUEST)?;
-        if end > file.capacity() {
+        if end > self.file_capacity(file)? {
             return Err(REPLY_BAD_REQUEST);
         }
         // Existing wallet files remain readable in full. New writes cannot
@@ -880,9 +1377,7 @@ impl Vault {
             let logical_block = position / BLOCK_SIZE;
             let within_block = position % BLOCK_SIZE;
             let count = (BLOCK_SIZE - within_block).min(bytes.len() - copied);
-            let physical = file
-                .physical_block(logical_block)
-                .ok_or(REPLY_BAD_REQUEST)?;
+            let physical = self.file_physical_block(file, logical_block)?;
             let block_start = logical_block * BLOCK_SIZE;
             let mut block = if within_block == 0 && count == BLOCK_SIZE {
                 [0; BLOCK_SIZE]
@@ -910,6 +1405,9 @@ impl Vault {
         length: usize,
         channel: Channel,
     ) -> Result<(), MessageLabel> {
+        if file == VaultFileId::BrowserStorage {
+            return Err(REPLY_DENIED);
+        }
         if length > vault_file::FILE_TRANSFER_MAX {
             return Err(REPLY_BAD_REQUEST);
         }
@@ -940,7 +1438,10 @@ impl Vault {
     }
 
     fn truncate_file(&mut self, file: VaultFileId, new_length: usize) -> Result<(), MessageLabel> {
-        if new_length > file.capacity() {
+        if file == VaultFileId::BrowserStorage {
+            return Err(REPLY_DENIED);
+        }
+        if new_length > self.file_capacity(file)? {
             return Err(REPLY_BAD_REQUEST);
         }
         let mut state = self.load_file_state(file)?;
@@ -966,6 +1467,9 @@ impl Vault {
     }
 
     fn sync_file(&mut self, file: VaultFileId) -> Result<(), MessageLabel> {
+        if file == VaultFileId::BrowserStorage {
+            return Err(REPLY_DENIED);
+        }
         let mut state = self.load_file_state(file)?;
         self.block.flush()?;
         if !state.dirty {
@@ -977,11 +1481,13 @@ impl Vault {
             generation: next_generation,
             length: state.length,
             exists: state.exists,
+            storage_bank: state.storage_bank as u8,
+            nonce_reservations: state.nonce_reservations,
         };
         let mut staged = vault_file::encode_metadata(&self.crypto, file, metadata, false)
             .map_err(|_| REPLY_STORAGE)?
             .ok_or(REPLY_BAD_REQUEST)?;
-        let block = file.metadata_block(target).ok_or(REPLY_BAD_REQUEST)?;
+        let block = self.file_metadata_block(file, target)?;
         self.write_disk_block(block, &staged)?;
         self.block.flush()?;
         if !vault_file::set_metadata_committed(&mut staged) {
@@ -1465,7 +1971,7 @@ impl Vault {
         let next = generation.checked_add(1).ok_or(REPLY_CONFLICT)?;
         let last_generation = generation.checked_add(needed as u64).ok_or(REPLY_CONFLICT)?;
         u32::try_from(last_generation).map_err(|_| REPLY_CONFLICT)?;
-        let blocks = self.block.capacity_blocks()?;
+        let blocks = self.history_partition_blocks()?;
         let mut history_end = self.history_end(blocks)?;
         if reserve_library_entry {
             if history_end >= vault_history::MAX_INDEXED_RECORDS as u64 { return Err(REPLY_STORAGE); }
@@ -1539,7 +2045,7 @@ impl Vault {
         let first = slot.checked_mul(PHOTO_BLOCKS)
             .and_then(|offset| MESSAGE_PHOTO_FIRST_BLOCK.checked_add(offset))
             .ok_or(REPLY_BAD_REQUEST)?;
-        if first.checked_add(PHOTO_BLOCKS).ok_or(REPLY_BAD_REQUEST)? > self.block.capacity_blocks()? {
+        if first.checked_add(PHOTO_BLOCKS).ok_or(REPLY_BAD_REQUEST)? > self.history_partition_bounds()? {
             return Err(REPLY_STORAGE);
         }
         Ok(first)
@@ -1805,7 +2311,8 @@ impl Vault {
             }
             (REQUEST_LIBRARY_NEXT, 1) => {
                 let mut cursor = get_mr(0);
-                let end = self.history_end(self.block.capacity_blocks()?)?;
+                let history_blocks = self.history_partition_blocks()?;
+                let end = self.history_end(history_blocks)?;
                 while cursor < end {
                     cursor += 1;
                     set_mr(0, cursor);
@@ -1874,6 +2381,27 @@ impl Vault {
         }
     }
 
+    fn history_partition_bounds(&self) -> Result<usize, MessageLabel> {
+        #[cfg(feature = "utm-browser-storage")]
+        if !self.browser_transfer.is_null() {
+            let layout = self.browser_layout()?;
+            return layout
+                .browser_bank_range(0)
+                .map(|(start, _)| start)
+                .ok_or(REPLY_STORAGE);
+        }
+        self.block.capacity_blocks()
+    }
+
+    fn history_partition_blocks(&mut self) -> Result<usize, MessageLabel> {
+        #[cfg(feature = "utm-browser-storage")]
+        if !self.browser_transfer.is_null() {
+            self.load_from_disk()?;
+            self.ensure_browser_layout_activated()?;
+        }
+        self.history_partition_bounds()
+    }
+
     fn history_end(&mut self, blocks: usize) -> Result<u64, MessageLabel> {
         let mut end = 0;
         for slot in 0..2 {
@@ -1908,7 +2436,7 @@ impl Vault {
     }
     fn history_request_on_page(&mut self, request: MessageInfo, page: *mut BlobTransferPage) -> Result<MessageInfo, MessageLabel> {
         use vault_protocol::{REQUEST_HISTORY_APPEND, REQUEST_HISTORY_END, REQUEST_HISTORY_READ, REQUEST_HISTORY_READ_BATCH};
-        let blocks = self.block.capacity_blocks()?;
+        let blocks = self.history_partition_blocks()?;
         if blocks <= MESSAGE_PHOTO_FIRST_BLOCK + 2 {
             return Err(REPLY_STORAGE);
         }
@@ -2350,10 +2878,10 @@ impl Vault {
     }
 
     fn handle_wallet_file_request(&mut self, request: MessageInfo) -> MessageInfo {
-        let only_wallet = |file: VaultFileId| -> bool { file == VaultFileId::WalletState };
         match (request.label(), request.count()) {
             (REQUEST_FILE_READ, 3) => {
-                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32).filter(|&f| only_wallet(f))
+                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32)
+                    .filter(|&f| VaultFileAuthority::Wallet.permits(f))
                 else {
                     return MessageInfo::new(REPLY_BAD_REQUEST, 0);
                 };
@@ -2371,7 +2899,8 @@ impl Vault {
                 }
             }
             (REQUEST_FILE_WRITE, 3) => {
-                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32).filter(|&f| only_wallet(f))
+                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32)
+                    .filter(|&f| VaultFileAuthority::Wallet.permits(f))
                 else {
                     return MessageInfo::new(REPLY_BAD_REQUEST, 0);
                 };
@@ -2386,7 +2915,8 @@ impl Vault {
                 }
             }
             (REQUEST_FILE_TRUNCATE, 2) => {
-                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32).filter(|&f| only_wallet(f))
+                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32)
+                    .filter(|&f| VaultFileAuthority::Wallet.permits(f))
                 else {
                     return MessageInfo::new(REPLY_BAD_REQUEST, 0);
                 };
@@ -2399,7 +2929,8 @@ impl Vault {
                 }
             }
             (REQUEST_FILE_SYNC, 1) => {
-                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32).filter(|&f| only_wallet(f))
+                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32)
+                    .filter(|&f| VaultFileAuthority::Wallet.permits(f))
                 else {
                     return MessageInfo::new(REPLY_BAD_REQUEST, 0);
                 };
@@ -2409,7 +2940,8 @@ impl Vault {
                 }
             }
             (REQUEST_FILE_SIZE, 1) => {
-                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32).filter(|&f| only_wallet(f))
+                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32)
+                    .filter(|&f| VaultFileAuthority::Wallet.permits(f))
                 else {
                     return MessageInfo::new(REPLY_BAD_REQUEST, 0);
                 };
@@ -2423,7 +2955,8 @@ impl Vault {
                 }
             }
             (REQUEST_FILE_DELETE, 1) => {
-                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32).filter(|&f| only_wallet(f))
+                let Some(file) = VaultFileId::from_u32(get_mr(0) as u32)
+                    .filter(|&f| VaultFileAuthority::Wallet.permits(f))
                 else {
                     return MessageInfo::new(REPLY_BAD_REQUEST, 0);
                 };
@@ -2619,6 +3152,16 @@ impl Handler for Vault {
         #[cfg(feature = "utm-wrapped-vault-experiment")]
         if !self.wrapped_unlocked || channel == vault_protocol::OWNER_CHANNEL {
             return Ok(MessageInfo::new(REPLY_DENIED, 0));
+        }
+        #[cfg(feature = "utm-browser-storage")]
+        if channel == vault_protocol::BROWSER_APP_CHANNEL {
+            #[cfg(feature = "utm-dynamic-vault-lock")]
+            if self.lifecycle.phase() != personal_os_rust_server::vault_lifecycle::Phase::Active {
+                return Ok(MessageInfo::new(REPLY_DENIED, 0));
+            }
+            return Ok(self
+                .browser_storage_request(request)
+                .unwrap_or_else(|label| MessageInfo::new(label, 0)));
         }
         #[cfg(feature="utm-files-picker")]
         if channel==Channel::new(15) {
@@ -2868,7 +3411,7 @@ impl Handler for Vault {
                 if channel == MESSAGES_APP_CHANNEL || channel == SIMPLEX_AGENT_CHANNEL =>
             {
                 let Some(file) = u32::try_from(get_mr(0)).ok().and_then(VaultFileId::from_u32)
-                    .filter(|file| *file != VaultFileId::WalletState)
+                    .filter(|&file| VaultFileAuthority::Messages.permits(file))
                 else {
                     return Ok(MessageInfo::new(REPLY_BAD_REQUEST, 0));
                 };
@@ -2889,7 +3432,7 @@ impl Handler for Vault {
                 if channel == MESSAGES_APP_CHANNEL || channel == SIMPLEX_AGENT_CHANNEL =>
             {
                 let Some(file) = u32::try_from(get_mr(0)).ok().and_then(VaultFileId::from_u32)
-                    .filter(|file| *file != VaultFileId::WalletState)
+                    .filter(|&file| VaultFileAuthority::Messages.permits(file))
                 else {
                     return Ok(MessageInfo::new(REPLY_BAD_REQUEST, 0));
                 };
@@ -2907,7 +3450,7 @@ impl Handler for Vault {
                 if channel == MESSAGES_APP_CHANNEL || channel == SIMPLEX_AGENT_CHANNEL =>
             {
                 let Some(file) = u32::try_from(get_mr(0)).ok().and_then(VaultFileId::from_u32)
-                    .filter(|file| *file != VaultFileId::WalletState)
+                    .filter(|&file| VaultFileAuthority::Messages.permits(file))
                 else {
                     return Ok(MessageInfo::new(REPLY_BAD_REQUEST, 0));
                 };
@@ -2923,7 +3466,7 @@ impl Handler for Vault {
                 if channel == MESSAGES_APP_CHANNEL || channel == SIMPLEX_AGENT_CHANNEL =>
             {
                 let Some(file) = u32::try_from(get_mr(0)).ok().and_then(VaultFileId::from_u32)
-                    .filter(|file| *file != VaultFileId::WalletState)
+                    .filter(|&file| VaultFileAuthority::Messages.permits(file))
                 else {
                     return Ok(MessageInfo::new(REPLY_BAD_REQUEST, 0));
                 };
@@ -2936,7 +3479,7 @@ impl Handler for Vault {
                 if channel == MESSAGES_APP_CHANNEL || channel == SIMPLEX_AGENT_CHANNEL =>
             {
                 let Some(file) = u32::try_from(get_mr(0)).ok().and_then(VaultFileId::from_u32)
-                    .filter(|file| *file != VaultFileId::WalletState)
+                    .filter(|&file| VaultFileAuthority::Messages.permits(file))
                 else {
                     return Ok(MessageInfo::new(REPLY_BAD_REQUEST, 0));
                 };
@@ -2953,7 +3496,7 @@ impl Handler for Vault {
                 if channel == MESSAGES_APP_CHANNEL || channel == SIMPLEX_AGENT_CHANNEL =>
             {
                 let Some(file) = u32::try_from(get_mr(0)).ok().and_then(VaultFileId::from_u32)
-                    .filter(|file| *file != VaultFileId::WalletState)
+                    .filter(|&file| VaultFileAuthority::Messages.permits(file))
                 else {
                     return Ok(MessageInfo::new(REPLY_BAD_REQUEST, 0));
                 };
@@ -2990,6 +3533,309 @@ impl Handler for Vault {
     }
 }
 
+#[cfg(feature = "utm-browser-storage")]
+struct BrowserVaultLogStore<'a> {
+    block: &'a mut BlockClient,
+    crypto: &'a DevelopmentCryptoProvider,
+    state: &'a mut PersistentFileState,
+    layout: personal_os_rust_server::vault_layout::BrowserVaultLayout,
+    cow_available: bool,
+}
+
+#[cfg(feature = "utm-browser-storage")]
+impl BrowserVaultLogStore<'_> {
+    fn physical_block(&self, index: usize) -> Result<usize, MessageLabel> {
+        self.physical_block_in_bank(self.state.storage_bank as usize, index)
+    }
+
+    fn physical_block_in_bank(
+        &self,
+        bank: usize,
+        index: usize,
+    ) -> Result<usize, MessageLabel> {
+        let (first, end) = self
+            .layout
+            .browser_bank_range(bank)
+            .ok_or(REPLY_CORRUPT)?;
+        if index >= vault_file::BROWSER_BLOCKS {
+            return Err(REPLY_BAD_REQUEST);
+        }
+        let block = first.checked_add(index).ok_or(REPLY_STORAGE)?;
+        if block >= end {
+            return Err(REPLY_STORAGE);
+        }
+        Ok(block)
+    }
+
+    fn read_disk_block(&mut self, block: usize) -> Result<[u8; BLOCK_SIZE], MessageLabel> {
+        self.block.transfer_at(BLOCK_READ, block, 0, 1)?;
+        let mut bytes = [0; BLOCK_SIZE];
+        unsafe {
+            bytes.copy_from_slice(&ptr::read_volatile(
+                self.block.data.cast::<[u8; BLOCK_SIZE]>(),
+            ));
+        }
+        Ok(bytes)
+    }
+
+    fn write_disk_block(
+        &mut self,
+        block: usize,
+        bytes: &[u8; BLOCK_SIZE],
+    ) -> Result<(), MessageLabel> {
+        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), self.block.data, BLOCK_SIZE); }
+        fence(Ordering::Release);
+        self.block.transfer_at(BLOCK_WRITE, block, 0, 1)
+    }
+
+    fn persist_metadata(
+        &mut self,
+        generation: u64,
+        length: usize,
+        bank: u8,
+        nonce_reservations: bool,
+    ) -> Result<(), MessageLabel> {
+        let target = 1usize
+            .checked_sub(self.state.active_slot as usize)
+            .ok_or(REPLY_CORRUPT)?;
+        let mut metadata = FileMetadata::new(generation, length).ok_or(REPLY_BAD_REQUEST)?;
+        metadata.storage_bank = bank;
+        metadata.nonce_reservations = nonce_reservations;
+        let mut staged = vault_file::encode_metadata(
+            self.crypto,
+            VaultFileId::BrowserStorage,
+            metadata,
+            false,
+        )
+        .map_err(|_| REPLY_STORAGE)?
+        .ok_or(REPLY_BAD_REQUEST)?;
+        let metadata_block = self
+            .layout
+            .browser_metadata_block(target)
+            .ok_or(REPLY_STORAGE)?;
+        // Once an update to the alternate metadata slot starts, an I/O error
+        // leaves the durable result uncertain. Force the next operation to
+        // reload both authenticated metadata slots instead of trusting this
+        // cached selector/high-water mark.
+        if let Err(error) = self.write_disk_block(metadata_block, &staged) {
+            self.state.loaded = false;
+            return Err(error);
+        }
+        if let Err(error) = self.block.flush() {
+            self.state.loaded = false;
+            return Err(error);
+        }
+        if !vault_file::set_metadata_committed(&mut staged) {
+            self.state.loaded = false;
+            return Err(REPLY_CORRUPT);
+        }
+        if let Err(error) = self.write_disk_block(metadata_block, &staged) {
+            self.state.loaded = false;
+            return Err(error);
+        }
+        if let Err(error) = self.block.flush() {
+            self.state.loaded = false;
+            return Err(error);
+        }
+        *self.state = PersistentFileState {
+            generation,
+            length: length as u32,
+            active_slot: target as u32,
+            storage_bank: u32::from(bank),
+            nonce_reservations,
+            exists: self.state.exists || length != 0,
+            loaded: true,
+            dirty: false,
+        };
+        Ok(())
+    }
+}
+
+#[cfg(feature = "utm-browser-storage")]
+impl BrowserRecordSource for BrowserVaultLogStore<'_> {
+    type Error = MessageLabel;
+
+    fn read_slot(
+        &mut self,
+        index: usize,
+        slot: &mut [u8; BROWSER_SLOT_SIZE],
+    ) -> Result<(), Self::Error> {
+        let block = self.physical_block(index)?;
+        *slot = self.read_disk_block(block)?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "utm-browser-storage")]
+impl BrowserLogStore for BrowserVaultLogStore<'_> {
+    fn visible_slots(&mut self) -> Result<usize, Self::Error> {
+        let length = self.state.length as usize;
+        if length % BROWSER_SLOT_SIZE != 0 {
+            return Err(REPLY_CORRUPT);
+        }
+        let slots = length / BROWSER_SLOT_SIZE;
+        if slots > browser_storage::LOG_RECORD_CAPACITY
+            || slots > vault_file::BROWSER_BLOCKS
+        {
+            return Err(REPLY_CORRUPT);
+        }
+        Ok(slots)
+    }
+
+    fn append_base_slot(&mut self) -> Result<usize, Self::Error> {
+        // Browser IPC commits a complete serialized profile. Every update is
+        // therefore a copy-on-write snapshot in the inactive bank, not a
+        // delta appended to the previous snapshot.
+        Ok(0)
+    }
+
+    fn write_slot(
+        &mut self,
+        index: usize,
+        slot: &[u8; BROWSER_SLOT_SIZE],
+    ) -> Result<(), Self::Error> {
+        let target_bank = 1usize
+            .checked_sub(self.state.storage_bank as usize)
+            .ok_or(REPLY_CORRUPT)?;
+        let block = self.physical_block_in_bank(target_bank, index)?;
+        self.write_disk_block(block, slot)
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        self.block.flush()
+    }
+
+    #[cfg(feature = "utm-browser-storage-interruption-test")]
+    fn before_visibility_commit(&mut self) -> Result<(), Self::Error> {
+        if browser_cow_interrupt_is_armed(3) {
+            browser_cow_interrupt_if_armed(3);
+        }
+        Ok(())
+    }
+
+    fn commit_visible_slots(&mut self, slots: usize) -> Result<(), Self::Error> {
+        if slots > browser_storage::LOG_RECORD_CAPACITY || slots > vault_file::BROWSER_BLOCKS {
+            return Err(REPLY_BAD_REQUEST);
+        }
+        let length = slots
+            .checked_mul(BROWSER_SLOT_SIZE)
+            .ok_or(REPLY_BAD_REQUEST)?;
+        let generation = self.state.generation.checked_add(1).ok_or(REPLY_CONFLICT)?;
+        let target_bank = 1u8
+            .checked_sub(self.state.storage_bank as u8)
+            .ok_or(REPLY_CORRUPT)?;
+        self.persist_metadata(
+            generation,
+            length,
+            target_bank,
+            self.state.nonce_reservations,
+        )
+    }
+
+    fn reserve_generations(
+        &mut self,
+        count: u64,
+        minimum_next: u64,
+    ) -> Result<u64, Self::Error> {
+        if !self.cow_available {
+            return Err(REPLY_DENIED);
+        }
+        if count == 0 {
+            return Err(REPLY_BAD_REQUEST);
+        }
+        let mut next = minimum_next.max(self.state.generation.saturating_add(1));
+        if !self.state.nonce_reservations {
+            let _visible = self.visible_slots()?;
+            let mut maximum = 0u64;
+            let start = self.physical_block(0)?;
+            let buffer_blocks = (self.block.data_size / BLOCK_SIZE)
+                .min(STORAGE_BLOCK_COUNT as usize);
+            if buffer_blocks == 0 {
+                return Err(REPLY_STORAGE);
+            }
+            let mut index = 0;
+            while index < vault_file::BROWSER_BLOCKS {
+                let count = (vault_file::BROWSER_BLOCKS - index).min(buffer_blocks);
+                self.block.transfer_at(
+                    BLOCK_READ,
+                    start + index,
+                    0,
+                    count as u16,
+                )?;
+                let bytes = unsafe {
+                    core::slice::from_raw_parts_mut(self.block.data, count * BLOCK_SIZE)
+                };
+                for slot in bytes.chunks_exact_mut(BLOCK_SIZE) {
+                    let block: &mut [u8; BLOCK_SIZE] =
+                        slot.try_into().map_err(|_| REPLY_STORAGE)?;
+                    if block.iter().all(|byte| *byte == 0) {
+                        continue;
+                    }
+                    match browser_storage::decode(self.crypto, block)
+                        .map_err(|_| REPLY_STORAGE)?
+                    {
+                        Some(record) => maximum = maximum.max(record.generation),
+                        None => return Err(REPLY_CORRUPT),
+                    }
+                }
+                index += count;
+            }
+            next = next.max(maximum.checked_add(1).ok_or(REPLY_CONFLICT)?);
+        }
+        let end = next.checked_add(count - 1).ok_or(REPLY_CONFLICT)?;
+        self.persist_metadata(
+            end,
+            self.state.length as usize,
+            self.state.storage_bank as u8,
+            true,
+        )?;
+        Ok(next)
+    }
+}
+
+#[cfg(feature = "utm-browser-storage")]
+struct BrowserValidationSink;
+
+#[cfg(feature = "utm-browser-storage")]
+impl BrowserTransactionSink for BrowserValidationSink {
+    type Error = ();
+
+    fn begin(&mut self, _transaction_id: u64, _stream_length: u32) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn write(&mut self, _offset: u32, _bytes: &[u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn commit(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn abort(&mut self) {}
+}
+
+#[cfg(feature = "utm-browser-storage")]
+fn browser_append_error(error: browser_storage::AppendError<MessageLabel>) -> MessageLabel {
+    match error {
+        browser_storage::AppendError::Capacity | browser_storage::AppendError::EmptyTransaction => {
+            REPLY_BAD_REQUEST
+        }
+        browser_storage::AppendError::Crypto(_) => REPLY_STORAGE,
+        browser_storage::AppendError::Store(label) => label,
+    }
+}
+
+#[cfg(feature = "utm-browser-storage")]
+fn browser_recovery_error(
+    error: browser_storage::RecoveryError<MessageLabel, ()>,
+) -> MessageLabel {
+    match error {
+        browser_storage::RecoveryError::Capacity => REPLY_CORRUPT,
+        browser_storage::RecoveryError::Corrupt => REPLY_CORRUPT,
+        browser_storage::RecoveryError::Crypto(_) => REPLY_STORAGE,
+        browser_storage::RecoveryError::Source(label) => label,
+        browser_storage::RecoveryError::Sink(()) => REPLY_CORRUPT,
+    }
+}
+
 struct BlockClient {
     storage_info: *mut u8,
     request_queue: *mut u8,
@@ -3016,6 +3862,16 @@ impl BlockClient {
     }
 
     fn wait_until_ready(&self) -> Result<(), MessageLabel> {
+        // A malformed or incompletely patched sDDF client config must fail
+        // closed.  In particular, computing `storage_info + 65` on a null
+        // mapping turns a recoverable storage error into a kernel data abort.
+        if self.storage_info.is_null()
+            || self.request_queue.is_null()
+            || self.response_queue.is_null()
+            || self.data.is_null()
+        {
+            return Err(REPLY_STORAGE);
+        }
         // blk_storage_info_t.ready follows serial_number[64] and read_only.
         let ready = unsafe { self.storage_info.add(65) };
         for _ in 0..MAX_WAIT_ITERATIONS {

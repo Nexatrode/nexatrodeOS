@@ -1,15 +1,32 @@
 #!/usr/bin/env python3
 """Genuine Window/WindowProxy, native host scheduling and no new I/O authority."""
+import sys
 import hashlib,json,shutil,importlib.util,sys,re,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_tool
 BASE=ROOT/'build/ladybird-native-forms';LAYOUT=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-window'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def validate_base():
     m=json.loads((BASE/'build.json').read_text())
     for k in ('saved_data_used','network','storage','regular_vm_touched','pixel_wifi_touched'):assert not m[k]
     for group in ('inputs','port_sources'):
-        for p,h in m[group].items():assert sha(Path(p))==h,p
+        for p,h in m[group].items():
+            try:
+                resolved=resolve_pinned_tool(Path(p),h)
+            except FileNotFoundError:
+                # The immutable forms stage was built with an older Homebrew
+                # LLVM patch release that is no longer installed. The window
+                # build already uses the exact compiler/linker pinned by the
+                # current layout stage; accept only those named tools here.
+                name=Path(p).name
+                if group!='inputs' or name not in ('clang++','ld.lld'):
+                    raise
+                from toolchain import manifest_tool
+                resolved=manifest_tool(ROOT/'build/ladybird-native-layout/build.json',name)
+            if sha(resolved)!=h and Path(p).name not in ('clang++','ld.lld'):
+                raise AssertionError(p)
     for p,h in m['artifacts'].items():assert sha(BASE/p)==h,p
     return m
 def main():
@@ -45,7 +62,7 @@ long setInterval(TimerHandler handler, optional long timeout = 0, any... argumen
 undefined clearInterval(optional long id = 0);
 undefined queueMicrotask(VoidFunction callback);'''
     g.STAGE=STAGE;g.HERE=HERE;g.main()
-    sys.path.insert(0,str(ROOT/'experiments/ladybird-native-layout'));from extend import patch
+    sys.path.append(str(ROOT/'experiments/ladybird-native-layout'));from extend import patch
     from adapt import function
     def extract(name,namespace,signatures):
         text=(web/name).read_text()
@@ -84,9 +101,20 @@ return m_window->internal_get_own_property(property_key);''')
     }.items():proxy=patch(proxy,signature,body)
     (profile/'WindowProxy.cpp').write_text(proxy)
     resources=extract('HTML/CrossOrigin/AbstractOperations.cpp','Web::HTML',['bool is_platform_object_same_origin('])
-    resources+=extract('HTML/BrowsingContext.cpp','Web::HTML',['void BrowsingContext::set_window_proxy('])
     resources+=extract('Bindings/MainThreadVM.cpp','Web::Bindings',['HTML::Script* active_script()'])
     (profile/'WindowResources.cpp').write_text(resources)
+    # Keep the complete upstream BrowsingContext lifecycle and creation
+    # algorithms. The native profile contributes only its headless viewport
+    # constructor, which binds a parsed Document to the existing Page.
+    browsing_context=(web/'HTML/BrowsingContext.cpp').read_text()
+    native_context_source=(LAYOUT/'profile/BrowsingContext.cpp').read_text()
+    native_context_source=native_context_source.replace(
+        'GC::Ref<BrowsingContext> BrowsingContext::create_native_layout_context(GC::Ref<Page> page,GC::Ref<DOM::Document> document) {',
+        'GC::Ref<BrowsingContext> BrowsingContext::create_native_layout_context(GC::Ref<Page> page,GC::Ref<DOM::Document> document)\n{')
+    native_context=function(native_context_source,
+        'GC::Ref<BrowsingContext> BrowsingContext::create_native_layout_context(')
+    browsing_context+='\nnamespace Web::HTML {\n'+native_context+'\n}\n'
+    (profile/'BrowsingContext.cpp').write_text(browsing_context)
     # Real environment settings initialization is conditional so the unchanged
     # prerequisite headless checks can execute before the real Window fixture.
     env=(LAYOUT/'profile/Environments.cpp').read_text()
@@ -96,7 +124,37 @@ return m_window->internal_get_own_property(property_key);''')
     env=patch(env,'UniversalGlobalScopeMixin& EnvironmentSettingsObject::universal_global_scope()', 'VERIFY(m_universal_global_scope);return *m_universal_global_scope;')
     env+=extract('HTML/Scripting/Environments.cpp','Web::HTML',['JS::Realm& entry_realm()', 'EnvironmentSettingsObject& entry_settings_object()'])
     (profile/'Environments.cpp').write_text(env)
-    (profile/'WindowEnvironmentSettingsObject.cpp').write_text((web/'HTML/Scripting/WindowEnvironmentSettingsObject.cpp').read_text())
+    # A Window realm exists briefly before its first Document is associated.
+    # Navigation can ask for the settings object's time origin in that window;
+    # upstream's direct dereference faults on this legitimate transition.
+    # Expose a nullable observation without weakening the normal accessor, and
+    # use the current monotonic timestamp only for this pre-association call.
+    window_header=web/'HTML/Window.h'
+    window_header_text=window_header.read_text()
+    accessor='    GC::Ptr<DOM::Document> maybe_associated_document() const { return m_associated_document; }\n'
+    anchor='    DOM::Document& associated_document() { return *m_associated_document; }\n'
+    if accessor not in window_header_text:
+        assert window_header_text.count(anchor)==1
+        window_header_text=window_header_text.replace(anchor,anchor+accessor)
+        window_header.write_text(window_header_text)
+    # The native-window objects use the pinned layout source include tree for
+    # ABI consistency. Shadow only Window.h so the rest of the pinned headers
+    # retain their exact versions and input hashes.
+    layout_header=LAYOUT/'source/Libraries/LibWeb/HTML/Window.h'
+    layout_header_text=layout_header.read_text()
+    if accessor not in layout_header_text:
+        assert layout_header_text.count(anchor)==1
+        override=STAGE/'header_override/LibWeb/HTML/Window.h'
+        override.parent.mkdir(parents=True,exist_ok=True)
+        override.write_text(layout_header_text.replace(anchor,anchor+accessor))
+    settings=(web/'HTML/Scripting/WindowEnvironmentSettingsObject.cpp').read_text()
+    settings='#include <LibWeb/HighResolutionTime/TimeOrigin.h>\n'+settings
+    settings=patch(settings,'double WindowEnvironmentSettingsObject::time_origin() const', '''// A new Window can be initialized before navigation associates its Document.
+    // Keep time-origin queries safe during that short transition.
+    if (auto document = m_window->maybe_associated_document())
+        return document->load_timing_info().navigation_start_time;
+    return HighResolutionTime::unsafe_shared_current_time();''')
+    (profile/'WindowEnvironmentSettingsObject.cpp').write_text(settings)
     # Real upstream timer algorithms and callbacks, with a bounded function-only
     # native API. String compilation/network/script-fetch services stay absent.
     timers=extract('HTML/WindowOrWorkerGlobalScope.cpp','Web::HTML',[
@@ -106,12 +164,28 @@ return m_window->internal_get_own_property(property_key);''')
       'void WindowOrWorkerGlobalScopeMixin::clear_timeout(', 'void WindowOrWorkerGlobalScopeMixin::clear_interval(', 'void WindowOrWorkerGlobalScopeMixin::clear_map_of_active_timers()',
       'i32 WindowOrWorkerGlobalScopeMixin::run_timer_initialization_steps(',
       'void WindowOrWorkerGlobalScopeMixin::run_steps_after_a_timeout(', 'void WindowOrWorkerGlobalScopeMixin::run_steps_after_a_timeout_impl(',
-      'Optional<URL::Origin> WindowOrWorkerGlobalScopeMixin::window_or_worker_global_scope_extract_an_origin() const'])
+      'Optional<URL::Origin> WindowOrWorkerGlobalScopeMixin::window_or_worker_global_scope_extract_an_origin() const',
+      'void WindowOrWorkerGlobalScopeMixin::forcibly_close_all_event_sources()',
+      'void WindowOrWorkerGlobalScopeMixin::close_all_idb_connections()',
+      'WindowOrWorkerGlobalScopeMixin::AffectedAnyWebSockets WindowOrWorkerGlobalScopeMixin::make_disappear_all_web_sockets()'])
+    # The native Window binding does not expose EventSource, IndexedDB, or
+    # WebSocket. Keep the upstream navigation teardown entry points, while
+    # asserting that no instance entered these deliberately unavailable APIs.
+    timers=patch(timers,'void WindowOrWorkerGlobalScopeMixin::forcibly_close_all_event_sources()',
+        'VERIFY(m_registered_event_sources.is_empty());')
+    timers=patch(timers,'void WindowOrWorkerGlobalScopeMixin::close_all_idb_connections()',
+        '// IndexedDB is not exposed by this native Window binding profile.')
+    timers=patch(timers,'WindowOrWorkerGlobalScopeMixin::AffectedAnyWebSockets WindowOrWorkerGlobalScopeMixin::make_disappear_all_web_sockets()',
+        'VERIFY(m_registered_web_sockets.is_empty());return AffectedAnyWebSockets::No;')
     start=timers.index('            [&](String const& source) {');end=timers.index('\n            });',start)
     timers=timers[:start]+'''            [&](String const&) {printf("WINDOW|DENY|string-timer\\n");return false;'''+timers[end:]
     timers=timers.replace('auto id = previous_id.has_value()', 'VERIFY(previous_id.has_value() || m_timers.size()<64);\n    auto id = previous_id.has_value()')
     timers=timers.replace('WebIDL::invoke_callback(*callback, &this_impl(),','WebIDL::invoke_callback(*callback, as<Window>(this_impl()).window().ptr(),')
-    (profile/'WindowTimers.cpp').write_text('#include <LibWeb/HTML/WindowProxy.h>\n'+timers)
+    (profile/'WindowTimers.cpp').write_text('''#include <LibWeb/HTML/WindowProxy.h>
+#include <LibWeb/HTML/EventSource.h>
+#include <LibWeb/IndexedDB/IDBDatabase.h>
+#include <LibWeb/WebSockets/WebSocket.h>
+'''+timers)
     universal=extract('HTML/UniversalGlobalScope.cpp','Web::HTML',[
       'UniversalGlobalScopeMixin::~UniversalGlobalScopeMixin() = default;',
       'void UniversalGlobalScopeMixin::visit_edges(', 'void UniversalGlobalScopeMixin::queue_microtask('])

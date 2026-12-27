@@ -246,12 +246,12 @@ impl InputService {
                 && event.code == BTN_LEFT)
                 || (event.device == DEVICE_KEYBOARD && event.event_type == EVENT_KEY)
             {
-                // Key releases do not change the field. Queueing them overflows
-                // the burst that holds one address.
-                let modifier_release = matches!(event.code, 29 | 42 | 54 | 97 | 125 | 126);
+                // Keep modifier/Enter releases for edge state, while omitting
+                // ordinary character releases from long typing bursts.
+                let release_needed = input_protocol::slint_key_release_needed(event.code);
                 if event.device == DEVICE_KEYBOARD
                     && event.value == 0
-                    && !modifier_release
+                    && !release_needed
                 {
                     return;
                 }

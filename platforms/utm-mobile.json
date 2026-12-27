@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "name": "utm-mobile-arm64",
+  "architecture": "aarch64",
+  "vcpus": 4,
+  "resolution": [1080, 2340],
+  "scale": 3,
+  "browser_css_width": 360,
+  "apps": ["simplex", "nexawal", "ladybird", "maps"],
+  "trusted_services": ["slint_ui", "files_picker", "vault"],
+  "browser_profile": "experimental-bounded-native-ladybird",
+  "fallback_browser": "netsurf (--netsurf)",
+  "maps_profile": "bounded-offline-viewer-router",
+  "build_flags": [
+    "--ladybird",
+    "--browser-storage",
+    "--maps",
+    "--map-storage",
+    "--map-private",
+    "--map-import",
+    "--map-files",
+    "--map-files-fixture",
+    "--maps-os-unlock"
+  ],
+  "storage": "disposable-passphrase-wrapped-key",
+  "security_scope": "utm-software-wrapped-lock-not-Titan-M-or-hardware-security-and-not-personal-data-migration",
+  "runtime": "seL4/Microkit",
+  "root_cnode_size_bits": 18,
+  "os_session_lock": true,
+  "managed_lock_domains": [
+    "offline_map",
+    "map_store",
+    "files_picker",
+    "native_browser",
+    "browser_https"
+  ],
+  "dynamic_installation": false
+}

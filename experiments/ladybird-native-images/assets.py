@@ -8,7 +8,7 @@ def png(w,h,rows):
 def generate(stage):
  items={p.name:p.read_bytes() for p in sorted((HERE/'assets').iterdir()) if p.is_file()}
  # Generate exact byte-limit fixtures without committing whitespace padding.
- for name,size in (('exact-limit.js',16384),('over-limit.js',16385)):
+ for name,size in (('exact-limit.js',65536),('over-limit.js',65537)):
   assert len(items[name])<=size;items[name]+=b' '*(size-len(items[name]))
  # Opaque red / green / blue bands plus an alpha checkerboard.
  w,h=96,48
@@ -21,7 +21,10 @@ def generate(stage):
  for n in range(18):items[f'burst-{n}.png']=png(1,1,b'\0\x11\x22\x33\xff')
  for n in range(8):items[f'large-{n}.png']=png(256,256,b''.join(b'\0'+bytes((20+n,90,140,255))*256 for y in range(256)))
  items['corrupt.jpg']=b'\xff\xd8truncated JPEG'
- assert len(items)<=64 and sum(map(len,items.values()))<98304
+ # One exact-limit and one over-limit script are included alongside the
+ # bounded image/stylesheet fixtures. Keep aggregate embedded test assets
+ # bounded while testing the native 64 KiB per-resource cap.
+ assert len(items)<=64 and sum(map(len,items.values()))<163840
  out=stage/'assets';out.mkdir(exist_ok=True)
  for name,data in items.items():(out/name).write_bytes(data)
  cpp=['// Generated from public synthetic fixture assets.\n#include "package_backend.h"\nnamespace NativePackage {\n']

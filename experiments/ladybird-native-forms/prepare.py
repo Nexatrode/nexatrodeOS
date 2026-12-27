@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Isolated native DOM events and text-only form controls; no external authority."""
+import sys
 import hashlib,json,shutil,importlib.util,sys,re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_tool
 BASE=ROOT/'build/ladybird-native-input';LAYOUT=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-forms'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def validate_base():
     m=json.loads((BASE/'build.json').read_text())
     for k in ('saved_data_used','network','storage','regular_vm_touched','pixel_wifi_touched'):assert not m[k]
     for group in ('inputs','port_sources'):
-        for p,h in m[group].items():assert sha(Path(p))==h,p
+        for p,h in m[group].items():assert sha(resolve_pinned_tool(Path(p),h))==h,p
     for p,h in m['artifacts'].items():assert sha(BASE/p)==h,p
     return m
 def main():
@@ -30,7 +33,7 @@ def main():
     g.PROFILES['HTML/HTMLButtonElement']='[Reflect] attribute boolean disabled; [ImplementedAs=type_for_bindings] attribute DOMString type; readonly attribute HTMLFormElement? form;'
     g.PROFILES['HTML/HTMLFormElement']='undefined reset();'
     g.STAGE=STAGE;g.HERE=HERE;g.main()
-    sys.path.insert(0,str(ROOT/'experiments/ladybird-native-layout'))
+    sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
     from extend import patch
     from adapt import function
     web=STAGE/'source/Libraries/LibWeb';profile=STAGE/'profile'
@@ -57,7 +60,11 @@ def main():
     event=(web/'DOM/Event.cpp').read_text()
     event=patch(event,'GC::Ptr<EventTarget> Event::current_target_for_bindings() const','VERIFY(!as_if<HTML::Window>(m_current_target.ptr()));return m_current_target;')
     (profile/'Event.cpp').write_text(event)
-    document=(LAYOUT/'profile/Document.cpp').read_text()
+    # Retain the navigation-capable Document methods introduced by the input
+    # predecessor, then layer the real form focus/active-element behavior on
+    # top. Starting again from layout's headless Document would restore its
+    # no-Navigable assertion and make reload/local links abort.
+    document=(BASE/'profile/Document.cpp').read_text()
     document=patch(document,'void Document::set_focused_area(','''if(m_focused_area==node)return;
 if(auto* old=as_if<Element>(m_focused_area.ptr()))old->did_lose_focus();
 m_focused_area=node;auto* next=as_if<Element>(node.ptr());
@@ -84,26 +91,35 @@ if(is_form_associated_element()){form_node_attribute_changed(name,value);form_as
     # lifetime and value algorithms; native widgets paint without a shadow tree.
     text=(web/'HTML/HTMLInputElement.cpp').read_text()
     policies={
-      'GC::Ptr<Layout::Node> HTMLInputElement::create_layout_node(':'VERIFY(type_state()==TypeAttributeState::Text);return Element::create_layout_node_for_display_type(document(),style->display(),style,this);',
-      'void HTMLInputElement::adjust_computed_style(':'VERIFY(type_state()==TypeAttributeState::Text);',
-      'void HTMLInputElement::update_shadow_tree()':'VERIFY(type_state()==TypeAttributeState::Text && !m_text_node && !shadow_root());',
       'void HTMLInputElement::form_associated_element_was_inserted()':'VERIFY(type_state()==TypeAttributeState::Text);FormAssociatedElement::form_associated_element_was_inserted();',
       'void HTMLInputElement::form_associated_element_attribute_changed(':'VERIFY(!get_attribute(HTML::AttributeNames::type).has_value() || get_attribute_value(HTML::AttributeNames::type)=="text"sv);FormAssociatedElement::form_associated_element_attribute_changed(name,old_value,value,namespace_);if(name==HTML::AttributeNames::value && !m_dirty_value)m_value=value_sanitization_algorithm(Utf16String::from_utf8(value.value_or(String{})));',
       'void HTMLInputElement::computed_properties_changed()':'VERIFY(type_state()==TypeAttributeState::Text);',
+      'GC::Ptr<Layout::Node> HTMLInputElement::create_layout_node(':'VERIFY(type_state()==TypeAttributeState::Text);return Element::create_layout_node_for_display_type(document(),style->display(),style,this);',
+      'void HTMLInputElement::create_shadow_tree_if_needed()':'VERIFY(type_state()==TypeAttributeState::Text); // Native text widgets keep their value in the real input element, without an internal editable shadow tree.',
+      'void HTMLInputElement::update_shadow_tree()':'VERIFY(type_state()==TypeAttributeState::Text); // No shadow editor is exposed by this native text-control profile.',
       'void HTMLInputElement::did_receive_focus()':'VERIFY(type_state()==TypeAttributeState::Text);',
       'void HTMLInputElement::did_lose_focus()':'VERIFY(type_state()==TypeAttributeState::Text);',
       'Utf16String HTMLInputElement::value() const':'VERIFY(type_state()==TypeAttributeState::Text);return m_value;',
       'Utf16String HTMLInputElement::value_sanitization_algorithm(':'VERIFY(type_state()==TypeAttributeState::Text);return Infra::strip_newlines(value);',
       'bool HTMLInputElement::has_activation_behavior() const':'VERIFY(type_state()==TypeAttributeState::Text);return false; // Text field has no picker, checkbox or submit activation.',
       'bool HTMLInputElement::is_focusable() const':'return enabled() && meets_focusable_area_rendering_requirements();',
+      'bool HTMLInputElement::is_button() const':function(text,'bool HTMLInputElement::is_button() const').split('{',1)[1].rsplit('}',1)[0],
+      'bool HTMLInputElement::is_submit_button() const':function(text,'bool HTMLInputElement::is_submit_button() const').split('{',1)[1].rsplit('}',1)[0],
       'void HTMLInputElement::reset_algorithm()':'VERIFY(type_state()==TypeAttributeState::Text);m_dirty_value=false;m_value=value_sanitization_algorithm(Utf16String::from_utf8(default_value()));',
       'bool HTMLInputElement::suffering_from_being_missing() const':'VERIFY(type_state()==TypeAttributeState::Text);return has_attribute(HTML::AttributeNames::required)&&m_value.is_empty();',
+      'bool HTMLInputElement::suffering_from_a_type_mismatch() const':'VERIFY(type_state()==TypeAttributeState::Text);return false;',
+      'bool HTMLInputElement::suffering_from_an_underflow() const':'VERIFY(type_state()==TypeAttributeState::Text);return false;',
+      'bool HTMLInputElement::suffering_from_an_overflow() const':'VERIFY(type_state()==TypeAttributeState::Text);return false;',
+      'bool HTMLInputElement::suffering_from_a_step_mismatch() const':'VERIFY(type_state()==TypeAttributeState::Text);return false;',
+      'bool HTMLInputElement::suffering_from_bad_input() const':'VERIFY(type_state()==TypeAttributeState::Text);return false;',
     }
+    pattern=function(text,'bool HTMLInputElement::suffering_from_a_pattern_mismatch() const')
+    policies['bool HTMLInputElement::suffering_from_a_pattern_mismatch() const']='VERIFY(type_state()==TypeAttributeState::Text);\n'+pattern[pattern.index('{')+1:pattern.rindex('}')]
     sanitiser=function(text,'Utf16String HTMLInputElement::value_sanitization_algorithm(')
     policies['Utf16String HTMLInputElement::value_sanitization_algorithm(']='VERIFY(type_state()==TypeAttributeState::Text);\n'+sanitiser[sanitiser.index('    auto strip_newlines ='):sanitiser.index('    auto strip_newlines_and_trim')]+ 'return strip_newlines();'
     # Keep core text algorithms. Every unprovided specialised control service is
     # an explicit denial, never a fabricated successful result.
-    keep=('HTMLInputElement::HTMLInputElement(', 'HTMLInputElement::~HTMLInputElement()', 'void HTMLInputElement::initialize(', 'void HTMLInputElement::visit_edges(', 'WebIDL::ExceptionOr<void> HTMLInputElement::set_value(', 'Utf16String HTMLInputElement::value_sanitization_algorithm(', 'HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode_for_type_state(', 'HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode()', 'StringView HTMLInputElement::type() const', 'HTMLInputElement::TypeAttributeState HTMLInputElement::parse_type_attribute(', 'bool HTMLInputElement::is_mutable() const', 'bool HTMLInputElement::can_have_text_editing_cursor() const', 'i32 HTMLInputElement::default_tab_index_value() const', 'bool HTMLInputElement::is_allowed_to_be_readonly() const', 'bool HTMLInputElement::uses_button_layout() const')
+    keep=('HTMLInputElement::HTMLInputElement(', 'HTMLInputElement::~HTMLInputElement()', 'void HTMLInputElement::initialize(', 'void HTMLInputElement::visit_edges(', 'WebIDL::ExceptionOr<void> HTMLInputElement::set_value(', 'Utf16String HTMLInputElement::value_sanitization_algorithm(', 'HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode_for_type_state(', 'HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode()', 'StringView HTMLInputElement::type() const', 'HTMLInputElement::TypeAttributeState HTMLInputElement::parse_type_attribute(', 'bool HTMLInputElement::is_mutable() const', 'bool HTMLInputElement::can_have_text_editing_cursor() const', 'i32 HTMLInputElement::default_tab_index_value() const', 'bool HTMLInputElement::is_allowed_to_be_readonly() const', 'bool HTMLInputElement::uses_button_layout() const', 'bool HTMLInputElement::is_single_line() const', 'void HTMLInputElement::adjust_computed_style(')
     for match in reversed(list(re.finditer(r'^[^\n;{}]*HTMLInputElement::[~\w]+\([^;{}]*?\)\s*(?:const\s*)?\n\{',text,re.M))):
         signature=match.group(0)[:-1].strip()
         if any(signature.startswith(k) for k in keep) and not any(signature.startswith(k) for k in policies):continue

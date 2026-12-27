@@ -1,4 +1,6 @@
 #include "page_limits.h"
+#include "native_html_fragment.h"
+#include "native_geometry.h"
 /*
  * Copyright (c) 2018-2024, Andreas Kling <andreas@ladybird.org>
  * Copyright (c) 2022-2023, Sam Atkins <atkinssj@serenityos.org>
@@ -126,6 +128,7 @@
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
+#include <stdio.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -1520,11 +1523,6 @@ GC::Ref<Geometry::DOMRectList> Element::get_client_rects_for_bindings() const
 
 static Vector<CSSPixelRect> compute_client_rects_assuming_layout_clean(Element const& element)
 {
-    // 1. If the element on which it was invoked does not have an associated layout box return an empty DOMRectList
-    //    object and stop this algorithm.
-    if (!element.layout_node())
-        return {};
-
     // FIXME: 2. If the element has an associated SVG layout box return a DOMRectList object containing a single
     //          DOMRect object that describes the bounding box of the element as defined by the SVG specification,
     //          applying the transforms that apply to the element and its ancestors.
@@ -1538,11 +1536,27 @@ static Vector<CSSPixelRect> compute_client_rects_assuming_layout_clean(Element c
     //          are left in the final list.
 
     Vector<CSSPixelRect> rects;
+    // Inline elements can produce one line-box fragment per wrapped line.
+    // The native painter captures those upstream fragments while laying out
+    // the active page; preserve their content order for getClientRects().
+    if (element.computed_properties() && element.computed_properties()->display().is_inline_outside() && element.computed_properties()->display().is_flow_inside()) {
+        auto append_rect = [](float x, float y, float width, float height, void* context) {
+            auto& output = *static_cast<Vector<CSSPixelRect>*>(context);
+            output.append({ x, y, width, height });
+        };
+        NativePaint::for_each_client_rect(element, append_rect, &rects);
+        if (!rects.is_empty())
+            return rects;
+    }
     if (auto paintable_box = element.paintable_box()) {
         auto absolute_rect = paintable_box->absolute_border_box_rect();
         rects.append(paintable_box->transform_rect_to_viewport(absolute_rect));
-    } else if (element.paintable()) {
-        dbgln("FIXME: Failed to get client rects for element ({})", element.debug_description());
+    } else {
+        if (element.paintable())
+            dbgln("FIXME: Failed to get client rects for element ({})", element.debug_description());
+        float x = 0, y = 0, width = 0, height = 0;
+        if (NativePaint::client_rect(element, x, y, width, height))
+            rects.append({ x, y, width, height });
     }
 
     return rects;
@@ -2363,28 +2377,11 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> Element::parse_fragment(Stri
 {
     // 1. Assert: scriptingMode is either Inert or Fragment.
     VERIFY(scripting_mode == HTML::ParserScriptingMode::Inert || scripting_mode == HTML::ParserScriptingMode::Fragment);
-
-    // 2. Let newChildren be null.
-    Vector<GC::Root<Node>> new_children;
-
-    // 3. If context's node document is an XML document, then set newChildren to the result of invoking the XML fragment parsing algorithm given context and markup.
-    if (document().is_xml_document()) {
-        new_children = TRY(XMLFragmentParser::parse_xml_fragment(*this, markup));
-    }
-    // 4. Otherwise, set newChildren to the result of invoking the HTML fragment parsing algorithm given context, markup, false, and scriptingMode.
-    else {
-        new_children = TRY(HTML::HTMLParser::parse_html_fragment(*this, markup, HTML::HTMLParser::AllowDeclarativeShadowRoots::No, scripting_mode));
-    }
-
-    // 5. Let fragment be a new DocumentFragment whose node document is context's node document.
-    auto fragment = realm().create<DOM::DocumentFragment>(document());
-
-    // 6. For each node of newChildren, in tree order: append node to fragment.
-    for (auto& child : new_children)
-        TRY(fragment->append_child(*child));
-
-    // 7. Return fragment.
-    return fragment;
+    if (document().is_xml_document())
+        return WebIDL::NotSupportedError::create(realm(), "XML fragment parsing is not supported by this profile"_utf16);
+    // Reuse Ladybird's upstream Rust HTML tree builder and fragment context,
+    // while keeping DOM allocation inside the native bounded parser bridge.
+    return NativeHTML::parse_fragment(*this, markup);
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
@@ -4232,7 +4229,14 @@ static void prefetch_inline_style_image_resources(CSS::CSSStyleProperties const&
 // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
 void Element::attribute_changed(FlyString const& local_name, Optional<String> const& old_value, Optional<String> const& value, Optional<FlyString> const& namespace_)
 {
-if(namespace_.has_value()){printf("LIBWEB|DENY|attribute-namespace-unported\n");VERIFY_NOT_REACHED();}
+// Namespaced attributes remain in the upstream DOM, but must not update the
+// fast caches for unnamespaced id, name, class, or style.
+if(namespace_.has_value())return;
+// Attribute selectors and class/id selectors all participate in computed
+// style. This native profile keeps its own compact style invalidator, so mark
+// the element dirty here whenever an unnamespaced attribute changes.
+set_needs_style_update(true);
+document().set_needs_style_update(true);
     auto value_or_empty = value.value_or(String {});
 
     if (local_name == HTML::AttributeNames::id) {

@@ -26,7 +26,7 @@ bool live(Web::HTML::HTMLParser& parser){return !parser.document().window()||Nat
 void created(){VERIFY(state().nodes<512);++state().nodes;}
 void prepared(){++state().scripts;}
 AK::String string(u8 const* p,size_t n){
- if((n&&!p)||n>65536-state().bytes){NativePage::fail("HTML text exceeds the native page limit");return {};}
+ if((n&&!p)||!PageLimits::admit_text(state().bytes,n)){NativePage::fail("HTML text exceeds the native page limit");return {};}
  state().bytes+=n;return MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));
 }
 AK::FlyString identifier(u8 const* p,size_t n){
@@ -56,7 +56,7 @@ namespace NativeHTML {
 unsigned script_count(){return current?current->scripts:last_scripts;}
 char const* try_parse(Web::DOM::Document& document,StringView html,bool scripting){
  using namespace Web;
- NativePage::clear();if(html.length()>65536){NativePage::fail("HTML exceeds the native page limit");return NativePage::failure;}
+ NativePage::clear();if(html.length()>PageLimits::bytes){NativePage::fail("HTML exceeds the native page limit");return NativePage::failure;}
  VERIFY(!document.has_children());document.set_document_type(DOM::Document::Type::HTML);document.set_content_type("text/html"_string);
  State local;AK::TemporaryChange active{current,&local};
  // The frontend's legacy Boolean described the direct tokenizer host. An

@@ -62,9 +62,9 @@ navigation/history and persistent WindowProxy semantics are future work. Native
 host focus/editing policy is still used rather than the complete Page input path.
 
 Function timers are bounded to 64 per global; string timers are unprovided. The
-microtask checkpoint and native timer registry have finite bounds. The 100 Hz
-low-priority software ticker is a test wakeup source, not a power-efficient
-interrupt-backed system timer. Painting remains CPU/full-frame at fixed 2×
+microtask checkpoint and native timer registry have finite bounds. A one-shot
+sDDF timer request wakes the browser; the low-priority timer poller services
+deadlines using the architectural counter. Painting remains CPU/full-frame at fixed 2×
 1600×1000. There is no network, storage or hostile-page sandbox claim.
 
 Upstream copyrights and BSD-2-Clause notices are retained in adapted sources;

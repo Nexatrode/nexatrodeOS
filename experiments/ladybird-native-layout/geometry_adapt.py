@@ -18,7 +18,16 @@ def main():
     for name in ('Node','Box','BlockContainer','Viewport','TextNode','InlineNode'):
         text=(web/f'Layout/{name}.cpp').read_text()
         sig=f'RefPtr<Painting::Paintable> {name}::create_paintable() const'
-        if sig in text:text=patch(text,sig,'printf("LIBWEB|DENY|geometry-painting-unprovided\\n");VERIFY_NOT_REACHED();')
+        if sig in text:
+            # Nexatrode's native painter consumes DOM and layout geometry
+            # directly; it does not use Ladybird Paintable objects. Upstream
+            # Document lifecycle still calls create_paintable() while
+            # refreshing paint properties, so every layout-node factory must
+            # return an empty paintable here. Keeping a fail-closed stub on a
+            # child node makes ordinary layout abort even though the native
+            # renderer is responsible for presentation.
+            replacement = 'return {};'
+            text=patch(text,sig,replacement)
         (p/f'Layout-{name}.cpp').write_text(text)
     formatting=(web/'Layout/FormattingContext.cpp').read_text()
     sig='OwnPtr<FormattingContext> FormattingContext::create_independent_formatting_context_if_needed('

@@ -23,8 +23,24 @@ def overlay(element,css,web):
  auto style=style_for_bindings();style->set_declarations_from_text(value_or_empty);
  set_needs_style_update(true);
 }''')
+ sig='WebIDL::ExceptionOr<void> Element::set_attribute_for_bindings('
+ body=extract(element,sig)
+ needle='        qualified_name = qualified_name.to_ascii_lowercase();'
+ assert body.count(needle)==1
+ body=body.replace(needle,needle+'''
+
+    // Inline event-handler attributes are outside this native execution profile.
+    // Reject them instead of retaining script text in the DOM.
+    if (qualified_name.bytes_as_string_view().starts_with("on"sv))
+        return WebIDL::NotSupportedError::create(realm(), "Native inline event handlers are not supported"_utf16);''',1)
+ element=replace(element,sig,body)
  original=(web/'CSS/CSSStyleProperties.cpp').read_text()
  for sig in ('WebIDL::ExceptionOr<void> CSSStyleProperties::set_property(FlyString const&','WebIDL::ExceptionOr<String> CSSStyleProperties::remove_property(FlyString const&','WebIDL::ExceptionOr<void> CSSStyleProperties::set_css_text('):css=replace(css,sig,extract(original,sig))
+ # Keep the pinned upstream computed-style resolver. The older bounded
+ # profile has only the declaration-list implementation and asserts if a
+ # live getComputedStyle() object asks for a property through it.
+ sig='Optional<StyleProperty> CSSStyleProperties::get_direct_property('
+ css=replace(css,sig,extract(original,sig))
  sig='WebIDL::ExceptionOr<void> CSSStyleProperties::set_property(FlyString const&';body=extract(css,sig);brace=body.index('{')+1
  body=body[:brace]+'''\n if(!NativeInline::name(property_name.bytes_as_string_view().length())){NativePage::fail("Inline property name exceeds native limit");return {};}
 '''+body[brace:];css=replace(css,sig,body)
@@ -32,10 +48,11 @@ def overlay(element,css,web):
  body=body[:brace]+'''\n if(!NativeInline::name(property_name.bytes_as_string_view().length())){NativePage::fail("Inline property name exceeds native limit");return String{};}
 '''+body[brace:];css=replace(css,sig,body)
  sig='WebIDL::ExceptionOr<void> CSSStyleProperties::set_property_internal(';body=extract(css,sig);brace=body.index('{')+1
- body=body[:brace]+'''\n if(!native_inline_supported(property.id()))return {};
+ body=body[:brace]+'''\n if(!property.is_custom_property() && !native_inline_supported(property.id()))return {};
+ if(!NativeInline::name(property.name().bytes_as_string_view().length())){NativePage::fail("Inline property name exceeds native limit");return {};}
  if(!NativeInline::text(value.length())){NativePage::fail("Inline property value exceeds native text limit");return {};}
 '''+body[brace:]
- marker='    if (!component_value_list)';assert body.count(marker)==1;body=body.replace(marker,'    if (!component_value_list || component_value_list->is_unresolved())')
+ marker='    if (!component_value_list)';assert body.count(marker)==1
  marker='    if (updated) {';assert body.count(marker)==1
  body=body.replace(marker,marker+'''\n        if(!native_inline_valid(*this)){m_properties.clear();m_custom_properties.clear();NativePage::fail("Inline declarations exceed native storage limit");return {};}
 ''');css=replace(css,sig,body)
@@ -65,9 +82,10 @@ static bool native_inline_supported(PropertyID id){if(native_inline_longhand(id)
  default:return false;
 }}
 static bool native_inline_valid(CSSStyleProperties const& style){
- if(!style.custom_properties().is_empty())return false;
- for(auto const& property:style.properties())if(!native_inline_longhand(property.property_id))return false;
- auto serialized=style.serialized();return NativeInline::stored(style.properties().size(),serialized.bytes_as_string_view().length());
+ if(style.custom_property_count()>64)return false;
+ for(auto const& property:style.custom_properties())if(!NativeInline::name(property.key.bytes_as_string_view().length()))return false;
+ for(auto const& property:style.properties())if(!native_inline_supported(property.property_id))return false;
+ auto serialized=style.serialized();return NativeInline::stored(style.properties().size()+style.custom_property_count(),serialized.bytes_as_string_view().length());
 }
 ''')
  sig='String CSSStyleProperties::serialized() const';body=extract(css,sig);needle='            for (auto shorthand : shorthands) {';assert body.count(needle)==1
@@ -82,7 +100,51 @@ static bool native_inline_valid(CSSStyleProperties const& style){
 def services(original):
  marker='name=="style"sv || '
  assert original.count(marker)==1
- return original.replace(marker,'',1)
+ # The native profile's style attribute is parsed by upstream CSSOM, but
+ # namespace attributes are not HTML Trusted Types sinks. Keep typed values
+ # rejected there because this profile does not implement their conversion.
+ old='''    if(name=="style"sv || text.bytes_as_string_view().starts_with("on"sv) || !value.has<Utf16String>())
+        return WebIDL::NotSupportedError::create(element.realm(),"Unprovided attribute sink"_utf16);
+    return value.get<Utf16String>();'''
+ new='''    if (ns.has_value()) {
+        if (!value.has<Utf16String>())
+            return WebIDL::NotSupportedError::create(element.realm(),"Unprovided namespaced attribute value"_utf16);
+        return value.get<Utf16String>();
+    }
+    if (text.bytes_as_string_view().starts_with("on"sv) || !value.has<Utf16String>())
+        return WebIDL::NotSupportedError::create(element.realm(),"Unprovided attribute sink"_utf16);
+    return value.get<Utf16String>();'''
+ assert original.count(old)==1
+ adapted=original.replace(old,new,1)
+ # TrustedTypePolicy.cpp already provides the upstream attribute-sink
+ # algorithm in the current shared image. Do not relink the older fixture
+ # implementation beside it.
+ trusted_namespace='namespace Web::TrustedTypes {'
+ assert adapted.count(trusted_namespace)==1
+ adapted=adapted[:adapted.index(trusted_namespace)]
+ mutation_stub='void queue_mutation_observer_microtask(){printf("LIBWEB|DENY|mutation-observers-unprovided\\n");VERIFY_NOT_REACHED();}'
+ assert adapted.count(mutation_stub)==1
+ # The linked Ladybird MainThreadVM object contains the upstream compound
+ # mutation-observer microtask algorithm. Leave this symbol unresolved here so
+ # the linker selects that implementation instead of the fixture's deny stub.
+ return adapted.replace(mutation_stub,'',1)
+
+def mutation_observer_service(upstream):
+ body=extract(upstream,'void queue_mutation_observer_microtask()')
+ body=body.replace('auto& vm = main_thread_vm();','auto& vm = HTML::main_thread_event_loop().vm();')
+ assert body.count('HTML::main_thread_event_loop().vm()')==1
+ return '''#include <LibJS/Runtime/Array.h>
+#include <LibJS/Runtime/VM.h>
+#include <LibWeb/Bindings/Event.h>
+#include <LibWeb/DOM/Event.h>
+#include <LibWeb/DOM/MutationObserver.h>
+#include <LibWeb/DOM/Node.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/HTMLSlotElement.h>
+#include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
+#include <LibWeb/WebIDL/AbstractOperations.h>
+namespace Web::Bindings {
+'''+body+'\n}\n'
 
 def intrinsics(original,generated):
  sig='WEB_API void Intrinsics::create_web_prototype_and_constructor<CSSStyleDeclarationPrototype>'
@@ -102,11 +164,11 @@ def prepare(stage):
  g.PROFILES['CSS/CSSStyleProperties']=' '.join(f'[LegacyNullToEmptyString, ImplementedAs={method}] attribute CSSOMString {name};' for name,method in NAMED.items())
  g.main()
  e,c,n=overlay((ROOT/'experiments/ladybird-native-sites/element.cpp').read_text(),(LAYOUT/'profile/CSSStyleProperties.cpp').read_text(),SITES/'source/Libraries/LibWeb')
- outputs={stage/'CSSParser.cpp':parser((ROOT/'build/ladybird-native-paint/profile/CSSParser.cpp').read_text()),stage/'Element.cpp':e,stage/'CSSStyleProperties.cpp':c,stage/'NamedStyles.cpp':n,stage/'StyleServices.cpp':services((ROOT/'experiments/ladybird-native-layout/headless_services.cpp').read_text()),stage/'StyleIntrinsics.cpp':intrinsics((LAYOUT/'profile/Intrinsics.cpp').read_text(),(stage/'generated/LibWeb/Bindings/IntrinsicDefinitions.cpp').read_text())}
+ outputs={stage/'CSSParser.cpp':parser((ROOT/'build/ladybird-native-paint/profile/CSSParser.cpp').read_text()),stage/'Element.cpp':e,stage/'CSSStyleProperties.cpp':c,stage/'NamedStyles.cpp':n,stage/'StyleServices.cpp':services((ROOT/'experiments/ladybird-native-layout/headless_services.cpp').read_text()),stage/'MutationObserverService.cpp':mutation_observer_service((SITES/'source/Libraries/LibWeb/Bindings/MainThreadVM.cpp').read_text()),stage/'StyleIntrinsics.cpp':intrinsics((LAYOUT/'profile/Intrinsics.cpp').read_text(),(stage/'generated/LibWeb/Bindings/IntrinsicDefinitions.cpp').read_text())}
  shorthand_text='// Generated from full transitive CSS property metadata.\n'+''.join(f'NATIVE_INLINE_PROPERTY({ident},"{name}")\n' for ident,name in safe_shorthands(active_properties()).items())
  outputs[stage/'safe_shorthands.inc']=shorthand_text
  for path,text in outputs.items():path.write_text(text)
- inputs=[Path(__file__),HERE/'inline_parser_profile.py',ROOT/'build/ladybird-native-paint/profile/CSSParser.cpp',ROOT/'experiments/ladybird-native-paint/build.py',SITES/'source/Libraries/LibWeb/CSS/Properties.json',ROOT/'experiments/ladybird-native-layout/headless_services.cpp',LAYOUT/'profile/Intrinsics.cpp',stage/'generated/LibWeb/Bindings/IntrinsicDefinitions.cpp',ROOT/'experiments/ladybird-native-sites/element.cpp',LAYOUT/'profile/CSSStyleProperties.cpp',SITES/'source/Libraries/LibWeb/CSS/CSSStyleProperties.cpp',LAYOUT/'generated/LibWeb/CSS/GeneratedCSSStyleProperties.cpp',ROOT/'experiments/ladybird-native-layout/generate.py',ROOT/'experiments/ladybird-native-layout/adapt.py',SITES/'binding-profile.json',ROOT/'build/ladybird-native-dom/host-tools/bin/BindingsGenerator']
+ inputs=[Path(__file__),HERE/'inline_parser_profile.py',ROOT/'build/ladybird-native-paint/profile/CSSParser.cpp',ROOT/'experiments/ladybird-native-paint/build.py',SITES/'source/Libraries/LibWeb/CSS/Properties.json',SITES/'source/Libraries/LibWeb/Bindings/MainThreadVM.cpp',ROOT/'experiments/ladybird-native-layout/headless_services.cpp',LAYOUT/'profile/Intrinsics.cpp',stage/'generated/LibWeb/Bindings/IntrinsicDefinitions.cpp',ROOT/'experiments/ladybird-native-sites/element.cpp',LAYOUT/'profile/CSSStyleProperties.cpp',SITES/'source/Libraries/LibWeb/CSS/CSSStyleProperties.cpp',LAYOUT/'generated/LibWeb/CSS/GeneratedCSSStyleProperties.cpp',ROOT/'experiments/ladybird-native-layout/generate.py',ROOT/'experiments/ladybird-native-layout/adapt.py',SITES/'binding-profile.json',ROOT/'build/ladybird-native-dom/host-tools/bin/BindingsGenerator']
  inputs += list((stage/'idl').rglob('*.idl'))
  generated=list(outputs)+[stage/'binding-profile.json']+[stage/'generated/LibWeb/Bindings'/(name+'.cpp') for name in ('HTMLElement','CSSStyleDeclaration','CSSStyleProperties')]+list((stage/'generated/LibWeb/Bindings').glob('*.h'))
  record=dict(inputs={str(p):sha(p) for p in inputs},outputs={str(p):sha(p) for p in generated})

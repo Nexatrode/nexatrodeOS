@@ -9,7 +9,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--denial-test',action='store_true');parser.add_argument('--generate-only',action='store_true');args=parser.parse_args()
     stage=ROOT/'build/ladybird-native-vm';src=stage/'port';base=ROOT/'build/ladybird-native'
     flags=json.loads((base/'obj/0-ByteString.json').read_text())['flags'];flags=[f for f in flags if f!='-fno-rtti']+['-frtti','-ftls-model=local-exec']
-    extra=['-DU_STATIC_IMPLEMENTATION','-I',str(stage/'dependencies/icu/port'),'-I',str(HERE/'vm-include'),'-I',str(base/'overlay'),'-I',str(stage/'generated'),'-I',str(src),'-I',str(src/'Libraries'),'-I',str(stage/'llvm-abi'),'-I',str(Path.home()/'github/ladybird/Build/release/vcpkg_installed/arm64-osx-dynamic/include')];flags=extra+flags
+    extra=['-DU_STATIC_IMPLEMENTATION','-I',str(stage/'dependencies/icu/port'),'-I',str(stage/'dependencies/tommath'),'-I',str(stage/'dependencies/simdjson/singleheader'),'-I',str(HERE/'vm-include'),'-I',str(base/'overlay'),'-I',str(stage/'generated'),'-I',str(src),'-I',str(src/'Libraries'),'-I',str(stage/'llvm-abi'),'-I',str(Path.home()/'github/ladybird/Build/release/vcpkg_installed/arm64-osx-dynamic/include')];flags=extra+flags
     output=stage/'support-objects';output.mkdir(exist_ok=True)
     textcodec=stage/'generated/LibTextCodec';textcodec.mkdir(exist_ok=True)
     subprocess.run(['python3',str(src/'Meta/Generators/generate_encoding_indexes.py'),'-j',str(src/'Libraries/LibTextCodec/indexes.json'),'-h',str(textcodec/'LookupTables.h'),'-c',str(textcodec/'LookupTables.cpp')],check=True)

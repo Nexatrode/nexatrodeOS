@@ -9,7 +9,8 @@ def main():
     stage=a.guest.resolve();assert stage.is_relative_to(ROOT/'build/desktop-apps') and (stage/'.disposable-build').is_file()
     system=ET.parse(stage/'desktop-apps.system').getroot();layout=json.loads((stage/'session-layout.json').read_text())
     aliases={k:tuple(v) for k,v in layout['private_shared'].items()};ranges=list(map(tuple,layout['ranges']));boot=list(map(tuple,layout['boot_ranges']))
-    def validate(s,ar=aliases,rr=ranges):maps.validate(s);session.validate(s,ar,rr,boot,maps=True)
+    has_ladybird=any(d.get('name')=='ladybird_web' for d in system.iter('protection_domain'))
+    def validate(s,ar=aliases,rr=ranges):maps.validate(s);session.validate(s,ar,rr,boot,maps=True,ladybird=has_ladybird)
     def domain(s,n):return next(d for d in s.iter('protection_domain') if d.get('name')==n)
     validate(system);rejected=[]
     for name,mutate in (

@@ -8,7 +8,7 @@ import utm
 from contract import SYSTEM
 
 class ResultPersistence(unittest.TestCase):
- def run_fixture(self,registration_times_out,start_times_out=False,start_transition=False,stop_transition=False,start_status="running",exercise_failed=False):
+ def run_fixture(self,registration_times_out,start_times_out=False,start_transition=False,stop_transition=False,start_status="running",exercise_failed=False,console_locked=False,qmp_only=False):
   with tempfile.TemporaryDirectory(prefix='ladybird-harness-test-') as directory,ExitStack() as stack:
    stage=Path(directory);loader=stage/'loader.img';loader.write_bytes(b'disposable-not-booted')
    (stage/'input.system').write_text(SYSTEM)
@@ -45,9 +45,9 @@ class ResultPersistence(unittest.TestCase):
     ticks=iter(range(0,10000,10))
     stack.enter_context(patch.object(utm.time,'monotonic',side_effect=lambda:next(ticks)))
     stack.enter_context(patch.object(utm.time,'sleep'))
-   stack.enter_context(patch.object(utm,'serving',lambda _:__import__('contextlib').nullcontext()));stack.enter_context(patch.object(utm,'STAGE',stage));stack.enter_context(patch.object(utm,'locked',return_value=False));stack.enter_context(patch.object(utm,'ctl',side_effect=external_control))
+   stack.enter_context(patch.object(utm,'serving',lambda _:__import__('contextlib').nullcontext()));stack.enter_context(patch.object(utm,'STAGE',stage));stack.enter_context(patch.object(utm,'locked',return_value=console_locked));stack.enter_context(patch.object(utm,'ctl',side_effect=external_control))
    stack.enter_context(patch.object(utm.subprocess,'run',return_value=subprocess.CompletedProcess(['open'],0)))
-   stack.enter_context(patch.object(sys,'argv',['utm.py','--template',str(template),'--boots','1']))
+   stack.enter_context(patch.object(sys,'argv',['utm.py','--template',str(template),'--boots','1']+(['--qmp-only'] if qmp_only else [])))
    with self.assertRaises((subprocess.TimeoutExpired,AssertionError,TimeoutError)):utm.main()
    return json.loads((stage/'validation.json').read_text())
  def test_failed_exercise_never_passes(self):
@@ -77,4 +77,11 @@ class ResultPersistence(unittest.TestCase):
  def test_actual_utm_started_status_is_active(self):
   result=self.run_fixture(False,True,start_status='started')
   self.assertTrue(result.get('disposable_fixture_deleted',False));self.assertFalse(result.get('cleanup_error'))
+ def test_locked_console_allows_explicit_disposable_qmp_mode(self):
+  result=self.run_fixture(False,exercise_failed=True,console_locked=True,qmp_only=True)
+  self.assertTrue(result['qmp_only']);self.assertFalse(result['passed']);self.assertTrue(result['disposable_fixture_deleted'])
+ def test_locked_console_blocks_default_mode_before_utm_control(self):
+  with patch.object(sys,'argv',['utm.py','--template','unused.plist']),patch.object(utm,'locked',return_value=True),patch.object(utm,'ctl') as control:
+   with self.assertRaises(RuntimeError):utm.main()
+   control.assert_not_called()
 if __name__=='__main__':unittest.main()

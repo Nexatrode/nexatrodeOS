@@ -2,11 +2,15 @@
 #![no_std]
 #![no_main]
 extern crate alloc;
+use alloc::string::String;
 #[path = "../../../../rust/src/freestanding.rs"]
 mod freestanding;
 mod http;
 mod authority;
+mod address_policy;
+mod phase;
 mod tcp;
+use phase::{Phase, RetryAction};
 use core::{
     ptr::{self, NonNull},
     sync::atomic::{AtomicU32, Ordering},
@@ -17,9 +21,17 @@ use sel4_microkit::{
     memory_region_symbol, protection_domain, set_mr,
 };
 const CLIENT: Channel = Channel::new(0);
+#[cfg(feature = "worker-client")]
+const WORKER_CLIENT: Channel = Channel::new(6);
 const ENTROPY: Channel = Channel::new(2);
 const TIMER: Channel = Channel::new(3);
+const BROWSER_ENTROPY: Channel = Channel::new(5);
+const BROWSER_ENTROPY_REQUEST: u64 = 0x402;
+const BROWSER_ENTROPY_OK: u64 = 0x400;
+const BROWSER_ENTROPY_UNAVAILABLE: u64 = 0x4ff;
 const MAGIC: u32 = 0x31535448;
+const DNS_RETRIES: u8 = 2;
+const DNS_RETRY_BACKOFF_MS: u64 = 250;
 #[global_allocator]
 static HEAP: sel4_dlmalloc::DeferredStaticDlmalloc<sel4_microkit::_private::heap::RawOneShotMutex> =
     sel4_dlmalloc::DeferredStaticDlmalloc::new();
@@ -47,6 +59,8 @@ struct Request {
     seq: AtomicU32,
     command: u32,
     length: u32,
+    body_length: u32,
+    reserved: u32,
     url: [u8; 2048],
 }
 #[repr(C)]
@@ -65,21 +79,46 @@ struct Reply {
 const _: () = assert!(core::mem::size_of::<Reply>() <= 0x205000);
 const _: () = assert!(core::mem::size_of::<Request>() <= 4096);
 struct Job {
+    client_index: usize,
     seq: u32,
     url: http::Url,
-    phase: u8,
+    origin: Option<String>,
+    method: String,
+    headers: String,
+    phase: Phase,
+    dns_retries: u8,
+    dns_retry_at: u64,
     tls: Option<Session>,
     response: http::Response,
+    csp_report_body: Option<alloc::vec::Vec<u8>>,
+    request_body: Option<alloc::vec::Vec<u8>>,
     started: u64,
     progress: u64,
     wire: u64,
 }
-struct Worker {
+impl Drop for Job {
+    fn drop(&mut self) {
+        if let Some(body) = self.csp_report_body.as_mut() {
+            body.fill(0);
+        }
+        if let Some(body) = self.request_body.as_mut() {
+            body.fill(0);
+        }
+    }
+}
+#[derive(Clone, Copy)]
+struct ClientEndpoint {
     request: NonNull<Request>,
     reply: NonNull<Reply>,
+    #[cfg(any(feature = "csp-report", feature = "fetch-body"))]
+    upload: Option<NonNull<u8>>,
+    notify: Channel,
+    seen: u32,
+}
+struct Worker {
+    clients: [ClientEndpoint; if cfg!(feature = "worker-client") { 2 } else { 1 }],
     rtc: NonNull<u32>,
     tcp: tcp::Tcp,
-    seen: u32,
     job: Option<Job>,
 }
 impl PlaintextSink for http::Response {
@@ -116,18 +155,42 @@ fn init() -> Worker {
         );
         (*reply.as_ptr()).magic = MAGIC;
     }
-    Worker {
+    let browser = ClientEndpoint {
         request: memory_region_symbol!(https_request:*mut Request),
         reply,
+        #[cfg(any(feature = "csp-report", feature = "fetch-body"))]
+        upload: NonNull::new(*sel4_microkit::var!(https_upload: usize = 0) as *mut u8),
+        notify: CLIENT,
+        seen: 0,
+    };
+    #[cfg(feature = "worker-client")]
+    let clients = [browser, ClientEndpoint {
+        request: memory_region_symbol!(worker_https_request:*mut Request),
+        reply: memory_region_symbol!(worker_https_response:*mut Reply),
+        #[cfg(any(feature = "csp-report", feature = "fetch-body"))]
+        upload: NonNull::new(*sel4_microkit::var!(worker_https_upload: usize = 0) as *mut u8),
+        notify: WORKER_CLIENT,
+        seen: 0,
+    }];
+    #[cfg(not(feature = "worker-client"))]
+    let clients = [browser];
+    #[cfg(feature = "worker-client")]
+    unsafe {
+        let worker_reply = clients[1].reply.as_ptr();
+        ptr::write_bytes(worker_reply.cast::<u8>(), 0, core::mem::size_of::<Reply>());
+        (*worker_reply).magic = MAGIC;
+    }
+    Worker {
+        clients,
         rtc: memory_region_symbol!(https_rtc:*mut u32),
         tcp: tcp::Tcp::new(),
-        seen: 0,
         job: None,
     }
 }
 impl Worker {
-    fn reply(&mut self, seq: u32, error: u32, status: u16, headers: &[u8], body: &[u8]) {
-        let r = unsafe { self.reply.as_mut() };
+    fn reply(&mut self, client_index: usize, seq: u32, error: u32, status: u16, headers: &[u8], body: &[u8]) {
+        let endpoint = self.clients[client_index];
+        let r = unsafe { endpoint.reply.as_ptr().as_mut().unwrap() };
         r.state.store(0, Ordering::Release);
         r.magic = MAGIC;
         r.seq = seq;
@@ -139,27 +202,55 @@ impl Worker {
         r.body[..body.len()].copy_from_slice(body);
         r.state
             .store(if error == 0 { 1 } else { 2 }, Ordering::Release);
-        CLIENT.notify();
+        endpoint.notify.notify();
     }
-    fn incoming(&mut self) {
-        let request = unsafe { self.request.as_ref() };
-        let seq = request.seq.load(Ordering::Acquire);
-        if seq == 0 || seq == self.seen {
+    fn incoming(&mut self, client_index: usize) {
+        let endpoint = self.clients[client_index];
+        // Do not consume a second client's request while the single supervised
+        // TCP/TLS slot is busy. Its request sequence remains published and will
+        // be serviced on the next timer turn after the active job completes.
+        if self.job.as_ref().is_some_and(|job| job.client_index != client_index) {
             return;
         }
-        self.seen = seq;
-        self.job = None;
-        self.tcp.cancel();
+        let request = unsafe { endpoint.request.as_ref() };
+        let seq = request.seq.load(Ordering::Acquire);
+        if seq == 0 || seq == endpoint.seen {
+            return;
+        }
+        self.clients[client_index].seen = seq;
+        let canceled_job = self.job.as_ref().filter(|job| job.client_index == client_index).map(|job| job.seq).unwrap_or(0);
         // Snapshot before parsing. The untrusted frontend can never select a TCP slot,
         // root store, TLS time, filesystem path, or executable in this broker.
         let magic = unsafe { ptr::read_volatile(ptr::addr_of!(request.magic)) };
         let command = unsafe { ptr::read_volatile(ptr::addr_of!(request.command)) };
         let n = unsafe { ptr::read_volatile(ptr::addr_of!(request.length)) } as usize;
+        let body_length = unsafe { ptr::read_volatile(ptr::addr_of!(request.body_length)) } as usize;
+        let metadata_length = unsafe { ptr::read_volatile(ptr::addr_of!(request.reserved)) } as usize;
         if command == 2 {
+            if canceled_job != 0 {
+                self.job = None;
+                self.tcp.cancel();
+            }
+            debug_println!("HTTPS|CANCEL|client={}|command_seq={}|job_seq={}", client_index, seq, canceled_job);
             return;
         }
-        if magic != MAGIC || command != 1 || n == 0 || n > 2047 {
-            self.reply(seq, 1, 0, b"Invalid HTTPS request", b"");
+        if canceled_job != 0 {
+            self.job = None;
+            self.tcp.cancel();
+        }
+        let report = command == 3;
+        #[cfg(any(feature = "csp-report", feature = "fetch-body"))]
+        if report && endpoint.upload.is_none() {
+            debug_println!("HTTPS|DENY|csp-report-upload-unmapped");
+            self.reply(client_index, seq, 1, 0, b"CSP report transport unavailable", b"");
+            return;
+        }
+        if magic != MAGIC || n == 0 || n > 2047 || metadata_length < 2 || metadata_length > 2047 || n.checked_add(metadata_length).map_or(true, |total| total > 2047)
+            || (report && (!cfg!(feature = "csp-report") || body_length == 0 || body_length > http::CSP_REPORT_BODY_MAX))
+            || (!report && (command != 1 || body_length > http::REQUEST_BODY_MAX || (body_length != 0 && !cfg!(feature = "fetch-body"))))
+            || (report && metadata_length != http::CSP_REPORT_METADATA_LENGTH)
+        {
+            self.reply(client_index, seq, 1, 0, b"Invalid HTTPS request", b"");
             return;
         }
         let mut bytes = [0u8; 2048];
@@ -170,20 +261,75 @@ impl Worker {
             .ok()
             .and_then(|s| http::Url::parse(s).ok());
         let Some(url) = url else {
-            self.reply(seq, 1, 0, b"Only valid HTTPS URLs are supported", b"");
+            self.reply(client_index, seq, 1, 0, b"Only valid HTTPS URLs are supported", b"");
             return;
         };
         if !authority::allowed(&url.host, url.port) {
-            self.reply(seq, 1, 0, b"Fixture authority denied", b"");return;
+            self.reply(client_index, seq, 1, 0, b"Fixture authority denied", b"");return;
+        }
+        let mut metadata = alloc::vec![0u8; metadata_length];
+        unsafe { ptr::copy_nonoverlapping(request.url.as_ptr().add(n), metadata.as_mut_ptr(), metadata_length); }
+        let Ok(metadata) = core::str::from_utf8(&metadata) else {
+            self.reply(client_index, seq, 1, 0, b"Invalid HTTPS request metadata", b"");return;
+        };
+        let Ok((origin,method,headers))=http::parse_request_metadata(metadata) else {
+            self.reply(client_index, seq, 1, 0, b"Invalid HTTPS request metadata", b"");return;
+        };
+        if report && !http::valid_csp_report_metadata(metadata) {
+            self.reply(client_index, seq, 1, 0, b"Invalid CSP report metadata", b"");return;
+        }
+        #[cfg(any(feature = "csp-report", feature = "fetch-body"))]
+        if body_length != 0 && endpoint.upload.is_none() {
+            self.reply(client_index, seq, 1, 0, b"Request body transport unavailable", b"");
+            return;
+        }
+        if !report && url.request(&method,origin.as_deref(),&headers).is_err() {
+            self.reply(client_index, seq, 1, 0, b"Invalid HTTPS method or request headers", b"");return;
         }
         debug_println!("HTTPS|START|id={}|host={}", seq, url.host);
         let now = ms();
+        let csp_report_body = if report {
+            #[cfg(feature = "csp-report")]
+            {
+                let mut body = alloc::vec![0u8; body_length];
+                let Some(upload) = endpoint.upload else {
+                    self.reply(client_index, seq, 1, 0, b"CSP report transport unavailable", b"");
+                    return;
+                };
+                unsafe { ptr::copy_nonoverlapping(upload.as_ptr(), body.as_mut_ptr(), body_length); }
+                Some(body)
+            }
+            #[cfg(not(feature = "csp-report"))]
+            { None }
+        } else { None };
+        let request_body = if !report && body_length != 0 {
+            #[cfg(feature = "fetch-body")]
+            {
+                let mut body = alloc::vec![0u8; body_length];
+                let Some(upload) = endpoint.upload else {
+                    self.reply(client_index, seq, 1, 0, b"Request body transport unavailable", b"");
+                    return;
+                };
+                unsafe { ptr::copy_nonoverlapping(upload.as_ptr(), body.as_mut_ptr(), body_length); }
+                Some(body)
+            }
+            #[cfg(not(feature = "fetch-body"))]
+            { None }
+        } else { None };
         self.job = Some(Job {
+            client_index,
             seq,
             url,
-            phase: 0,
+            origin,
+            method: String::from(method),
+            headers: String::from(headers),
+            phase: Phase::DnsStart,
+            dns_retries: 0,
+            dns_retry_at: 0,
             tls: None,
-            response: http::Response::new(),
+            response: if report { http::Response::with_body_limit(http::CSP_REPORT_RESPONSE_MAX) } else { http::Response::new() },
+            csp_report_body,
+            request_body,
             started: now,
             progress: now,
             wire: 0,
@@ -194,27 +340,68 @@ impl Worker {
         if now - job.started > 45000 || now - job.progress > 15000 {
             return Err((3, "HTTPS request timed out"));
         }
-        if job.phase == 0 {
-            if self
-                .tcp
-                .dns_start(&job.url.host)
-                .map_err(|_| (4, "DNS lookup failed"))?
-            {
-                job.phase = 1;
+        match phase::retry_action(job.phase, now, job.dns_retry_at) {
+            RetryAction::Wait => return Ok(false),
+            RetryAction::RestartDns => job.phase = Phase::DnsStart,
+            RetryAction::Continue => {}
+        }
+        if job.phase == Phase::DnsStart {
+            match self.tcp.dns_start(&job.url.host) {
+                Ok(true) => job.phase = Phase::DnsPoll,
+                Ok(false) => {},
+                Err(()) if job.dns_retries < DNS_RETRIES => {
+                    job.dns_retries += 1;
+                    job.phase = Phase::RetryWait;
+                    job.dns_retry_at = now + DNS_RETRY_BACKOFF_MS;
+                    debug_println!("HTTPS|DNS-RETRY|id={}|attempt={}", job.seq, job.dns_retries);
+                }
+                Err(()) => return Err((4, "DNS lookup failed")),
             }
             return Ok(false);
         }
-        if job.phase == 1 {
-            if let Some(ip) = self.tcp.dns_poll().map_err(|_| (4, "DNS lookup failed"))? {
-                self.tcp
-                    .open(ip, job.url.port)
-                    .map_err(|_| (5, "TCP connection failed"))?;
-                job.phase = 2;
-                job.progress = now;
+        if job.phase == Phase::DnsPoll {
+            match self.tcp.dns_poll() {
+                Ok(Some(ip)) => {
+                    #[cfg(feature = "test-fixtures")]
+                    let fixture_ports = Some((
+                        env!("LADYBIRD_GOOD_PORT").parse::<u16>().unwrap(),
+                        env!("LADYBIRD_BAD_PORT").parse::<u16>().unwrap(),
+                        env!("LADYBIRD_CORS_PORT").parse::<u16>().unwrap(),
+                    ));
+                    #[cfg(not(feature = "test-fixtures"))]
+                    let fixture_ports = None;
+                    if !address_policy::allowed_destination(
+                        &job.url.host,
+                        job.url.port,
+                        ip,
+                        fixture_ports,
+                    ) {
+                        debug_println!(
+                            "HTTPS|REJECT|id={}|host={}|address={:?}",
+                            job.seq,
+                            job.url.host,
+                            ip,
+                        );
+                        return Err((4, "Destination address denied"));
+                    }
+                    self.tcp
+                        .open(ip, job.url.port)
+                        .map_err(|_| (5, "TCP connection failed"))?;
+                    job.phase = Phase::TcpConnect;
+                    job.progress = now;
+                }
+                Ok(None) => {},
+                Err(()) if job.dns_retries < DNS_RETRIES => {
+                    job.dns_retries += 1;
+                    job.phase = Phase::RetryWait;
+                    job.dns_retry_at = now + DNS_RETRY_BACKOFF_MS;
+                    debug_println!("HTTPS|DNS-RETRY|id={}|attempt={}", job.seq, job.dns_retries);
+                }
+                Err(()) => return Err((4, "DNS lookup failed")),
             }
             return Ok(false);
         }
-        if job.phase == 2 {
+        if job.phase == Phase::TcpConnect {
             if !self
                 .tcp
                 .connected()
@@ -227,23 +414,35 @@ impl Worker {
                 return Err((6, "TLS clock unavailable"));
             }
             debug_println!("HTTPS|TLS|id={}|utc={}", job.seq, seconds);
-            job.tls = Some(
-                {
+            let mut request = if let Some(body) = job.csp_report_body.as_deref() {
+                let request = job.url.csp_report_request(body);
+                if let Some(body) = job.csp_report_body.as_mut() {
+                    body.fill(0);
+                }
+                request.map_err(|_| (1, "Invalid CSP report"))?
+            } else {
+                let body = job.request_body.as_deref().unwrap_or(&[]);
+                let request = job.url.request_with_body(&job.method, job.origin.as_deref(), &job.headers, body);
+                if let Some(body) = job.request_body.as_mut() { body.fill(0); }
+                request.map_err(|_| (1, "Invalid HTTPS request headers or body"))?
+            };
+            let session = {
                 #[cfg(not(feature = "test-fixtures"))]
                 let session = Session::new(
                     &job.url.host,
                     seconds,
-                    &job.url.request(),
+                    &request,
                     http::BODY_MAX + http::HEADER_MAX,
                 );
                 #[cfg(feature = "test-fixtures")]
                 let session = Session::new_browser_fixture(&job.url.host,seconds,
-                    &job.url.request(),http::BODY_MAX+http::HEADER_MAX,
+                    &request,http::BODY_MAX+http::HEADER_MAX,
                     include_bytes!(env!("NETSURF_TEST_CA_DER")));
-                session.map_err(|_| (6, "TLS initialization failed"))?
-                },
-            );
-            job.phase = 3;
+                session
+            };
+            request.fill(0);
+            job.tls = Some(session.map_err(|_| (6, "TLS initialization failed"))?);
+            job.phase = Phase::TlsActive;
             job.progress = now;
         }
         let tls = job.tls.as_mut().unwrap();
@@ -284,7 +483,9 @@ impl Worker {
         Ok(false)
     }
     fn tick(&mut self) {
-        self.incoming();
+        for client_index in 0..self.clients.len() {
+            self.incoming(client_index);
+        }
         if let Some(mut job) = self.job.take() {
             match self.step(&mut job) {
                 Ok(true) => {
@@ -297,6 +498,7 @@ impl Worker {
                         ms() - job.started
                     );
                     self.reply(
+                        job.client_index,
                         job.seq,
                         0,
                         job.response.status,
@@ -313,15 +515,28 @@ impl Worker {
                         code,
                         message
                     );
-                    self.reply(job.seq, code, 0, message.as_bytes(), b"");
+                    self.reply(job.client_index, job.seq, code, 0, message.as_bytes(), b"");
                     self.tcp.cancel();
                 }
                 Ok(false) => {
                     self.job = Some(job);
-                    set_mr(0, 2_000_000);
-                    TIMER.pp_call(MessageInfo::new(1, 1));
                 }
             }
+        }
+        // A second client can remain published while the single TCP/TLS slot
+        // is occupied. Admit it after the active job completes, then arm the
+        // ordinary network timer so DNS/TLS polling continues.
+        if self.job.is_none() {
+            for client_index in 0..self.clients.len() {
+                self.incoming(client_index);
+                if self.job.is_some() {
+                    break;
+                }
+            }
+        }
+        if self.job.is_some() {
+            set_mr(0, 2_000_000);
+            TIMER.pp_call(MessageInfo::new(1, 1));
         }
     }
 }
@@ -331,6 +546,22 @@ impl Handler for Worker {
         channel: Channel,
         request: MessageInfo,
     ) -> Result<MessageInfo, Self::Error> {
+        if channel == BROWSER_ENTROPY
+            && request.label() == BROWSER_ENTROPY_REQUEST
+            && request.count() == 0
+        {
+            let mut sample = [0u8; 16];
+            if random(&mut sample).is_err() {
+                sample.fill(0);
+                return Ok(MessageInfo::new(BROWSER_ENTROPY_UNAVAILABLE, 0));
+            }
+            let first = u64::from_le_bytes(sample[..8].try_into().expect("eight byte field"));
+            let second = u64::from_le_bytes(sample[8..].try_into().expect("eight byte field"));
+            sample.fill(0);
+            set_mr(0, first);
+            set_mr(1, second);
+            return Ok(MessageInfo::new(BROWSER_ENTROPY_OK, 2));
+        }
         if channel == Channel::new(4) && request.label() == 0x205 && request.count() == 0 {
             set_mr(0, unsafe { ptr::read_volatile(self.rtc.as_ptr()) } as u64);
             return Ok(MessageInfo::new(0x100, 1));

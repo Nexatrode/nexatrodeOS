@@ -3,12 +3,13 @@
 import importlib.util,json,os,shutil,subprocess,tomllib
 from pathlib import Path
 from prepare import ROOT,HERE,STAGE,sha
+from toolchain import resolve_pinned_tool
 
-def files(directory):return {str(p.relative_to(directory)):sha(p) for p in directory.rglob('*') if p.is_file() and '__pycache__' not in str(p) and '/target/' not in str(p)}
+def files(directory):return {str(p.relative_to(directory)):sha(p) for p in directory.rglob('*') if p.is_file() and p.name!='.DS_Store' and '__pycache__' not in p.parts and '/target/' not in str(p)}
 def main():
     base=ROOT/'build/ladybird-native-css';m=json.loads((base/'build.json').read_text())
     for key in ('inputs','port_sources'):
-        for name,h in m[key].items():assert sha(Path(name))==h,name
+        for name,h in m[key].items():assert sha(resolve_pinned_tool(Path(name),h))==h,name
     sdk=next(Path(p).parent.parent for p in m['inputs'] if p.endswith('/bin/microkit'))
     spec=importlib.util.spec_from_file_location('native_contract',ROOT/'experiments/ladybird-native-web/contract.py');c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c);c.validate(c.SYSTEM)
     (STAGE/'probe.system').write_text(c.SYSTEM)
@@ -24,6 +25,7 @@ def main():
     sources[str(ROOT/'tests/utm_vault_key_storage.py')]=sha(ROOT/'tests/utm_vault_key_storage.py')
     licenses=STAGE/'licenses';shutil.copytree(base/'licenses',licenses,dirs_exist_ok=True)
     shutil.copyfile(STAGE/'assets/Roboto-OFL.txt',licenses/'Roboto-OFL.txt')
+    shutil.copyfile(STAGE/'assets/SourceCodePro-OFL.txt',licenses/'SourceCodePro-OFL.txt')
     copyright_lines=set()
     for name in json.loads((HERE/'sources.json').read_text()):
         if not name.startswith('Lib'):continue
@@ -45,6 +47,9 @@ def main():
         assert notices,dep
         for license in notices:shutil.copyfile(license,licenses/(dep+'-'+license.name))
     profile=json.loads((STAGE/'profile.json').read_text())
-    result=dict(upstream_commit=m['upstream_commit'],scope='Native viewport, HTML elements, text shaping and upstream layout experiment',upstream_document_backend=True,saved_data_used=False,pixel_wifi_touched=False,network=False,storage=False,denial_test=profile['denial_test'],denial_kind=profile['denial_kind'],port_sources=sources,ported_files={},inputs=inputs,artifacts={p:sha(STAGE/p) for p in ('libweb_probe.elf','loader.img','probe.system')},licenses=files(licenses))
+    scope='Native viewport, HTML elements, text shaping and upstream layout experiment'
+    if profile.get('paintable_tree_candidate'):
+        scope+=' with upstream paintable-tree commit candidate'
+    result=dict(upstream_commit=m['upstream_commit'],scope=scope,upstream_document_backend=True,paintable_tree_candidate=profile.get('paintable_tree_candidate',False),saved_data_used=False,pixel_wifi_touched=False,network=False,storage=False,denial_test=profile['denial_test'],denial_kind=profile['denial_kind'],port_sources=sources,ported_files={},inputs=inputs,artifacts={p:sha(STAGE/p) for p in ('libweb_probe.elf','loader.img','probe.system')},licenses=files(licenses))
     (STAGE/'build.json').write_text(json.dumps(result,indent=2)+'\n');print('PASS composed diskless native Document fixture')
 if __name__=='__main__':main()

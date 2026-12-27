@@ -9,7 +9,21 @@ from network import NETWORK_IMAGES,validate_donor
 def files(root):return {str(p):sha(p) for p in root.rglob('*') if p.is_file() and '__pycache__' not in str(p)}
 def main():
  m=validate_base();donor=validate_donor();validate_compilation(HERE,STAGE)
- for name in NETWORK_IMAGES:assert sha(STAGE/name)==donor['artifacts'][name]
+ # The native-sites prerequisite supplies the shared upstream mobile window
+ # binary; the history experiment owns navigation wiring and candidate tests.
+ assert m.get('native_history_api_candidate') is True
+ assert sha(BASE/'ladybird_mobile.elf')==m['artifacts']['ladybird_mobile.elf']
+ shutil.copyfile(BASE/'ladybird_mobile.elf',STAGE/'ladybird_mobile.elf')
+ for name in NETWORK_IMAGES:
+  if name=='dhcp_client.elf':continue
+  assert sha(STAGE/name)==donor['artifacts'][name],name
+ # Keep the phone worker paired with the native-sites HTTPS fixture CA. The
+ # history-specific desktop worker remains separately built for its own VM
+ # fixture, while the mobile profile can run the complete shared phone suite.
+ assert sha(BASE/'https-worker-mobile.elf')==m['artifacts']['https-worker-mobile.elf']
+ shutil.copyfile(BASE/'https-worker-mobile.elf',STAGE/'https-worker-mobile.elf')
+ dhcp_profile=json.loads((STAGE/'dhcp-network-profile.json').read_text())
+ assert dhcp_profile=={'browser_channel':8,'browser_slot':4,'private_pages':True,'desktop_browser_network':True}
  sdk=next(Path(p).parent.parent for p in m['inputs'] if p.endswith('/bin/microkit'))
  for label,system,image in (('normal',SYSTEM,'loader.img'),('poll',POLL_SYSTEM,'loader-poll.img')):
   validate(system,label=='poll');path=STAGE/('input.system' if label=='normal' else 'poll.system');path.write_text(system)
@@ -21,7 +35,8 @@ def main():
   p=Path(arg)
   if p.is_absolute() and p.is_file() and p.suffix in ('.o','.a','.ld'):inputs[str(p)]=sha(p)
  sources=dict(m['port_sources']);sources.update(files(HERE))
- names=('https-worker.elf',*NETWORK_IMAGES,'libweb_probe.elf','display.elf','input_driver.elf','router.elf','ticker.elf','loader.img','input.system','loader-poll.img','poll.system')
- result=dict(m,scope='Native bounded Back/Forward history and offscreen focus reveal',inputs=inputs,port_sources=sources,artifacts={name:sha(STAGE/name) for name in names},licenses=files(STAGE/'licenses'),fixture=json.loads((STAGE/'fixture.json').read_text()))
+ names=('https-worker.elf','https-worker-mobile.elf','ladybird_mobile.elf',*NETWORK_IMAGES,'libweb_probe.elf','display.elf','input_driver.elf','router.elf','ticker.elf','loader.img','input.system','loader-poll.img','poll.system')
+ base_mode=json.loads((BASE/'build-mode.json').read_text())
+ result=dict(m,scope='Native bounded Back/Forward history and offscreen focus reveal',native_fetch_https_probe_candidate=bool(base_mode.get('fetch_https_probe_candidate',False)),inputs=inputs,port_sources=sources,artifacts={name:sha(STAGE/name) for name in names},licenses=files(STAGE/'licenses'),fixture=json.loads((STAGE/'fixture.json').read_text()))
  (STAGE/'build.json').write_text(json.dumps(result,indent=2)+'\n');print('PASS history disposable image and exact prerequisite/owned fingerprints')
 if __name__=='__main__':main()

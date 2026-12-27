@@ -7,6 +7,8 @@ bool active(Web::DOM::Document const&);
 bool admit(Web::HTML::HTMLImageElement&);
 void initialize(Web::DOM::Document&);
 void fetch(Web::HTML::ImageRequest&,JS::Realm&);
+void pump();
+void cancel_request(Web::HTML::SharedResourceRequest&);
 unsigned pending();
 void retire(Web::DOM::Document&);
 void audit(JS::VM&);

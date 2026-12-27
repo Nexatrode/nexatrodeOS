@@ -97,6 +97,11 @@ def emit(root,base,stage):
 '''+marker)
  (stage/'HTMLParser.cpp').write_text(text)
  header=(root/'build/ladybird-native-sites/source/Libraries/LibWeb/HTML/Parser/HTMLParser.h').read_text()
+ accessor='    bool is_parsing_fragment() const { return m_parsing_fragment; }\n'
+ if accessor not in header:
+  marker='    bool is_script_created() const { return m_script_created; }\n'
+  assert header.count(marker)==1
+  header=header.replace(marker,marker+accessor)
  old='''    void schedule_progress_check();
 
 private:''';assert header.count(old)==1

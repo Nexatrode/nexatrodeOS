@@ -39,8 +39,8 @@ def emit(root,base,stage,here):
  # The port currently represents forms as generic HTMLElements. Do not cast
  # those cells to an unprovided upstream HTMLFormElement implementation.
  change('form_element_ptr = as<HTMLFormElement>(node_from_html_parser_ffi(form_element));','form_element_ptr = as_if<HTMLFormElement>(node_from_html_parser_ffi(form_element));')
- change('void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)\n{','void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)\n{\n    if(!document().window())return;')
- change('process_script_end_tag_from_rust_parser(as<HTMLScriptElement>(node_from_html_parser_ffi(script)));','''if(!document().window())NativeParser::headless(document(),as<DOM::Element>(node_from_html_parser_ffi(script)));
+ change('void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)\n{','void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)\n{\n    if(!document().window()&&!m_parsing_fragment)return;')
+ change('process_script_end_tag_from_rust_parser(as<HTMLScriptElement>(node_from_html_parser_ffi(script)));','''if(!document().window()&&!m_parsing_fragment)NativeParser::headless(document(),as<DOM::Element>(node_from_html_parser_ffi(script)));
             else process_script_end_tag_from_rust_parser(as<HTMLScriptElement>(node_from_html_parser_ffi(script)));
             if(!NativeParser::live(*this)){m_stop_parsing=true;printf("INLINE|PARSE|retired-before-next-token\\n");break;}
             if(NativePage::failure){m_stop_parsing=true;break;}''')

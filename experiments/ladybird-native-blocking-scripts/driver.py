@@ -22,7 +22,7 @@ class Driver:
   url=path if '://' in path else 'https://10.0.2.2:'+str(json.loads((self.stage/'fixture.json').read_text())['good_port'])+path
   for char in url:
    names=keys_for_character(char);self.keys(names)
-   for _ in names:cursor=self.wait(frame_pattern().replace(r'PAINT\|FRAME\|',r'PAINT\|FRAME\|phase=100\|'),cursor)
+  cursor=self.wait(frame_pattern().replace(r'PAINT\|FRAME\|',r'PAINT\|FRAME\|phase=100\|'),cursor)
   self.keys(['ret']);return start
  def settled(self,start):
   end=self.wait(r'HISTORY\|SETTLED[^\r\n]*\n',start);self.wait(frame_pattern(),end)

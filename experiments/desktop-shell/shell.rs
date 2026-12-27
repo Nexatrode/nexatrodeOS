@@ -58,10 +58,10 @@ impl Shell {
                 if order.iter().any(|i|*i>=APP_COUNT) || order.iter().enumerate().any(|(i,v)|order[..i].contains(v)) { return; }
                 // In layered mode the main Slint view owns the backdrop/dock
                 // only; focus and stacking must not dirty that render target.
-                let windows: Vec<_> = if cfg!(feature="desktop-virgl-shell") {Vec::new()} else {order.into_iter().map(|i| DesktopWindow { id: (i + 1) as i32, left:wins[i].x, top:wins[i].y, shown: wins[i].visible != 0, active: focused == (i + 1) as u32 }).collect()};
+                let windows: Vec<_> = if cfg!(feature="desktop-virgl-shell") {Vec::new()} else {order.into_iter().map(|i| DesktopWindow { id: (i + 1) as i32, left:wins[i].x, top:wins[i].y, shown: wins[i].visible != 0, active: focused == (i + 1) as u32, title: window_title((i + 1) as i32) }).collect()};
                 for (i, data) in windows.into_iter().enumerate() {
                     if let Some(old)=self.model.row_data(i) {
-                        if old.id!=data.id || old.left!=data.left || old.top!=data.top || old.shown!=data.shown || old.active!=data.active {self.model.set_row_data(i,data);}
+                        if old.id!=data.id || old.left!=data.left || old.top!=data.top || old.shown!=data.shown || old.active!=data.active || old.title!=data.title {self.model.set_row_data(i,data);}
                     } else { self.model.push(data); }
                 }
                 self.ui.set_notes_running(wins[0].open != 0);
@@ -166,6 +166,15 @@ impl Shell {
         if let Some(position) = self.pointer.take() { self.window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left }); }
     }
 }
+fn window_title(id: i32) -> slint::SharedString {
+    match id {
+        1 => "SimpleX".into(),
+        2 => "NexaWal".into(),
+        3 if cfg!(feature="desktop-ladybird-shell") => "Ladybird".into(),
+        3 => "NetSurf".into(),
+        _ => "Maps".into(),
+    }
+}
 #[protection_domain]
 fn init() -> Shell {
     HEAP.set_bounds(sel4_dlmalloc::StaticHeapBounds::new(memory_region_symbol!(shell_heap: *mut u8).as_ptr(), (if cfg!(feature="desktop-resize-shell") {128} else if cfg!(feature="desktop-virgl-shell") {64} else {32}) * 1024 * 1024)).unwrap();
@@ -181,6 +190,10 @@ fn init() -> Shell {
     ui.set_browser_enabled(APP_COUNT>=3);
     ui.set_maps_enabled(APP_COUNT==4);
     ui.set_real_apps(cfg!(feature = "desktop-apps-shell"));
+    // Set the label after enabling the real-app title branch. The title is a
+    // repeated Slint row; setting its source property while that branch is
+    // inactive can leave the first title frame at the component default.
+    ui.set_browser_name(if cfg!(feature="desktop-ladybird-shell") { "Ladybird".into() } else { "NetSurf".into() });
     ui.set_compositor_layers(cfg!(feature="desktop-virgl-shell"));
     ui.on_command(|command, id, x, y| {
         // Three-app input focus and buttons are committed by the trusted
@@ -196,7 +209,7 @@ fn init() -> Shell {
     let (decor_ui,decor_model)={
         decor_window.dispatch_event(WindowEvent::ScaleFactorChanged{scale_factor:SCALE as f32});
         let ui=DesktopShell::new().unwrap();ui.set_layer_window(1);ui.set_real_apps(true);ui.set_compositor_layers(true);
-        let rows=(0..APP_COUNT).map(|i|DesktopWindow{id:(i+1) as i32,left:0,top:43,shown:true,active:false}).collect::<Vec<_>>();
+        let rows=(0..APP_COUNT).map(|i|{let id=(i+1) as i32;DesktopWindow{id,left:0,top:43,shown:true,active:false,title:window_title(id)}}).collect::<Vec<_>>();
         let model=Rc::new(VecModel::from(rows));ui.set_windows(ModelRc::from(model.clone()));ui.show().unwrap();
         (ui,model)
     };

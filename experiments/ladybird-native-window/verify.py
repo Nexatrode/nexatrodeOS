@@ -11,17 +11,32 @@ class Contracts(unittest.TestCase):
         validate(SYSTEM);root=ET.fromstring(SYSTEM)
         self.assertEqual({m.get('mr') for m in root.find("protection_domain[@name='ladybird_web']").findall('map')},{'heap','gc_pool','vm_stack','frame'})
         self.assertFalse(root.find("protection_domain[@name='browser_tick']").findall('map'))
+        self.assertIsNotNone(root.find("protection_domain[@name='timer_driver']"))
+        self.assertIsNotNone(root.find("protection_domain[@name='timer_poller']"))
+        timer=next(c for c in root.findall('channel') if c.find("end[@pd='browser_tick'][@id='1']") is not None)
+        self.assertEqual({(e.get('pd'),e.get('id')) for e in timer.findall('end')},{('browser_tick','1'),('timer_driver','9')})
         for name in ('input_handoff','input_queues','gpu_mmio','gpu_dma'):
             changed=ET.fromstring(SYSTEM);ET.SubElement(changed.find("protection_domain[@name='ladybird_web']"),'map',mr=name,vaddr='0x70000000',perms='rw')
             with self.assertRaises(AssertionError):validate(ET.tostring(changed,encoding='unicode'))
     def test_genuine_window_lifetimes(self):
         web=STAGE/'source/Libraries/LibWeb'
         for name in ('Window','WindowProxy'):
-            self.assertEqual((web/'HTML'/(name+'.h')).read_bytes(),(BASE/'source/Libraries/LibWeb/HTML'/(name+'.h')).read_bytes())
+            staged_header=(web/'HTML'/(name+'.h')).read_text()
+            base_header=(BASE/'source/Libraries/LibWeb/HTML'/(name+'.h')).read_text()
+            if name=='Window':
+                accessor='    GC::Ptr<DOM::Document> maybe_associated_document() const { return m_associated_document; }\n'
+                self.assertEqual(staged_header.replace(accessor,''),base_header)
+                self.assertIn(accessor,staged_header)
+            else:
+                self.assertEqual(staged_header,base_header)
             source=(web/'HTML'/(name+'.cpp')).read_text();native=(STAGE/'profile'/(name+'.cpp')).read_text()
             for signature in (f'void {name}::visit_edges(',):
                 self.assertEqual(function(source,signature),function(native,signature))
-        self.assertEqual((web/'HTML/Scripting/WindowEnvironmentSettingsObject.cpp').read_bytes(),(STAGE/'profile/WindowEnvironmentSettingsObject.cpp').read_bytes())
+        window_header=(web/'HTML/Window.h').read_text()
+        self.assertIn('maybe_associated_document() const',window_header)
+        settings=(STAGE/'profile/WindowEnvironmentSettingsObject.cpp').read_text()
+        self.assertIn('m_window->maybe_associated_document()',settings)
+        self.assertIn('HighResolutionTime::unsafe_shared_current_time()',settings)
         self.assertIn('WindowEnvironmentSettingsObject::setup', (HERE/'window_host.cpp').read_text())
         self.assertIn('discard_environment()', (HERE/'window_host.cpp').read_text())
         self.assertEqual((STAGE/'generated/LibWeb/Bindings/IntrinsicDefinitions.h').read_bytes(),(BASE/'generated/LibWeb/Bindings/IntrinsicDefinitions.h').read_bytes())

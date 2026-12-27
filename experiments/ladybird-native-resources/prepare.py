@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Prepare an isolated package-only backend for genuine upstream ResourceLoader."""
+import sys
 import hashlib,json,shutil,sys,subprocess,tarfile,io
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];HERE=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'experiments/ladybird-native-layout'))
+from toolchain import resolve_pinned_tool
 BASE=ROOT/'build/ladybird-native-window';LAYOUT=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-resources'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def validate_base():
  m=json.loads((BASE/'build.json').read_text())
  for k in ('saved_data_used','network','storage','regular_vm_touched','pixel_wifi_touched'):assert not m[k]
  for group in ('inputs','port_sources'):
-  for p,h in m[group].items():assert sha(Path(p))==h,p
+  for p,h in m[group].items():assert sha(resolve_pinned_tool(Path(p),h))==h,p
  for p,h in m['artifacts'].items():assert sha(BASE/p)==h,p
  return m
 def main():
@@ -22,7 +25,7 @@ def main():
  # Pin the source revision; the package-only loader exposes no IPC transport.
  for stale in (STAGE/'source/Services',STAGE/'generated/RequestServer'):
   if stale.exists():shutil.rmtree(stale)
- sys.path.insert(0,str(ROOT/'experiments/ladybird-native-layout'));from extend import patch
+ sys.path.append(str(ROOT/'experiments/ladybird-native-layout'));from extend import patch
  from adapt import function
  source=STAGE/'source';web=source/'Libraries/LibWeb';core=source/'Libraries/LibCore';profile=STAGE/'profile'
  header=web/'Loader/ResourceLoader.h';text=header.read_text()

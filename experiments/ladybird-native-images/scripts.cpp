@@ -3,6 +3,7 @@
 #include "scripts.h"
 #include "images.h"
 #include "link_transport.h"
+#include "linked_resource_limits.h"
 #include "resources.h"
 #include <LibGC/Root.h>
 #include <LibGC/Weak.h>
@@ -62,7 +63,7 @@ void fetch(HTML::HTMLScriptElement& el,URL::URL url,GC::Ref<Completion> done){
   if(session->retired || !active(self->document())){self->native_retire();printf("SCRIPT|STALE-COMPLETION-SUPPRESSED\n");return;}
   auto mime=response.header_list()->get("Content-Type"sv);
   auto source=String::from_utf8(bytes);
-  if(!ok || !mime.has_value() || mime.value()!="text/javascript"sv || bytes.size()>16384 || source.is_error()){
+  if(!ok || !mime.has_value() || mime.value()!="text/javascript"sv || !NativeResourceLimits::admits_linked_bytes(bytes.size()) || source.is_error()){
    printf("SCRIPT|RESOURCE-ERROR\n");done->function()(nullptr);return;
   }
   auto address=response.url_list().first();auto script=HTML::ClassicScript::create(address.serialize().to_byte_string(),source.value().bytes_as_string_view(),self->document().relevant_settings_object(),address);

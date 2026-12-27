@@ -213,6 +213,13 @@ utm-files-large = ["utm-files-picker"]
 utm-files-picker = ["utm-maps-vault-key", "utm-photo-reader"]
 # Disposable fixtures only: trusted picker may seed public sample packs.
 utm-files-picker-fixture = ["utm-files-picker", "storage-test"]
+utm-browser-storage = []
+# Mobile's browser storage channel is paired to vault endpoint 16; desktop uses 11.
+utm-mobile-browser-storage = ["utm-browser-storage"]
+# Disposable storage failure injection only; never enabled in normal builds.
+utm-browser-storage-failure-test = ["utm-browser-storage"]
+# Disposable browser-profile reset injection only; never enabled in normal builds.
+utm-browser-storage-interruption-test = ["utm-browser-storage"]
 utm-maps-vault-key = ["utm-maps-private", "utm-wrapped-vault-experiment"]
 utm-maps-session-lock = ["utm-maps-vault-key", "utm-dynamic-vault-lock"]
 wallet-wide-rx = []

@@ -75,8 +75,10 @@ static void simplex_session_scrub(void)
     for (unsigned i = 0; i < SESSION_CHILD_COUNT; ++i)
         check(seL4_SchedContext_Unbind((SESSION_SC_CAP_BASE + (seL4_Word)i) << 58), "SimpleX detach budget");
     size_t total = 0;
+    print("SIMPLEX_SESSION|SCRUB_BEGIN\n");
     for (unsigned i = 0; i < SESSION_RANGE_COUNT; ++i) {
         const struct session_range *range = &session_ranges[i];
+        line("SIMPLEX_SESSION|SCRUB_RANGE|", i);
         if ((range->address | range->bytes) & 7) fail("unaligned session scrub range", 0);
         /* All generated ranges are page aligned/multiples. Word accesses are
          * also safe on uncached shared pages and avoid millions of byte stores. */
@@ -89,7 +91,7 @@ static void simplex_session_scrub(void)
         session_clean(range, true);
         for (size_t n = 0; n < range->bytes / sizeof(*words); ++n) if (words[n]) {
             session_failed = true;
-            print("SIMPLEX_SESSION|ERASURE_FAILED\n");
+            line("SIMPLEX_SESSION|ERASURE_FAILED|range=", i);
             return;
         }
         total += range->bytes;
@@ -112,8 +114,10 @@ static void simplex_session_boot(void)
 {
     /* The composer starts all six children suspended. Capture only nonzero
      * image pages: patched addresses/configuration, never a running heap. */
+    print("SIMPLEX_SESSION|BOOT_SNAPSHOT_BEGIN\n");
     for (unsigned i = 0; i < SESSION_BOOT_RANGE_COUNT; ++i) {
         const struct session_range *range = &session_ranges[i];
+        if ((i & 7u) == 0) line("SIMPLEX_SESSION|BOOT_SNAPSHOT_RANGE|", i);
         for (size_t n = 0; n < range->bytes; n += 4096) {
             uintptr_t address = range->address + n;
             if (!session_page_nonzero((void *)address)) continue;
@@ -123,8 +127,11 @@ static void simplex_session_boot(void)
             ++session_boot_used;
         }
     }
+    line("SIMPLEX_SESSION|BOOT_SNAPSHOT_DONE|pages=", session_boot_used);
     simplex_session_suspend();
+    print("SIMPLEX_SESSION|BOOT_SUSPEND_DONE\n");
     simplex_session_scrub();
+    print("SIMPLEX_SESSION|BOOT_SCRUB_DONE\n");
     print("SIMPLEX_SESSION|BOOT_LOCKED\n");
 }
 static bool simplex_session_start(void)

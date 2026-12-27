@@ -1,23 +1,55 @@
-# Current desktop build and integration boundary
+# Unified desktop and mobile baseline (accelerated UTM)
 
-Use `./dev desktop` for the current ARM64 UTM desktop. Its checked-in profile is
-`platforms/utm-desktop.json`: four vCPUs, 2×, SimpleX, NexaWal, NetSurf, VirGL
-composition/partial redraws, native desktop resizing and the
-`handoff-prime-m1-100` wallet scanner. It calls the existing builders rather than
-forking the applications or making a second graphics implementation.
+Use `./dev desktop` (`platforms/utm-desktop.json`) and `./dev mobile`
+(`platforms/utm-mobile.json`) for the unified ARM64 accelerated-UTM profiles.
+Both default to the four-app + `Files` + passphrase-wrapped OS session lock
+profile running the experimental bounded native Ladybird browser (with
+vault-backed encrypted `localStorage` and persistent cookies), SimpleX, NexaWal,
+bounded offline Maps, and the trusted `Files` selected-file picker on a 4-core
+CNode-18 Microkit configuration. Pass `--netsurf` on either tool to select the
+legacy NetSurf fallback so older regression tests continue to work.
+
+Scope and non-claims:
+- Ladybird is an experimental bounded native profile, not a general Chromium- or
+  Safari-class web compatibility claim.
+- The engine is built from a pinned upstream Ladybird snapshot; upstream changes
+  enter NexatrodeOS only through a deliberate pin update, rebuild, platform
+  adaptation, and desktop/mobile verification. The port reuses upstream engine
+  code and implements NexatrodeOS service adapters; it does not automatically
+  track upstream or provide a general POSIX compatibility layer.
+- Maps is a bounded offline viewer/router over curated/selected map packs.
+- The UTM passphrase-wrapped session lock is software key wrapping and managed
+  PD/page scrubbing inside QEMU/HVF — it is **not** Titan M / hardware security
+  and **not** a personal-data migration path.
 
 ```sh
+# Unified desktop (2x VirGL + dynamic resize, 17-domain CNode-18 composer)
 ./dev desktop build \
-  --inputs /path/to/public/utm-accelerated \
+  --inputs build/mobile-browser/ladybird-cnode18-env-e/inputs \
   --storage build/utm-vault-key-storage \
   --shell-base build/desktop-shell/retina-ready-2x \
-  --composer build/desktop-simplex/composer-large/target/release/microkit \
-  --output build/desktop-apps/your-build
-./dev desktop inspect --guest build/desktop-apps/your-build
-./dev desktop run --guest build/desktop-apps/your-build \
-  --template /path/to/public/template.plist --keep-running
-./dev desktop check --guest build/desktop-apps/your-build --label windowed
+  --composer build/desktop-apps/composer-unified/target/release/microkit \
+  --ladybird-storage-stage build/ladybird-native-storage-profile \
+  --diagnostic --resume --output build/desktop-apps/unified-desktop
+./dev desktop inspect --guest build/desktop-apps/unified-desktop
+./dev desktop install --guest build/desktop-apps/unified-desktop --background
+./dev desktop check --guest build/desktop-apps/unified-desktop \
+  --label unified --live --lock-cycle --background
+
+# Unified mobile (1080x2340 at 3x, 10-domain lock group on 4-core CNode-18 SDK overlay)
+./dev mobile build --observe --resume --output build/mobile-browser/unified-mobile
+./dev mobile inspect --guest build/mobile-browser/unified-mobile
+./dev mobile install --guest build/mobile-browser/unified-mobile --background
+./dev mobile check --guest build/mobile-browser/unified-mobile --background
 ```
+
+Keep only these canonical unified desktop and mobile UTM instances for current
+work. Use `install` to update an existing disposable instance in place; do not
+use `run` or standalone experiment runners, which create fresh VM UUIDs.
+
+## Legacy three-app desktop notes
+
+Earlier three-app notes are retained below for historical context.
 
 `run` creates a new blank test disk and VM, and refuses to overwrite tracking
 for an existing session. `install` updates only an existing

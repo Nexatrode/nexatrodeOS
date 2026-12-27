@@ -8,7 +8,25 @@ from contract import validate
 sys.path.insert(0,str(ROOT/'tests'))
 from utm_vault_key_storage import QmpPipe
 CTL='/Applications/UTM.app/Contents/MacOS/utmctl'
-def ctl(*args):return subprocess.run([CTL,*args],capture_output=True,text=True,timeout=40)
+def ctl(*args,timeout=10):return subprocess.run([CTL,*args],capture_output=True,text=True,timeout=timeout)
+def terminate_disposable_qemu(tag):
+    """Last-resort stop scoped to the UUID of the fixture this run created."""
+    try:rows=subprocess.run(['ps','-axo','pid=,command='],capture_output=True,text=True,timeout=5,check=True).stdout
+    except (OSError,subprocess.SubprocessError):return False
+    for line in rows.splitlines():
+        pid,sep,command=line.strip().partition(' ')
+        if not sep or tag not in command or 'QEMULauncher' not in command:continue
+        try:os.kill(int(pid),15)
+        except ProcessLookupError:return True
+        deadline=time.monotonic()+5
+        while time.monotonic()<deadline:
+            try:os.kill(int(pid),0)
+            except ProcessLookupError:return True
+            time.sleep(.1)
+        try:os.kill(int(pid),9)
+        except ProcessLookupError:pass
+        return True
+    return False
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--template',type=Path,required=True);ap.add_argument('--boots',type=int,choices=(1,2),default=2);ap.add_argument('--keep-running',action='store_true');a=ap.parse_args()
     m=json.loads((STAGE/'build.json').read_text());assert not any(m[k] for k in ('saved_data_used','storage','network','regular_vm_touched','pixel_wifi_touched'))
@@ -34,17 +52,33 @@ def main():
         if q:q.send('quit');q.close();q=None
         end=time.monotonic()+45
         while time.monotonic()<end:
-            if ctl('status',tag).stdout.strip()=='stopped':started=False;return
+            try:status=ctl('status',tag,timeout=5)
+            except subprocess.TimeoutExpired:
+                time.sleep(.2);continue
+            if status.returncode==0 and status.stdout.strip()=='stopped':started=False;return
             time.sleep(.2)
         raise TimeoutError('disposable visible fixture did not stop')
     try:
-        subprocess.run(['open','-g','-a','UTM',str(bundle)],check=True);end=time.monotonic()+45
+        subprocess.run(['open','-g','-a','UTM',str(bundle)],check=True);end=time.monotonic()+180
         while time.monotonic()<end:
-            if tag in ctl('list').stdout:registered=True;break
+            try:listed=ctl('list',timeout=8)
+            except subprocess.TimeoutExpired:
+                time.sleep(.25);continue
+            if listed.returncode==0 and tag in listed.stdout:registered=True;break
             time.sleep(.2)
         assert registered,'new disposable registration failed'
         for boot in range(a.boots):
-            trace=data/'trace.log';trace.unlink(missing_ok=True);q=QmpPipe(data/'monitor');r=ctl('start',tag);assert r.returncode==0,r.stderr;started=True;q.connect()
+            trace=data/'trace.log';trace.unlink(missing_ok=True);q=QmpPipe(data/'monitor');started=True;q_connected=False
+            try:r=ctl('start',tag,timeout=40)
+            except subprocess.TimeoutExpired as error:
+                end=time.monotonic()+180
+                while time.monotonic()<end:
+                    try:q.connect();q_connected=True;break
+                    except RuntimeError:
+                        q.close();q=QmpPipe(data/'monitor');time.sleep(.25)
+                if not q_connected:raise TimeoutError('UTM start timed out and QMP did not become ready') from error
+            else:assert r.returncode==0,r.stderr
+            if not q_connected:q.connect()
             evidence=exercise(q,data/'trace.log',STAGE,boot+1)
             text=(data/'trace.log').read_text(errors='replace');(STAGE/f'boot-{boot+1}.log').write_text(text)
             result['boots'].append(evidence)
@@ -58,14 +92,29 @@ def main():
             if q:q.close();q=None
             result['retained_running']=True
         else:
+            cleanup_errors=[]
             if started:
                 try:stop()
-                except Exception:
+                except Exception as error:
+                    cleanup_errors.append('QMP stop: '+str(error))
                     if q:q.close();q=None
-                    ctl('stop',tag,'--force')
+                    try:ctl('stop',tag,'--force',timeout=5)
+                    except (OSError,subprocess.SubprocessError) as stop_error:
+                        cleanup_errors.append('UTM stop: '+str(stop_error))
+                    terminate_disposable_qemu(tag)
+                    started=False
             elif q:q.close();q=None
             if registered:
-                assert ctl('status',tag).stdout.strip()=='stopped';r=ctl('delete',tag);assert r.returncode==0,r.stderr
-            result['disposable_fixture_deleted']=True
+                try:
+                    status=ctl('status',tag,timeout=5)
+                    if status.returncode==0 and status.stdout.strip()=='stopped':
+                        deleted=ctl('delete',tag,timeout=5)
+                        if deleted.returncode==0:registered=False
+                        else:cleanup_errors.append('UTM delete: '+deleted.stderr.strip())
+                    else:cleanup_errors.append('UTM did not confirm stopped state')
+                except (OSError,subprocess.SubprocessError) as delete_error:
+                    cleanup_errors.append('UTM cleanup: '+str(delete_error))
+            result['disposable_fixture_deleted']=not registered
+            if cleanup_errors:result['cleanup_errors']=cleanup_errors
         (STAGE/'validation.json').write_text(json.dumps(result,indent=2)+'\n')
 if __name__=='__main__':main()

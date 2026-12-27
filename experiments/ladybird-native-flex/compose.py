@@ -7,7 +7,7 @@ from flex_profile import validate as validate_generated
 from contract import SYSTEM,POLL_SYSTEM,validate
 from network import NETWORK_IMAGES,validate_donor
 
-def files(root):return {str(p):sha(p) for p in root.rglob('*') if p.is_file() and '__pycache__' not in str(p)}
+def files(root):return {str(p):sha(p) for p in root.rglob('*') if p.is_file() and p.name!='.DS_Store' and '__pycache__' not in p.parts}
 def main():
  m=validate_base();donor=validate_donor();validate_compilation(HERE,STAGE);validate_generated(STAGE)
  for name in NETWORK_IMAGES:assert sha(STAGE/name)==donor['artifacts'][name]

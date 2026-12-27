@@ -5,7 +5,14 @@
 struct saved_place {char name[96];double x,y;uint32_t region,kind;};
 struct saved_places {uint64_t magic;uint32_t count,reserved;struct saved_place items[PRIVATE_MAX];uint8_t pad[112];};
 _Static_assert(sizeof(struct saved_place)==120&&sizeof(struct saved_places)==2048,"private storage ABI");
-static struct saved_places places;
+#include "saved_walks.h"
+static struct {struct saved_places places;struct saved_walks walks;} private_data;
+_Static_assert(sizeof(private_data)==3840,"encrypted private payload");
+#define places private_data.places
+#define walks private_data.walks
+static struct saved_walk private_walk_pending;
+static bool private_walk_naming,private_walk_listing;
+static unsigned private_walk_target;
 static struct saved_place private_pending;
 static uint64_t private_generation,private_sequence,private_last_activity,private_retry_at;
 static int private_pressed=-1,private_press_x,private_scroll;
@@ -29,7 +36,7 @@ extern void mp_lock(void);
 static void private_lock(void),private_begin(void),private_reply(void),private_draw(void),private_card(void),private_character(unsigned),private_submit(void),private_clear_input(void),private_save_selection(void),private_tick(void),private_restore(void);
 static void private_add_pending(void);
 static bool private_button(unsigned),private_key(unsigned,unsigned);
-static bool private_keyboard(void){return (private_mode>=2&&private_mode<=4)||private_mode==6;}
+static bool private_keyboard(void){return (private_mode>=2&&private_mode<=4)||private_mode==6||private_mode==8;}
 static void private_wipe(void *v,size_t n){volatile unsigned char *p=v;while(n--)*p++=0;}
 #else
 static bool private_keyboard(void){return false;}

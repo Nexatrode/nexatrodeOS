@@ -7,12 +7,17 @@ import json
 from pathlib import Path
 import struct
 import xml.etree.ElementTree as ET
-from runtime_manifest import APPS, PUBLIC_APP_REGIONS
+from runtime_manifest import APPS, LADYBIRD, PUBLIC_APP_REGIONS
 
 NAMES=tuple(name for app in APPS.values() for name in (app['frontend'],*app['services']))
 assert len(NAMES)==14
 MAP_NAMES=('offline_map','map_store')
-def names(maps=False,files=False):return NAMES+(MAP_NAMES if maps else ())+(('files_picker',) if files else ())
+def names(maps=False,files=False,ladybird=False,ladybird_workers=False):
+    apps=dict(APPS)
+    if ladybird:
+        services=(*LADYBIRD['services'], *(('browser_worker',) if ladybird_workers else ()))
+        apps['ladybird']={**LADYBIRD,'services':services};apps.pop('netsurf')
+    return tuple(name for app in apps.values() for name in (app['frontend'],*app['services']))+(MAP_NAMES if maps else ())+(('files_picker',) if files else ())
 BASE=0x2000000000
 STRIDE=0x20000000
 
@@ -24,8 +29,9 @@ def program(path):
     return struct.unpack_from('<Q',data,24)[0],[struct.unpack_from('<II6Q',data,off+size*i) for i in range(count)]
 
 
-def attach(system,out,mapping,channel,mr,*,maps=False):
-    members=names(maps,system.find(".//protection_domain[@name='files_picker']") is not None)
+def attach(system,out,mapping,channel,mr,*,maps=False,ladybird=False,ladybird_workers=False):
+    members=names(maps,system.find(".//protection_domain[@name='files_picker']") is not None,
+                  ladybird=ladybird,ladybird_workers=ladybird_workers)
     domains={p.get('name'):p for p in system.iter('protection_domain')}
     manager=domains['desktop_manager'];manager.set('stack_size','0x40000')
     # Microkit PPC targets must outrank their callers. Keep the input manager's
@@ -35,7 +41,18 @@ def attach(system,out,mapping,channel,mr,*,maps=False):
     # Cold AgentStore creation can consume the agent's entire initialization
     # budget. It uses notifications/shared IPC with the broker, so it can run
     # below the frontends while its vault/network/clock PPC targets stay higher.
-    domains['simplex_agent'].set('priority','95')
+    domains['simplex_agent'].set('priority','105')
+    domains['simplex_agent'].set('budget','6000')
+    domains['chat_ui'].set('priority','93')
+    domains['chat_ui'].set('budget','500')
+    domains['transcript_worker'].set('priority','97')
+    domains['transcript_worker'].set('budget','1500')
+    domains['photo_reader'].set('priority','97')
+    domains['photo_reader'].set('budget','1500')
+    domains['wallet_ui'].set('priority','92')
+    domains['wallet_ui'].set('budget','500')
+    if 'timer_poller' in domains:
+        domains['timer_poller'].set('priority','115')
     cspace=ET.SubElement(manager,'cspace')
     ET.SubElement(cspace,'cap_vspace',slot='4',pd='desktop_manager')
     excluded=PUBLIC_APP_REGIONS|({'map_disk_regs'} if maps else set())
@@ -129,14 +146,16 @@ static const struct session_child session_children[]={
     (out/'session_layout.h').write_text(header)
     (out/'session-layout.json').write_text(json.dumps(dict(children=dict(zip(members,children)),private_shared=aliases,
         boot_ranges=boot,ranges=ranges,saved_data_used=False,readonly_excluded=sorted(PUBLIC_APP_REGIONS)),indent=2)+'\n')
-    validate(system,aliases,ranges,boot,maps=maps)
+    validate(system,aliases,ranges,boot,maps=maps,ladybird=ladybird,
+             ladybird_workers=ladybird_workers)
 
 
-def validate(system,aliases,ranges,boot,*,maps=False):
+def validate(system,aliases,ranges,boot,*,maps=False,ladybird=False,ladybird_workers=False):
     """Check actual assembled authority/erasure coverage before composition."""
     domains={p.get('name'):p for p in system.iter('protection_domain')}
     manager=domains['desktop_manager']
-    members=names(maps,system.find(".//protection_domain[@name='files_picker']") is not None)
+    members=names(maps,system.find(".//protection_domain[@name='files_picker']") is not None,
+                  ladybird=ladybird,ladybird_workers=ladybird_workers)
     assert tuple(p.get('name') for p in manager.findall('protection_domain'))==members
     sizes={r.get('name'):int(r.get('size'),0) for r in system.findall('memory_region')}
     owned={m.get('mr') for n in members for m in domains[n].findall('map')}-PUBLIC_APP_REGIONS-({'map_disk_regs'} if maps else set())

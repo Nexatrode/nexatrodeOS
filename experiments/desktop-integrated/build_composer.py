@@ -8,6 +8,39 @@ import subprocess
 REVISION = "ec86afdcd662b5976d11d4994acf1b11a2979882"
 
 
+def desktop_service_names(*, ladybird=False, ladybird_workers=False, desktop_maps=False, files_picker=False):
+    import importlib.util
+    runtime_path = Path(__file__).resolve().parent.parent / "desktop-apps/runtime_manifest.py"
+    runtime_spec = importlib.util.spec_from_file_location("desktop_inventory", runtime_path)
+    runtime = importlib.util.module_from_spec(runtime_spec)
+    runtime_spec.loader.exec_module(runtime)
+    apps = dict(runtime.APPS)
+    if ladybird:
+        apps.pop("netsurf")
+        services=(*runtime.LADYBIRD["services"], *(('browser_worker',) if ladybird_workers else ()))
+        apps["ladybird"] = {**runtime.LADYBIRD,"services":services}
+    names = [name for app in apps.values() for name in (app["frontend"], *app["services"])]
+    if desktop_maps:
+        names.extend(("offline_map", "map_store"))
+    if files_picker:
+        names.append("files_picker")
+    return names
+
+
+def mobile_service_names(*, files_picker=False, browser_storage=False, ladybird=False):
+    names=["offline_map", "map_store"]
+    if files_picker:
+        names.append("files_picker")
+    # These SimpleX processes retain chat, receive, or media state in writable
+    # pages. Include them in the phone's fixed OS-lock session catalog.
+    names.extend(("messages_app", "simplex_agent", "photo_reader", "photo_worker", "transcript_worker"))
+    if browser_storage:
+        ladybird = True
+    if ladybird:
+        names.extend(("native_browser", "browser_https", "image_decoder"))
+    return names
+
+
 def replace(path, before, after):
     text = path.read_text()
     if text.count(before) != 1:
@@ -15,7 +48,17 @@ def replace(path, before, after):
     path.write_text(text.replace(before, after))
 
 
-def build(source, output, pool_bits=24, simplex_session=False, desktop_session=False, desktop_maps=False, mobile_maps_session=False, files_picker=False):
+def build(source, output, pool_bits=24, simplex_session=False, desktop_session=False, desktop_maps=False, mobile_maps_session=False, files_picker=False, desktop_ladybird=False, mobile_browser_storage=False, mobile_ladybird=False, desktop_ladybird_workers=False):
+    if desktop_ladybird and not desktop_session:
+        raise ValueError("--desktop-ladybird requires --desktop-session")
+    if desktop_ladybird_workers and not (desktop_ladybird and desktop_session):
+        raise ValueError("--desktop-ladybird-workers requires --desktop-session --desktop-ladybird")
+    if mobile_browser_storage and not mobile_maps_session:
+        raise ValueError("--mobile-browser-storage requires --mobile-maps-session")
+    if mobile_browser_storage:
+        mobile_ladybird = True
+    if mobile_ladybird and not mobile_maps_session:
+        raise ValueError("--mobile-ladybird requires --mobile-maps-session")
     if output.is_relative_to(source.resolve()):
         raise ValueError("composer output must be outside the shared source checkout")
     output.mkdir(parents=True, exist_ok=True)
@@ -87,14 +130,13 @@ def build(source, output, pool_bits=24, simplex_session=False, desktop_session=F
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         if mobile_maps_session:
-            managed_names=["offline_map","map_store"]+(["files_picker"] if files_picker else [])
+            managed_names=mobile_service_names(files_picker=files_picker,browser_storage=mobile_browser_storage,ladybird=mobile_ladybird)
             module.patch(builder,replace,service_names=tuple(managed_names),parent_name="maps_lock_manager")
         elif desktop_session:
-            runtime_spec=importlib.util.spec_from_file_location('desktop_inventory',Path(__file__).parent.parent/'desktop-apps/runtime_manifest.py')
-            runtime=importlib.util.module_from_spec(runtime_spec);runtime_spec.loader.exec_module(runtime)
-            names=tuple(name for app in runtime.APPS.values() for name in (app['frontend'],*app['services']))
-            if desktop_maps:names+=('offline_map','map_store')
-            if files_picker:names+=('files_picker',)
+            names=tuple(desktop_service_names(ladybird=desktop_ladybird,
+                                              ladybird_workers=desktop_ladybird_workers,
+                                              desktop_maps=desktop_maps,
+                                              files_picker=files_picker))
             managed_names=list(names)
             module.patch(builder,replace,service_names=names,parent_name='desktop_manager')
         else:
@@ -111,7 +153,11 @@ def build(source, output, pool_bits=24, simplex_session=False, desktop_session=F
         "simplex_session": simplex_session,
         "desktop_session": desktop_session,
         "desktop_maps": desktop_maps,
+        "desktop_ladybird": desktop_ladybird,
+        "desktop_ladybird_workers": desktop_ladybird_workers,
         "mobile_maps_session": mobile_maps_session,
+        "mobile_browser_storage": mobile_browser_storage,
+        "mobile_ladybird": mobile_ladybird,
         "files_picker": files_picker,
         "service_names": managed_names,
         "patch_sha256": hashlib.sha256(patch).hexdigest(),
@@ -129,10 +175,14 @@ if __name__ == "__main__":
     parser.add_argument("--simplex-session", action="store_true", help="enable the disposable, parent-managed SimpleX service group")
     parser.add_argument("--desktop-session", action="store_true", help="enable the disposable parent-managed three-app desktop group")
     parser.add_argument('--desktop-maps',action='store_true',help='include Maps renderer and disk service in the managed desktop group')
+    parser.add_argument('--desktop-ladybird',action='store_true',help='replace the NetSurf frontend with Ladybird in the managed desktop catalog')
+    parser.add_argument('--desktop-ladybird-workers',action='store_true',help='include the isolated dedicated-worker service in the managed desktop catalog')
     parser.add_argument("--mobile-maps-session",action="store_true")
+    parser.add_argument("--mobile-browser-storage",action="store_true",help="include Ladybird, HTTPS and image decoding in the mobile OS-lock session group")
+    parser.add_argument("--mobile-ladybird",action="store_true",help="include Ladybird, HTTPS and its isolated image decoder in the mobile OS-lock session group")
     parser.add_argument("--files-picker",action="store_true")
     arguments = parser.parse_args()
     if sum((arguments.simplex_session,arguments.desktop_session,arguments.mobile_maps_session))>1:parser.error("choose one managed service catalog")
     if arguments.simplex_session and arguments.desktop_session:parser.error('choose one managed service catalog')
     if arguments.desktop_maps and not arguments.desktop_session:parser.error('--desktop-maps requires --desktop-session')
-    print(build(arguments.source, arguments.output.resolve(), arguments.pool_bits, arguments.simplex_session,arguments.desktop_session,arguments.desktop_maps,arguments.mobile_maps_session,arguments.files_picker))
+    print(build(arguments.source, arguments.output.resolve(), arguments.pool_bits, arguments.simplex_session,arguments.desktop_session,arguments.desktop_maps,arguments.mobile_maps_session,arguments.files_picker,arguments.desktop_ladybird,arguments.mobile_browser_storage,arguments.mobile_ladybird,arguments.desktop_ladybird_workers))
