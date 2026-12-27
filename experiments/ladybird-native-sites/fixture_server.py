@@ -492,7 +492,7 @@ window.addEventListener('load',()=>{
  content['/xhr-native-response.txt']=('text/plain',b'XHR GET response')
  content['/xhr-native-slow.txt']=('text/plain',b'XHR timeout fixture response')
  content['/xhr-native-json.json']=('application/json',b'{"ok":true,"count":7}')
- content['/text-encoding.html']=('text/html','''<!doctype html><html><head><title>Native text encoding</title></head><body><h1>UPSTREAM TEXT ENCODING</h1><script>
+ content['/text-encoding.html']=('text/html; charset=utf-8','''<!doctype html><html><head><meta charset="utf-8"><title>Native text encoding</title></head><body><h1>UPSTREAM TEXT ENCODING</h1><script>
 function encodingCheck(name,ok,detail){__httpsCheck(name,ok,detail);if(!ok)throw new Error(name+': '+detail);}
 window.addEventListener('load',()=>{
  encodingCheck('text-encoding-global',typeof TextEncoder==='function'&&typeof TextDecoder==='function',JSON.stringify([typeof TextEncoder,typeof TextDecoder]));
