@@ -60,3 +60,50 @@ from earlier ELF diagnostics and many experiment directories. The latest
 `WLAN STARTUP QUIET` release and its private build/evidence live under ignored
 `.wifi/releases` and `.wifi/evidence`. This report is committed by itself;
 the unrelated staged and untracked work is not included.
+
+## IMG_0277 (second `WLAN STARTUP QUIET` boot)
+
+`RUNTIME ERROR = 0`, `IPA COMPLETE = 1`, `WLAN NAME RX = 0`, `WLAN RRQ RX = 0`,
+`WLFW LIVE = 0`. MPSS sent no TFTP RRQ at all, so the firmware-path decoding
+added in `tftp-options-v1` is not the explanation: both the old and new
+decoders accept the same three `wlanmdsp.mbn` paths.
+
+The deferred-paint change did not move the ServiceRegistry timing:
+
+```text
+TX3 RX 11,800,401  TX3 TX 12,970,921
+TX4 RX 12,928,214  TX4 PUB 13,410,133
+ELF RX 13,138,174  ELF Q 13,872,235  ELF PUB 13,952,221
+ELF RX -> ELF PUB = 814,047 us   (IMG_0275: 814,913 us; IMG_0271/0273: ~220,000 us)
+```
+
+The serial ~460-480 ms gaps (TX4 RX -> TX4 PUB, TX4 PUB -> ELF Q) are
+reproduced within 1 ms of IMG_0275 with paints deferred, so full-screen paint
+is not their cause. The next diagnostic needs per-step timestamps for TX4 and
+ELF (queue, intent request/grant, write, peer tail) and the paint-gate
+`deferred` count across that window.
+
+## Locator reply order vs WLAN RRQ (all archived outcomes + IMG_0277)
+
+TX3/TX4/ELF are the ServiceRegistry locator lookups `avs/audio`,
+`tms/servreg` and `kernel/elf_loader`. Across every archived device outcome
+that recorded both replies:
+
+```text
+release                         TX4 RX     TX4 PUB    ELF RX     ELF PUB    RRQ
+post-ipa-burst-capacity-v1      12815244   14708233   13029834   13250258   2
+wlan-tftp-transfer-v1           12793782   14685051   13078715   13298752   5
+wlan-tftp-options-v1            12941758   13424121   13151948   13966861   0
+wlan-startup-quiet-v1 (0277)    12928214   13410133   13138174   13952221   0
+ipa-indication-bounded-turn-v1  14228696   14574660   14651063   16897501   0
+post-ipa-burst-early-v1         14276657   14628423   14704860   16981004   0
+post-ipa-burst-intents-v1       14586152   14910081   15125509   16401706   0
+post-ipa-burst-priority-v1      14178439   14526888   14602965   16975188   0
+```
+
+MPSS requested `wlanmdsp.mbn` only when the `kernel/elf_loader` reply was
+published ~220 ms after its request and before the `tms/servreg` reply. In
+every boot where TX4 published first, ELF was delayed 0.8-2.3 s behind it and
+no WLAN RRQ followed. Eight boots cannot separate "ELF latency" from "ELF
+before TX4"; both point at the same change: do not let a pending TX4 reply
+hold `Owner.requests[0]` while an ELF request waits behind it.

@@ -1,5 +1,58 @@
 /* ELF_RETRY_WORK_BEGIN */
 use super::*;
+/* ELF_ADMISSION_RECEIPT_BEGIN */
+#[cfg(feature="sunfish-elf-admission-receipt")]
+#[test]
+fn receipt_checks_bound_to_published_request_until_exact_return() {
+    let (session, request) = admission_pending();
+    let peer = Fake::new(0, 0);
+    let io = WorkIo {
+        inner: peer.clone(),
+        all: Default::default(),
+        profile: Default::default(),
+        base: [0; 4],
+    };
+    let mut adapter = Adapter::attach(io, crate::session(), 1).unwrap();
+    adapter.session = session;
+    adapter.begin_elf_admission_domain(request, Some(1), None);
+    let reply = crate::qcom_servreg::respond(crate::qcom_servreg::Query {
+        service_name: b"kernel/elf_loader", domain_offset: 0,
+    });
+    adapter.queue_reply(1, &request, core::Reply::Success {optional_tlvs: reply.optional_tlvs()}).unwrap();
+    adapter.finish_elf_admission_domain(request, Some(2), None);
+    adapter.observe_elf_reply(&request);
+    adapter.revalidate(1).unwrap();
+    assert!(adapter.elf_transmit_work().is_none());
+    for _ in 0..40 {
+        adapter.publish_next(1).unwrap();
+        peer.take_tx();
+        if adapter.elf_reply_fifo().is_some() { break; }
+    }
+    let intent = adapter.elf_reply_fifo().unwrap().remote_intent;
+    assert_eq!(adapter.revalidate(2), Err(Error::StaleGeneration));
+    peer.clear();
+    let site = line!() + 1;
+    adapter.revalidate(1).unwrap();
+    let checks = &adapter.elf_transmit_work().unwrap().receipt_checks;
+    assert_eq!(checks.groups, 1);
+    assert_eq!(checks.first_missing, Some([SampleSite::file_id(file!()), site]));
+    assert_eq!(checks.missing, [1, 1, 0, 1]);
+    assert_eq!(peer.log().iter().filter(|op| matches!(op, Op::Snapshot)).count(), 1);
+    peer.push(&crate::control(13, 0, 0));
+    peer.push(&crate::control(14, 2, intent));
+    assert_eq!(adapter.poll_receive(1), Ok(Receive::ReadNotification));
+    adapter.revalidate(1).unwrap();
+    assert_eq!(adapter.poll_receive(1), Ok(Receive::Session(Event::ReplyRxDone(request))));
+    adapter.revalidate(1).unwrap();
+    let checks = &adapter.elf_transmit_work().unwrap().receipt_checks;
+    assert_eq!(checks.groups, 2);
+    assert_eq!(checks.missing, [2, 2, 0, 2]);
+    assert!(!checks.invalid);
+    peer.0.borrow_mut().observation.generation = 2;
+    adapter.reset_after_transport_reset(2).unwrap();
+    assert!(adapter.elf_transmit_work().is_none());
+}
+/* ELF_ADMISSION_RECEIPT_END */
 struct WorkIo{inner:Fake,all:std::rc::Rc<std::cell::Cell<[u32;4]>>,profile:std::rc::Rc<std::cell::Cell<[u32;4]>>,base:[u32;4]}
 impl WorkIo{fn note(&self,i:usize){let mut c=self.all.get();c[i]+=1;self.all.set(c);}}
 impl Io for WorkIo{

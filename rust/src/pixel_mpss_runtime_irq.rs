@@ -228,6 +228,20 @@ impl<K: Kernel> Router<K> {
         }
     }
 
+/* STORAGE_REPLY_FOLLOWUP_BEGIN */
+    /// A post-storage router pass occurs after storage's service opportunity.
+    /// Retain software work when it accepts another request, so the outer
+    /// bounded loop services it before presentation can observe an idle owner.
+    #[cfg(feature="sunfish-storage-reply-followup")]
+    pub fn dispatch_storage_reply_followup<I:Io>(&mut self,owner:&mut Owner<I>)->Result<Progress,Error>{
+        let mut progress=self.dispatch(owner)?;
+        if progress.requests!=0 {
+            self.continuation=true;
+            progress.deferred=true;
+        }
+        Ok(progress)
+    }
+/* STORAGE_REPLY_FOLLOWUP_END */
     #[cfg(feature = "sunfish-grant-rx-open")]
     pub fn dispatch_with_grant_receive_turn<I: Io>(&mut self, owner: &mut Owner<I>) -> Result<(), Error> {
         let before = owner.grant_receive_trace().ack_count;

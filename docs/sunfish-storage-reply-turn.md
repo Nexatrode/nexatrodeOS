@@ -1,0 +1,15 @@
+# Bounded storage reply turn
+
+IMG_0117 records a successful first OPEN taking 379.089 ms from receipt through completion. Its intervals were approximately 115.813 ms before the first step, 15.794 ms to dispatch, 27 us to ready, 10.554 ms to queue, 127.562 ms to publication and 109.337 ms to completion. Separately converted boundaries can differ by one microsecond. Nine storage requests completed, IPA and ELF completed, and WLAN/WLFW remained zero. These elapsed boundaries do not prove a handler or copy fault.
+
+The default-off `sunfish-storage-reply-turn` feature performs one ordinary bounded `Router::dispatch` after `dispatch_linux_rmtfs_burst` returns successful `ReplyQueued`, before the remaining service work. Idle, progress, waiting and errors do not trigger it. It uses existing FIFO validation, grant advertisement-before-ACK ordering, QRTR credit checks and writer priorities. It does not force a storage packet, loop for completion, invent an IRQ, relax validation, or add a proprietary deadline.
+
+Dispatch errors remain terminal with the existing 0x61 code. After a successful pass, pending MCFG, firmware and TFTP closes resolve in the same existing order and with the existing error codes. This matters because an ordinary receive pass can expose client closes. Only after that cleanup succeeds does the returned counter increment. Returned means the bounded call and cleanup succeeded; it does not mean a storage packet published or that any physical IRQ was acknowledged. Other badges can defer the call.
+
+The panel retains the twelve storage records and the previous startup status and shows `STORAGE TURN TRY RETURNED` counts. Compare queue-to-publication and receipt-to-completion against IMG_0117; then check original DATA/ACK, ELF, IPA, WLAN and WLFW. Offline replay cannot predict device time or prove WLAN startup. A successful handoff alone is not a WiFi connection.
+
+Focused tests compile the actual runtime hook and panel selector, cover idle/error/deferral, cleanup ordering/failures, counter saturation and both framebuffer redraws. An exact tagged inverse binds every Rust source to the sealed parent and checks the feature is default-off. The replay applies the conditional normal turn to the actual RMTFS/Owner test fixture, retaining the production Router. It checks the turn actually runs and exercises the existing Linux-sequence, backpressure, completion-order, client-close, reuse and fault cases. This fixture uses bounded service steps; it is a protocol safety replay, not a cycle-accurate native service-loop simulation.
+
+The release additionally requires the full composed host suites, original Linux image oracle, clean native rebuild identity, selected-path stack and code generation audits, packaged capability fault tests and independently reproduced loader payload. Its stack report is a selected direct-path regression bound, not whole-program worst-case stack proof.
+
+No device commands are run while preparing the release. Required private inputs and verification evidence remain under `.wifi`; `.cache` contains disposable build outputs.

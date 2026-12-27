@@ -14,6 +14,10 @@
 #[path="qcom_elf_sample_costs.rs"]mod elf_samples;
 #[cfg(feature="sunfish-elf-sample-callers")]
 pub use elf_samples::{ElfSampleCosts,ElfSampleBin};
+/* ELF_CONTROL_SITES_BEGIN */
+#[cfg(feature="sunfish-elf-control-sites")]
+pub use elf_samples::ElfControlSites;
+/* ELF_CONTROL_SITES_END */
 /* ELF_SAMPLES_END */
 /* RETURN_CALLERS_BEGIN */
 #[cfg(feature="sunfish-return-sample-callers")]
@@ -259,6 +263,14 @@ pub trait Io {
     fn elf_domain_reset(&mut self) {}
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_costs(&self)->Option<RegistryDomainCosts>{None}
+/* ELF_OPERATION_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+    fn elf_category_costs(&self)->Option<[RegistryDomainCosts;4]>{None}
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(feature="sunfish-elf-control-sites")]
+    fn elf_control_sites(&self)->Option<ElfControlSites>{None}
+/* ELF_CONTROL_SITES_END */
+/* ELF_OPERATION_PHASES_END */
 /* ELF_DOMAIN_PHASES_END */
     #[cfg(feature = "sunfish-registry-prearm-io-trace")]
     fn registry_prearm_timing(&mut self,_enabled:bool) {}
@@ -298,6 +310,9 @@ pub trait Io {
     }
     /// Selected Linux discovers the peer FIFO lazily, using its actual size.
     /// Legacy negotiated transports retain their established 16 KiB default.
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn rx_length(&mut self) -> Result<Option<usize>, Fault> {
         Ok(Some(FIFO_BYTES))
     }
@@ -312,17 +327,35 @@ pub trait Io {
     }
     fn read_rx(&mut self, offset: usize, bytes: &mut [u8]) -> Result<(), Fault>;
     fn read_tx(&mut self, offset: usize, bytes: &mut [u8]) -> Result<(), Fault>;
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn write_tx(&mut self, offset: usize, bytes: &[u8]) -> Result<(), Fault>;
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn store_tx_head(&mut self, value: u32) -> Result<(), Fault>;
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn store_rx_tail(&mut self, value: u32) -> Result<(), Fault>;
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn barrier(&mut self, kind: Barrier) -> Result<(), Fault>;
     /// Adjacent barrier/status operations, in their original order. The native
     /// implementation shares one domain pre/post pair, not cached authority.
     #[cfg(feature = "sunfish-glink-barrier-observe-pair")]
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn barrier_observe(&mut self, kind: Barrier) -> Result<Observation, Fault> {
         self.barrier(kind)?;
         self.observe()
     }
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn notify_peer(&mut self) -> Result<(), Fault>;
 }
 
@@ -1845,6 +1878,9 @@ impl<I: Io> Ring<I> {
         Ok(())
     }
 
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn barrier_observation(&mut self, kind: Barrier) -> Result<(), Error> {
         #[cfg(feature = "sunfish-glink-barrier-observe-pair")]
         {
@@ -1861,6 +1897,9 @@ impl<I: Io> Ring<I> {
     // Exactly the original barrier -> observation order at cursor/doorbell
     // boundaries. The opt-in native override shares only the outer domain
     // pre/post pair; both controller actions retain their own peer checks.
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn adjacent_barrier_observation(&mut self, kind: Barrier) -> Result<(), Error> {
         #[cfg(feature = "sunfish-glink-adjacent-barrier-pairs")]
         { self.barrier_observation(kind) }
@@ -2699,6 +2738,14 @@ impl<I: Io> Adapter<I> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     pub fn elf_domain_costs(&self)->Option<RegistryDomainCosts>{self.ring.elf_reply.as_ref()?;self.ring.io.elf_domain_costs()}
+/* ELF_OPERATION_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+    pub fn elf_category_costs(&self)->Option<[RegistryDomainCosts;4]>{self.ring.elf_reply.as_ref()?;self.ring.io.elf_category_costs()}
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(feature="sunfish-elf-control-sites")]
+    pub fn elf_control_sites(&self)->Option<ElfControlSites>{self.ring.elf_reply.as_ref()?;self.ring.io.elf_control_sites()}
+/* ELF_CONTROL_SITES_END */
+/* ELF_OPERATION_PHASES_END */
 /* ELF_DOMAIN_PHASES_END */
 
     #[allow(dead_code)] // Consumed by the combined runtime when it is enabled.

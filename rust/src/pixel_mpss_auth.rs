@@ -24,6 +24,20 @@ const GENERATION: u64 = 1;
 #[cfg(not(feature = "sunfish-native-startup-mpss-runtime-gate-diagnostic"))]
 const MODEM: &[u8] = include_bytes!(env!("SUNFISH_MPSS_FIRMWARE_PATH"));
 static STARTED: AtomicU8 = AtomicU8::new(0);
+/* AUTH_STARTUP_GAP_BEGIN */
+#[cfg(feature="sunfish-auth-startup-gap")]
+struct AuthEpoch(AtomicU64);
+#[cfg(feature="sunfish-auth-startup-gap")]
+impl AuthEpoch {
+    const fn new()->Self{Self(AtomicU64::new(u64::MAX))}
+    fn note(&self,tick:u64){if tick!=u64::MAX{let _=self.0.compare_exchange(u64::MAX,tick,Ordering::AcqRel,Ordering::Acquire);}}
+    fn get(&self)->Option<u64>{let tick=self.0.load(Ordering::Acquire);(tick!=u64::MAX).then_some(tick)}
+}
+#[cfg(feature="sunfish-auth-startup-gap")]
+static AUTH_EPOCH:AuthEpoch=AuthEpoch::new();
+#[cfg(feature="sunfish-auth-startup-gap")]
+pub(super)fn auth_wait_started()->Option<u64>{AUTH_EPOCH.get()}
+/* AUTH_STARTUP_GAP_END */
 #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
 static ENTRY_ATTEMPTED: AtomicU8 = AtomicU8::new(0);
 static ERROR: AtomicU64 = AtomicU64::new(0);
@@ -1142,6 +1156,10 @@ fn start_runtime_after_gate(d: &Display, s: &mut Startup) {
                         let r = s._mpss_auth.as_mut().unwrap();
                         r.phase = Phase::WaitingReady;
                         r.since = counter();
+/* AUTH_STARTUP_GAP_BEGIN */
+                        #[cfg(feature="sunfish-auth-startup-gap")]
+                        AUTH_EPOCH.note(r.since);
+/* AUTH_STARTUP_GAP_END */
                     }
                     Err(_) => fault(s, 0x41),
                 }

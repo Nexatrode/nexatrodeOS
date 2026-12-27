@@ -137,6 +137,35 @@ impl Read for Window<'_> {
         // SAFETY: new's caller retains the exact entire read-only SMEM view.
         unsafe { self.smem.add(offset).read_volatile() }
     }
+/* SMEM_HALFWORDS_BEGIN */
+    #[cfg(feature="sunfish-smem-metadata-halfwords")]
+    #[inline(never)]
+    fn read_le16(&self,offset:usize)->u16{
+        assert!(offset<=SMEM_BYTES-2);
+        if offset%2!=0{return u16::from_le_bytes([self.read8(offset),self.read8(offset+1)]);}
+        // SAFETY: the retained whole-SMEM view is page aligned; this aligned
+        // two-byte field remains in bounds. No write, alias or barrier change.
+        u16::from_le(unsafe{self.smem.add(offset).cast::<u16>().read_volatile()})
+    }
+/* SMEM_HALFWORDS_END */
+/* SMP2P_SNAPSHOT64_BEGIN */
+    #[cfg(feature="sunfish-smp2p-snapshot64")]
+/* SNAPSHOT_INLINE_ATTR_BEGIN */
+    #[cfg_attr(feature="sunfish-snapshot64-inline",inline(always))]
+    #[cfg_attr(not(feature="sunfish-snapshot64-inline"),inline(never))]
+/* SNAPSHOT_INLINE_ATTR_END */
+    fn read_le64(&self,offset:usize)->u64{
+        assert!(offset<=SMEM_BYTES-8);
+        if offset%8!=0{
+            let low=u64::from(self.read_le32(offset));
+            let high=u64::from(self.read_le32(offset+4));
+            return low|(high<<32);
+        }
+        // SAFETY: the retained whole-SMEM view is page aligned. This complete,
+        // aligned eight-byte snapshot span is readable and inside that view.
+        u64::from_le(unsafe{self.smem.add(offset).cast::<u64>().read_volatile()})
+    }
+/* SMP2P_SNAPSHOT64_END */
     fn read_le32(&self, offset: usize) -> u32 {
         assert!(offset <= SMEM_BYTES - 4);
         if offset % 4 != 0 {

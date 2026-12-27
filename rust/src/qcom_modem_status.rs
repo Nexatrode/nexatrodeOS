@@ -7,6 +7,20 @@ pub const PAYLOAD_BYTES: usize = 340;
 pub const ITEM_ID: u16 = 435;
 pub trait Read {
     fn read8(&self, at: usize) -> u8;
+/* SMP2P_SNAPSHOT64_BEGIN */
+    /// Complete bounded snapshot span; default backends retain both word reads.
+    #[cfg(feature="sunfish-smp2p-snapshot64")]
+    fn read_le64(&self,at:usize)->u64{
+        let low=u64::from(self.read_le32(at));
+        let high=u64::from(self.read_le32(at+4));
+        low|(high<<32)
+    }
+/* SMP2P_SNAPSHOT64_END */
+/* SMEM_HALFWORDS_BEGIN */
+    /// Bounded little-endian metadata field; byte backends retain byte order.
+    #[cfg(feature="sunfish-smem-metadata-halfwords")]
+    fn read_le16(&self,at:usize)->u16{u16::from_le_bytes([self.read8(at),self.read8(at+1)])}
+/* SMEM_HALFWORDS_END */
     /// Metadata word, little-endian. Backends may use one aligned read;
     /// callers still validate bounds and perform their stability snapshots.
     fn read_le32(&self, at: usize) -> u32 {
@@ -70,6 +84,11 @@ fn u16_at(m: &impl Read, at: usize) -> Result<u16, Error> {
     if !fits(at, 2, SMEM_BYTES) {
         return Err(Error::Bounds);
     }
+/* SMEM_HALFWORDS_BEGIN */
+    #[cfg(feature="sunfish-smem-metadata-halfwords")]
+    {Ok(m.read_le16(at))}
+    #[cfg(not(feature="sunfish-smem-metadata-halfwords"))]
+/* SMEM_HALFWORDS_END */
     Ok(u16::from_le_bytes([m.read8(at), m.read8(at + 1)]))
 }
 fn u32_at(m: &impl Read, at: usize) -> Result<u32, Error> {
@@ -83,6 +102,17 @@ fn u32_at(m: &impl Read, at: usize) -> Result<u32, Error> {
         m.read8(at + 3),
     ]))
 }
+/* SMEM_PAIRS_BEGIN */
+/// Only fields already read consecutively, with their original logical order.
+/// Misaligned pairs retain the original two halfword accessors.
+#[cfg(feature="sunfish-smem-metadata-pairs")]
+#[inline(never)]
+fn metadata_u16_pair(m:&impl Read,at:usize)->Result<(u16,u16),Error>{
+    if at%4!=0{return Ok((u16_at(m,at)?,u16_at(m,at.checked_add(2).ok_or(Error::Bounds)?)?));}
+    let word=metadata_u32_at(m,at)?;
+    Ok((word as u16,(word>>16)as u16))
+}
+/* SMEM_PAIRS_END */
 fn metadata_u32_at(m: &impl Read, at: usize) -> Result<u32, Error> {
     if !fits(at, 4, SMEM_BYTES) { return Err(Error::Bounds); }
     Ok(m.read_le32(at))
@@ -123,7 +153,15 @@ pub fn allocation_directory(m: &impl Read, target: u16) -> Result<Directory, Err
     let mut route = None;
     for i in 0..count {
         let at = table + 32 + i * 48;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(feature="sunfish-smem-metadata-pairs")]
+        let(h0,h1)=metadata_u16_pair(m,at+12)?;
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let h0 = u16_at(m, at + 12)?;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let h1 = u16_at(m, at + 14)?;
         if (h0, h1) == (0, 1) || (h0, h1) == (1, 0) {
             if route.is_some() {
@@ -142,6 +180,11 @@ pub fn allocation_directory(m: &impl Read, target: u16) -> Result<Directory, Err
         return Err(Error::Partition);
     }
     let p = r.offset;
+/* SMEM_PAIRS_BEGIN */
+    #[cfg(feature="sunfish-smem-metadata-pairs")]
+    let hosts=metadata_u16_pair(m,p+4)?;
+    #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
     let hosts = (u16_at(m, p + 4)?, u16_at(m, p + 6)?);
     if u32_at(m, p)? != 0x54525024
         || !matches!(hosts, (0, 1) | (1, 0))
@@ -165,7 +208,15 @@ pub fn allocation_directory(m: &impl Read, target: u16) -> Result<Directory, Err
         let at = p + cursor;
         let id = u16_at(m, at + 2)?;
         let size = u32_at(m, at + 4)? as usize;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(feature="sunfish-smem-metadata-pairs")]
+        let(pad,header_pad)={let(a,b)=metadata_u16_pair(m,at+8)?;(a as usize,b as usize)};
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let pad = u16_at(m, at + 8)? as usize;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let header_pad = u16_at(m, at + 10)? as usize;
         if u16_at(m, at)? != 0xa5a5
             || size == 0
@@ -253,7 +304,15 @@ pub fn allocation_directories<const N: usize>(m: &impl Read, targets: [u16; N]) 
     let mut route = None;
     for i in 0..count {
         let at = table + 32 + i * 48;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(feature="sunfish-smem-metadata-pairs")]
+        let(h0,h1)=metadata_u16_pair(m,at+12)?;
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let h0 = u16_at(m, at + 12)?;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let h1 = u16_at(m, at + 14)?;
         if (h0, h1) == (0, 1) || (h0, h1) == (1, 0) {
             if route.is_some() {
@@ -272,6 +331,11 @@ pub fn allocation_directories<const N: usize>(m: &impl Read, targets: [u16; N]) 
         return Err(Error::Partition);
     }
     let p = r.offset;
+/* SMEM_PAIRS_BEGIN */
+    #[cfg(feature="sunfish-smem-metadata-pairs")]
+    let hosts=metadata_u16_pair(m,p+4)?;
+    #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
     let hosts = (u16_at(m, p + 4)?, u16_at(m, p + 6)?);
     if metadata_u32_at(m, p)? != 0x54525024
         || !matches!(hosts, (0, 1) | (1, 0))
@@ -295,7 +359,15 @@ pub fn allocation_directories<const N: usize>(m: &impl Read, targets: [u16; N]) 
         let at = p + cursor;
         let id = u16_at(m, at + 2)?;
         let size = metadata_u32_at(m, at + 4)? as usize;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(feature="sunfish-smem-metadata-pairs")]
+        let(pad,header_pad)={let(a,b)=metadata_u16_pair(m,at+8)?;(a as usize,b as usize)};
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let pad = u16_at(m, at + 8)? as usize;
+/* SMEM_PAIRS_BEGIN */
+        #[cfg(not(feature="sunfish-smem-metadata-pairs"))]
+/* SMEM_PAIRS_END */
         let header_pad = u16_at(m, at + 10)? as usize;
         if u16_at(m, at)? != 0xa5a5
             || size == 0

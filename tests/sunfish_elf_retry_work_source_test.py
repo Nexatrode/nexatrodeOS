@@ -12,7 +12,8 @@ class Source(unittest.TestCase):
    for e in a.getmembers():
     if e.isfile()and(e.name.endswith('.rs')or e.name=='rust/Cargo.toml'):self.assertEqual(without_retry((ROOT/e.name).read_text()),a.extractfile(e).read().decode(),e.name)
  def test_leaf_and_no_native_or_protocol_change(self):
+  from sunfish_elf_publication_receipt_source_test import without_operation_phases
   g=tomllib.loads((ROOT/'rust/Cargo.toml').read_text())['features'];self.assertEqual(g['sunfish-elf-retry-work'],['sunfish-elf-queued-work']);self.assertNotIn('sunfish-elf-retry-work',g.get('default',[]))
   for n in ['sunfish_smmu_native.rs','sunfish_mpss_linux_transport_native.rs','sunfish_mpss_live_domain.rs','qcom_glink_qmi.rs']:
-   self.assertEqual((ROOT/'rust/src'/n).read_bytes(),subprocess.check_output(['git','show',BASE+':rust/src/'+n]))
+   self.assertEqual(without_operation_phases((ROOT/'rust/src'/n).read_text()).encode(),subprocess.check_output(['git','show',BASE+':rust/src/'+n]))
 if __name__=='__main__':unittest.main()

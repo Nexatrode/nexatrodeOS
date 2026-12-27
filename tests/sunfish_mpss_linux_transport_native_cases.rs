@@ -574,6 +574,89 @@ fn elf_window_native_disabled_profile_sample_accounts_for_exact_three_operations
  assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(unsafe{apcs.read()},door);assert_eq!(peer.free_lock(),0);});
 }
 /* ELF_WINDOW_COVERAGE_END */
+/* ELF_OPERATION_PHASES_BEGIN */
+#[cfg(feature="sunfish-elf-operation-phases")]
+#[test]
+fn elf_operation_phases_partition_native_calls_without_extra_clocks_or_writes(){
+ use crate::qcom_glink_fifo::{Barrier,Io};
+ std::thread_local!{static C:std::cell::Cell<u64>=const{std::cell::Cell::new(1)};}
+ fn tick()->u64{C.replace(C.get()+1)}
+ with_native(|gate,peer,apcs,auth|{
+  let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);
+  let memory=peer.read(0x11d000,0x7c000);let door=unsafe{apcs.read()};
+  boot.with_io(|io|{
+   assert!(io.elf_category_costs().is_none());io.owner_timing_clock(tick);io.owner_timing_enable(true);io.elf_domain_begin();
+   let before=C.get();io.observe().unwrap();assert_eq!(C.get()-before,20,"reuse existing stamps, never add a clock read");
+   io.cursor_snapshot().unwrap();let mut bytes=[0;8];io.read_rx(0,&mut bytes).unwrap();io.barrier_observe(Barrier::Acquire).unwrap();
+   io.elf_domain_finish();let rows=io.elf_category_costs().unwrap();let total=io.elf_domain_costs().unwrap();
+   assert_eq!(rows.map(|v|v.operations),[1;4]);assert!(rows.iter().all(|v|v.valid()));
+   assert_eq!(core::array::from_fn::<_,6,_>(|i|rows.iter().map(|v|v.phases[i]).sum::<u64>()),total.phases);
+   assert_eq!(core::array::from_fn::<_,3,_>(|i|rows.iter().map(|v|v.spans[i]).sum::<u64>()),total.spans);
+   io.observe().unwrap();assert_eq!(io.elf_category_costs(),Some(rows));io.elf_domain_reset();assert!(io.elf_category_costs().is_none());
+   io.elf_domain_begin();io.observe().unwrap();io.elf_domain_finish();let rows=io.elf_category_costs().unwrap();
+   assert_eq!(rows.map(|v|v.operations),[1,0,0,0]);assert!(rows[1..].iter().all(|v|v.seen&&v.finished&&!v.bad&&!v.faults&&v.phases==[0;6]&&v.spans==[0;3]));
+   io.elf_domain_reset();io.owner_timing_enable(false);let before=C.get();io.observe().unwrap();assert_eq!(C.get(),before);assert!(io.elf_category_costs().is_none());
+  });
+  assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(unsafe{apcs.read()},door);assert_eq!(peer.free_lock(),0);
+ });
+}
+#[cfg(feature="sunfish-elf-operation-phases")]
+#[test]
+fn elf_operation_phases_preserve_pre_and_post_fault_quarantine(){
+ use crate::qcom_glink_fifo::Io;
+ for post in [false,true]{with_native(|gate,peer,_,auth|{
+  let(word,old)=gate.try_borrow_mut(|n|{let p=unsafe{n.table_pointers[0].add(511)};(p,unsafe{p.read()})}).unwrap();
+  let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);let memory=peer.read(0x11d000,0x7c000);
+  if post{PAIR_TABLE_CHANGE.set(Some(word));}else{unsafe{word.write(old^1);}}
+  boot.with_io(|io|{io.owner_timing_clock(||1);io.elf_domain_begin();assert!(io.observe().is_err());io.elf_domain_finish();
+   let rows=io.elf_category_costs().unwrap();assert_eq!(rows[0].operations,1);assert!(rows[0].faults&&!rows[0].valid());
+   assert!(io.gate_quarantined());assert!(io.cursor_snapshot().is_err());assert_eq!(io.elf_category_costs(),Some(rows));
+  });unsafe{word.write(old);}assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(peer.free_lock(),0);
+ });}
+}
+/* ELF_OPERATION_PHASES_END */
+/* ELF_CONTROL_SITES_BEGIN */
+#[cfg(feature="sunfish-elf-control-sites")]
+#[test]
+fn elf_control_sites_native_keep_caller_identity_ticks_and_freeze(){
+ use crate::qcom_glink_fifo::{Barrier,Io,SampleSite};
+ std::thread_local!{static C:std::cell::Cell<u64>=const{std::cell::Cell::new(1)};}
+ fn tick()->u64{C.replace(C.get()+1)}
+ with_native(|gate,peer,apcs,auth|{
+  let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);
+  let memory=peer.read(0x11d000,0x7c000);let door=unsafe{apcs.read()};
+  boot.with_io(|io|{
+   assert!(io.elf_control_sites().is_none());io.owner_timing_clock(tick);io.owner_timing_enable(true);io.elf_domain_begin();let before=C.get();let totals=io.elf_io_totals().unwrap();
+   let source_line=line!()+1;
+   for _ in 0..3{io.barrier(Barrier::Acquire).unwrap();}
+   assert_eq!(C.get()-before,72,"three existing 24-stamp barriers: ELF phases plus four legacy barrier-domain stamps");io.elf_domain_finish();let trace=io.elf_control_sites().unwrap();
+   assert_eq!((trace.calls,trace.failures,trace.omitted),(3,0,0));assert!(trace.seen&&trace.finished&&!trace.bad);
+   assert_eq!(trace.entries.iter().flatten().count(),1);let entry=trace.entries[0].unwrap();
+   assert_eq!(entry.site,[SampleSite::file_id(file!()),source_line]);assert_eq!((entry.detail,entry.calls),(4,3));
+   assert_eq!(entry.ticks,trace.ticks);assert_eq!(trace.ticks,io.elf_io_totals().unwrap()[3]-totals[3]);
+   assert_eq!(entry.spans,trace.spans);let spans=trace.spans.unwrap();assert_eq!(spans,io.elf_category_costs().unwrap()[3].spans);assert!(spans.into_iter().sum::<u64>()<=trace.ticks);
+   io.barrier(Barrier::Acquire).unwrap();assert_eq!(io.elf_control_sites(),Some(trace));io.elf_domain_reset();assert!(io.elf_control_sites().is_none());
+   io.owner_timing_enable(false);let before=C.get();io.barrier(Barrier::Acquire).unwrap();assert_eq!(C.get(),before);
+  });assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(unsafe{apcs.read()},door);assert_eq!(peer.free_lock(),0);
+ });
+}
+#[cfg(feature="sunfish-elf-control-sites")]
+#[test]
+fn elf_control_sites_native_faults_and_clockless_data_never_change_results(){
+ use crate::qcom_glink_fifo::{Barrier,Io};
+ for post in [false,true]{with_native(|gate,peer,_,auth|{
+  let(word,old)=gate.try_borrow_mut(|n|{let p=unsafe{n.table_pointers[0].add(511)};(p,unsafe{p.read()})}).unwrap();
+  let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);let memory=peer.read(0x11d000,0x7c000);
+  if post{PAIR_TABLE_CHANGE.set(Some(word));}else{unsafe{word.write(old^1);}}
+  boot.with_io(|io|{io.owner_timing_clock(||1);io.elf_domain_begin();assert!(io.barrier(Barrier::Acquire).is_err());io.elf_domain_finish();
+   let trace=io.elf_control_sites().unwrap();assert_eq!((trace.calls,trace.failures),(1,1));assert_eq!(trace.entries[0].unwrap().failures,1);assert_eq!(trace.spans,None);assert_eq!(trace.entries[0].unwrap().spans,None);assert!(io.gate_quarantined());
+  });unsafe{word.write(old);}assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(peer.free_lock(),0);
+ });}
+ with_native(|gate,peer,_,auth|{let mut boot=live::start_live(gate,auth,session(),19_200_000);boot.step(0).unwrap();peer.allocate_rx(4096,0);boot.with_io(|io|{
+  io.elf_domain_begin();assert!(io.barrier(Barrier::Acquire).is_ok());io.elf_domain_finish();let trace=io.elf_control_sites().unwrap();assert!(trace.bad);assert_eq!(trace.calls,1);assert_eq!(trace.spans,None);assert!(!io.gate_quarantined());
+ });});
+}
+/* ELF_CONTROL_SITES_END */
 /* ELF_RETRY_WORK_BEGIN */
 #[cfg(feature="sunfish-elf-retry-work")]
 #[path="sunfish_elf_retry_work_native_cases.rs"]mod retry_work;

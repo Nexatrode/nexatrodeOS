@@ -70,6 +70,15 @@ impl<I:Io> Adapter<I>{
  pub(super)fn begin_elf_retry_revalidate(&self,generation:u64)->Option<(core::RequestHandle,usize,ElfRetryCounters)>{
   if generation!=self.ring.generation{return None;}
   let w=self.ring.elf_admission_domain.as_ref()?;
+/* ELF_ADMISSION_RECEIPT_BEGIN */
+  #[cfg(feature="sunfish-elf-admission-receipt")]
+  if self.active_receipt(w.request) {
+      return Some((w.request, 2, ElfRetryCounters {
+          all: self.ring.io.ordinary_return_io_calls(),
+          profile: self.ring.io.elf_io_calls(),
+      }));
+  }
+/* ELF_ADMISSION_RECEIPT_END */
   let stage=if !w.finished{0}else if w.queued.as_ref().is_some_and(|q|!q.finished){1}else{return None;};
   Some((w.request,stage,ElfRetryCounters{all:self.ring.io.ordinary_return_io_calls(),profile:self.ring.io.elf_io_calls()}))
  }
@@ -77,6 +86,13 @@ impl<I:Io> Adapter<I>{
   let Some((request,stage,first))=before else{return;};
   let Some((current,current_stage,last))=self.begin_elf_retry_revalidate(self.ring.generation)else{return;};
   if current!=request||stage!=current_stage{return;}
+/* ELF_ADMISSION_RECEIPT_BEGIN */
+  #[cfg(feature="sunfish-elf-admission-receipt")]
+  if stage == 2 {
+      self.record_receipt_check(request, first, last, site, failed);
+      return;
+  }
+/* ELF_ADMISSION_RECEIPT_END */
   self.ring.elf_admission_domain.as_mut().unwrap().work.revalidate(stage,first,last,site,failed);
  }
 }

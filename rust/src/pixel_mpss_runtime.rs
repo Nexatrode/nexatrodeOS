@@ -195,6 +195,14 @@ pub(super) struct RuntimeDomain {
     oack_publish_ops: diagnostic::OackPublishIo<6>,
     #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
     oack_barrier_domains: diagnostic::OackPublishIo<2>,
+/* STORAGE_REPLY_TURN_BEGIN */
+/* STORAGE_REPLY_FOLLOWUP_BEGIN */
+    #[cfg(feature="sunfish-storage-reply-followup")]
+    storage_reply_followup:[u32;2],
+/* STORAGE_REPLY_FOLLOWUP_END */
+    #[cfg(feature="sunfish-storage-reply-turn")]
+    storage_reply_turn:[u32;2],
+/* STORAGE_REPLY_TURN_END */
     runtime_started: u64,
     io_timing: transport::IoTiming,
     #[cfg(feature = "sunfish-glink-intent-request-experiment")]
@@ -317,6 +325,14 @@ impl RuntimeDomain {
             oack_publish_ops: diagnostic::OackPublishIo::default(),
             #[cfg(feature = "sunfish-tftp-barrier-domain-observer")]
             oack_barrier_domains: diagnostic::OackPublishIo::default(),
+/* STORAGE_REPLY_TURN_BEGIN */
+/* STORAGE_REPLY_FOLLOWUP_BEGIN */
+            #[cfg(feature="sunfish-storage-reply-followup")]
+            storage_reply_followup:[0;2],
+/* STORAGE_REPLY_FOLLOWUP_END */
+            #[cfg(feature="sunfish-storage-reply-turn")]
+            storage_reply_turn:[0;2],
+/* STORAGE_REPLY_TURN_END */
             runtime_started: counter(),
             io_timing: transport::IoTiming::default(),
             #[cfg(feature = "sunfish-glink-intent-request-experiment")]
@@ -858,7 +874,38 @@ impl RuntimeDomain {
         #[cfg(feature = "sunfish-tftp-oack-phase-observer")]
         self.oack_phases.mark(2, ended);
         self.rmtfs_report = Some(server.report());
+/* STORAGE_REPLY_TURN_BEGIN */
+        #[cfg(feature="sunfish-storage-reply-turn")]
+        let storage_reply_queued=rmtfs_result.as_ref().is_ok_and(|p|*p==qcom_modem_owner::ServiceProgress::ReplyQueued);
+/* STORAGE_REPLY_TURN_END */
         rmtfs_result.map_err(|_| 0x53u32)?;
+/* STORAGE_REPLY_TURN_BEGIN */
+        #[cfg(feature="sunfish-storage-reply-turn")]
+        if storage_reply_queued {
+            self.storage_reply_turn[0]=self.storage_reply_turn[0].saturating_add(1);
+            // One ordinary bounded pass, retaining its FIFO, grant and credit
+            // priorities. An uncertain pass is terminal; never retry it here.
+/* STORAGE_REPLY_FOLLOWUP_BEGIN */
+            #[cfg(feature="sunfish-storage-reply-followup")]
+            {
+                let p=self.router.dispatch_storage_reply_followup(owner).map_err(|_|0x61u32)?;
+                if p.requests!=0 {
+                    self.storage_reply_followup[0]=self.storage_reply_followup[0].saturating_add(1);
+                    self.storage_reply_followup[1]=self.storage_reply_followup[1].saturating_add(p.requests);
+                }
+            }
+            #[cfg(not(feature="sunfish-storage-reply-followup"))]
+/* STORAGE_REPLY_FOLLOWUP_END */
+            self.router.dispatch(owner).map_err(|_|0x61u32)?;
+            #[cfg(feature="sunfish-mcfg-close-cleanup")]
+            if owner.pending_mcfg_close().is_some(){owner.resolve_mcfg_close(&mut self.server_check).map_err(|_|0x64u32)?;}
+            #[cfg(feature="sunfish-tftp-wlan-close-handoff")]
+            if owner.pending_firmware_close().is_some(){owner.resolve_firmware_close(&mut self.firmware).map_err(|_|0x63u32)?;}
+            #[cfg(feature="sunfish-tftp-close-handoff-prototype")]
+            if owner.pending_tftp_close().is_some(){owner.resolve_pending_tftp_close(&mut self.server_check).map_err(|_|0x62u32)?;}
+            self.storage_reply_turn[1]=self.storage_reply_turn[1].saturating_add(1);
+        }
+/* STORAGE_REPLY_TURN_END */
         if !early_ipa {
             let started = counter();
             #[cfg(feature = "sunfish-ipa-schedule-trace")]

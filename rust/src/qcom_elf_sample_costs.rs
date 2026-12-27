@@ -59,3 +59,53 @@ impl ElfSampleCosts{
 }
 
 const _:()={assert!(::core::mem::size_of::<ElfSampleCosts>()<=2048);};
+/* ELF_CONTROL_SITES_BEGIN */
+#[cfg(feature="sunfish-elf-control-sites")]
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ElfControlSite {pub site:[u32;2],pub detail:u8,pub calls:u32,pub failures:u32,pub ticks:u64,pub spans:Option<[u64;3]>,pub bad:bool}
+#[cfg(feature="sunfish-elf-control-sites")]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ElfControlSites {pub entries:[Option<ElfControlSite>;48],pub calls:u32,pub failures:u32,pub omitted:u32,pub ticks:u64,pub spans:Option<[u64;3]>,pub seen:bool,pub finished:bool,pub bad:bool}
+#[cfg(feature="sunfish-elf-control-sites")]
+impl Default for ElfControlSites{fn default()->Self{Self{entries:[None;48],calls:0,failures:0,omitted:0,ticks:0,spans:Some([0;3]),seen:false,finished:false,bad:false}}}
+#[cfg(feature="sunfish-elf-control-sites")]
+impl ElfControlSites {
+ pub fn begin(&mut self){*self=Self{seen:true,..Default::default()};}
+ pub fn active(&self)->bool{self.seen&&!self.finished}
+ pub fn finish(&mut self){if self.seen{self.finished=true;}}
+ pub fn record(&mut self,site:[u32;2],detail:Option<usize>,ticks:Option<u64>,failed:bool){self.record_with_spans(site,detail,ticks,failed,None);}
+ /// Reuse measured category deltas; missing/overflowing spans never authorize work.
+ pub fn record_with_spans(&mut self,site:[u32;2],detail:Option<usize>,ticks:Option<u64>,failed:bool,spans:Option<[u64;3]>){
+  if !self.active(){return;}
+  let add=|a:u32,b:u32|a.checked_add(b).filter(|v|*v!=u32::MAX);
+  self.calls=add(self.calls,1).unwrap_or_else(||{self.bad=true;u32::MAX});
+  if failed{self.failures=add(self.failures,1).unwrap_or_else(||{self.bad=true;u32::MAX});}
+  let ticks=ticks.filter(|v|*v!=u64::MAX);
+  let spans=spans.filter(|v|!failed&&v.iter().all(|t|*t!=u64::MAX)&&v.iter().copied().try_fold(0u64,u64::checked_add).zip(ticks).is_some_and(|(s,t)|s<=t));
+  let merge=|a:Option<[u64;3]>,b:Option<[u64;3]>|{let(a,b)=(a?,b?);Some([a[0].checked_add(b[0])?,a[1].checked_add(b[1])?,a[2].checked_add(b[2])?])};
+  self.spans=merge(self.spans,spans);
+  self.ticks=ticks.and_then(|v|self.ticks.checked_add(v)).filter(|v|*v!=u64::MAX).unwrap_or_else(||{self.bad=true;u64::MAX});
+  let detail=detail.filter(|v|*v<6).map(|v|v as u8);
+  if site[1]==0||detail.is_none(){self.bad=true;}
+  let detail=detail.unwrap_or(u8::MAX);
+  let index=self.entries.iter().position(|v|v.is_some_and(|v|v.site==site&&v.detail==detail))
+   .or_else(||self.entries.iter().position(Option::is_none));
+  let Some(index)=index else{self.omitted=add(self.omitted,1).unwrap_or_else(||{self.bad=true;u32::MAX});return;};
+  let value=self.entries[index].get_or_insert(ElfControlSite{site,detail,spans:Some([0;3]),..Default::default()});
+  value.calls=add(value.calls,1).unwrap_or_else(||{value.bad=true;u32::MAX});
+  if failed{value.failures=add(value.failures,1).unwrap_or_else(||{value.bad=true;u32::MAX});}
+  value.ticks=ticks.and_then(|v|value.ticks.checked_add(v)).filter(|v|*v!=u64::MAX).unwrap_or_else(||{value.bad=true;u64::MAX});
+  value.spans=merge(value.spans,spans);
+  value.bad|=site[1]==0||detail==u8::MAX;self.bad|=value.bad;
+ }
+}
+#[cfg(feature="sunfish-elf-control-sites")]
+const _:()=assert!(::core::mem::size_of::<ElfControlSites>()<=4096);
+#[cfg(all(test,feature="sunfish-elf-control-sites"))]
+mod control_site_tests {
+ use super::*;
+ #[test]fn elf_control_sites_keep_detail_identity_and_freeze(){let mut s=ElfControlSites::default();s.record([1,2],Some(4),Some(7),false);assert_eq!(s,Default::default());s.begin();s.record_with_spans([1,2],Some(4),Some(7),false,Some([1,2,3]));s.record_with_spans([1,2],Some(5),Some(11),false,Some([2,3,4]));s.record_with_spans([1,2],Some(4),Some(13),false,Some([3,4,5]));s.finish();assert_eq!((s.calls,s.ticks,s.failures,s.omitted),(3,31,0,0));assert_eq!(s.entries[0].unwrap().ticks,20);assert_eq!(s.spans,Some([6,9,12]));assert_eq!(s.entries[0].unwrap().spans,Some([4,6,8]));assert_eq!(s.entries[1].unwrap().detail,5);let old=s;s.record([1,2],Some(4),Some(1),true);assert_eq!(s,old);s.begin();assert_eq!(s.calls,0);assert!(s.entries.iter().all(Option::is_none));}
+ #[test]fn elf_control_sites_bound_dictionary_without_losing_global_totals(){let mut s=ElfControlSites::default();s.begin();for i in 1..=54{s.record_with_spans([1,i],Some(4),Some(i as u64),false,Some([0,i as u64,0]));}assert_eq!((s.calls,s.omitted,s.ticks),(54,6,1485));assert_eq!(s.entries.iter().flatten().count(),48);assert_eq!(s.entries[47].unwrap().site,[1,48]);assert_eq!(s.spans,Some([0,1485,0]));assert!(!s.bad);}
+ #[test]fn elf_control_sites_reject_unknown_clocks_overflow_and_bad_sites(){for parts in [None,Some([1,2,4]),Some([u64::MAX,0,0])]{let mut s=ElfControlSites::default();s.begin();s.record_with_spans([1,2],Some(4),Some(3),false,parts);assert_eq!(s.spans,None);assert_eq!(s.entries[0].unwrap().spans,None);assert!(!s.bad);}for mode in 0..5{let mut s=ElfControlSites::default();s.begin();if mode==0{s.calls=u32::MAX-1;}if mode==1{s.ticks=u64::MAX-1;}s.record([1,if mode==4{0}else{2}],if mode==3{None}else{Some(4)},if mode==2{None}else{Some(3)},true);assert!(s.bad);assert!(s.failures>0);s.finish();assert!(s.finished);}}
+}
+/* ELF_CONTROL_SITES_END */

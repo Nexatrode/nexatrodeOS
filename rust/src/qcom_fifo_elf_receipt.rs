@@ -53,6 +53,26 @@ pub(super) struct ElfReplyWatch {
     core_done_at:Option<u64>,
 }
 impl<I:Io> Adapter<I> {
+/* ELF_ADMISSION_RECEIPT_BEGIN */
+    #[cfg(feature="sunfish-elf-admission-receipt")]
+    pub(super) fn active_receipt(&self, request: RequestHandle) -> bool {
+        self.ring.elf_reply.as_ref().is_some_and(|watch|
+            watch.request == request && !watch.window.trace.finished)
+    }
+
+    #[cfg(feature="sunfish-elf-admission-receipt")]
+    pub(super) fn record_receipt_check(
+        &mut self, request: RequestHandle, before: ElfRetryCounters,
+        after: ElfRetryCounters, site: [u32; 2], failed: bool,
+    ) {
+        if let Some(watch) = self.ring.elf_reply.as_mut()
+            .filter(|watch| watch.request == request && !watch.window.trace.finished)
+        {
+            watch.tx_work.record_receipt_check(site, failed,
+                [before.all, after.all], [before.profile, after.profile]);
+        }
+    }
+/* ELF_ADMISSION_RECEIPT_END */
 /* ELF_SAMPLES_BEGIN */
     #[cfg(feature="sunfish-elf-sample-callers")]
     pub fn elf_sample_costs(&self)->Option<&ElfSampleCosts>{self.ring.elf_reply.as_ref().map(|w|&w.sample_costs)}

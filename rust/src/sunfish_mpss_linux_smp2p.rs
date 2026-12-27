@@ -14,6 +14,18 @@ pub const DOORBELL: u32 = 1 << 14;
 /// Read the complete bounded SMP2P item; callers retain the existing barriers,
 /// lock and, for peer data, independent snapshot comparisons.
 pub(crate) fn read_item(m: &impl dir::Read, offset: usize, out: &mut [u8; BYTES]) {
+/* SMP2P_SNAPSHOT64_BEGIN */
+    #[cfg(feature="sunfish-smp2p-snapshot64")]
+    {
+        const{assert!(BYTES==340);}
+        const PREFIX:usize=BYTES/8*8;
+        for(n,chunk)in out[..PREFIX].chunks_exact_mut(8).enumerate(){
+            chunk.copy_from_slice(&m.read_le64(offset+n*8).to_le_bytes());
+        }
+        out[PREFIX..].copy_from_slice(&m.read_le32(offset+PREFIX).to_le_bytes());
+    }
+    #[cfg(not(feature="sunfish-smp2p-snapshot64"))]
+/* SMP2P_SNAPSHOT64_END */
     for (n, chunk) in out.chunks_exact_mut(4).enumerate() {
         chunk.copy_from_slice(&m.read_le32(offset + n * 4).to_le_bytes());
     }

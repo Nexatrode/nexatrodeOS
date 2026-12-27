@@ -23,7 +23,6 @@ class AdmissionControl(unittest.TestCase):
         code = original[:original.index(' let draw=')]
         code = code.replace('fn main(){', '#[path="'+str(ROOT/'rust/src/pixel_mpss_elf_admission_control.rs')+'"]mod control_view;\nfn main(){')
         code += original[original.index(' const GLYPHS:'):original.index(' for row in[2,3,4,6,7,16')]
-        code = code[:code.index(' const GLYPHS:')]+code[code.index(' const GLYPHS:'):]
         code += r'''
         let draw=|r:&RuntimeDomain,o:&ModemOwner| {
             d.rows.borrow_mut().clear(); d.wires.borrow_mut().clear();
@@ -33,6 +32,16 @@ class AdmissionControl(unittest.TestCase):
             entry.0==row && entry.1==lane).map(|entry|entry.2.clone()).unwrap_or_default();
         o.trace.txn4=Some(Txn4{received:Some(110),queued:Some(120),
             published:Some(130),done:Some(140),elf_waits:0});
+        {
+            let elf=o.trace.elf.as_mut().unwrap();
+            elf.received=Some(20);elf.queued=Some(30);elf.published=Some(40);elf.done=Some(50);
+            let prior=o.old.predecessor.as_mut().unwrap();
+            prior.queued_at=Some(35);prior.published_at=Some(40);prior.done_at=Some(80);
+            let fifo=o.fifo.as_mut().unwrap();
+            fifo.peer_tail_at=Some(45);
+            fifo.completion.as_mut().unwrap().last_absent=Some(75);
+            fifo.completion.as_mut().unwrap().first_visible=Some(76);
+        }
         o.old.target=Some(Pair{older_transaction:3,newer_transaction:4,
             peer:Address{node:0,port:9},publication_frozen:true,
             publication:Some(Pub{transaction:4,bytes:224,calls:13,mask:0x2468,
@@ -52,7 +61,7 @@ class AdmissionControl(unittest.TestCase):
         assert_eq!(values(2),[0,1,31,9,7,1]);
         assert_eq!(values(3),[20,30,40,50]);
         assert_eq!(values(4),[35,40,45,80,76,96]);
-        assert_eq!(values(5),[10,20,30,40,75,3]);
+        assert_eq!(values(5),[110,120,130,140,75,3]);
         assert_eq!(values(6),[13,0x2468,1,4,224]);
         assert_eq!(wire(6,3),[1,2,3,4,5,6,7,8]);
         assert_eq!(wire(7,3),[17,18,19,20,21,22]);

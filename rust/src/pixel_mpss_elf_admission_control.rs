@@ -3,6 +3,11 @@ use super::*;
 
 impl RuntimeDomain {
     pub(super) fn show_elf_admission_control(&self, display: &Display, owner: &ModemOwner) {
+/* ELF_ACK_HANDOFF_BEGIN */
+        #[cfg(feature="sunfish-elf-ack-handoff")]
+        display.replace_line(1, "ELF ACK HANDOFF");
+        #[cfg(not(feature="sunfish-elf-ack-handoff"))]
+/* ELF_ACK_HANDOFF_END */
         display.replace_line(1, "ELF ADMISSION CONTROL");
         let age = |at| self.time_from_us(Some(self.runtime_started), at);
         let duration = |ticks| self.time_from_us(Some(0), ticks);
@@ -69,6 +74,11 @@ impl RuntimeDomain {
         row(9, "GRANT ID ARM AD ACK / CONTROL BELOW", &[
             grant.map_or(u32::MAX, |value| value.intent), age(grant.and_then(|value| value.armed_at)),
             age(grant.and_then(|value| value.advertised_at)), age(grant.and_then(|value| value.ack_at))]);
+/* ELF_ACK_HANDOFF_BEGIN */
+        #[cfg(feature="sunfish-elf-ack-handoff")]
+        self.show_elf_ack_steps(display, owner);
+        #[cfg(not(feature="sunfish-elf-ack-handoff"))]
+/* ELF_ACK_HANDOFF_END */
         for index in 0..40 {
             let header = work.and_then(|value| value.headers[index]);
             let qrtr = header.and_then(|value| value.qrtr).unwrap_or([u32::MAX; 3]);
@@ -121,7 +131,7 @@ impl RuntimeDomain {
                 u32::from(value.target), window.map_or(u32::MAX, |value| value.receipt_omitted)]));
         }
         let queued = retries.map(|value| value.revalidation[1]);
-        row(26, "QUEUE CHECKS ERR FIRSTFILE LINE LASTFILE LINE", &[
+        row(26, "QUEUE CHECKS ERR FIRST SITE LAST SITE", &[
             queued.map_or(u32::MAX, |value| value.groups), queued.map_or(u32::MAX, |value| value.failed),
             queued.and_then(|value| value.first_site).map_or(u32::MAX, |value| value[0]),
             queued.and_then(|value| value.first_site).map_or(u32::MAX, |value| value[1]),
@@ -141,3 +151,95 @@ impl RuntimeDomain {
     }
 }
 /* ELF_ADMISSION_CONTROL_END */
+/* ELF_ACK_HANDOFF_BEGIN */
+#[cfg(feature="sunfish-elf-ack-handoff")]
+impl RuntimeDomain {
+    fn show_elf_ack_steps(&self, display: &Display, owner: &ModemOwner) {
+        let age = |at| self.time_from_us(Some(self.runtime_started), at);
+        let row = |number, label, fields: &[u32]| {
+            display.header_label(number, label);
+            let mut values = [(0, 8); 6];
+            for (index, value) in fields.iter().enumerate() { values[index] = (*value, 8); }
+            display.header_row(number, true, &values[..fields.len()]);
+        };
+        let wire = |number, lane, fields: &[u32]| {
+            let mut values = [(0, 8); 9];
+            for (index, value) in fields.iter().enumerate() { values[index] = (*value, 8); }
+            display.wire_row(number, lane, &values[..fields.len()]);
+        };
+        let pair = owner.registry_window_trace().target.filter(|pair|
+            pair.older_transaction == 3 && pair.newer_transaction == 4
+            && pair.peer.node == 0 && pair.peer.port == 9
+            && pair.publication.is_none_or(|value| value.transaction == 4));
+        let ack = pair.map(|pair| pair.ack_followup);
+        let publication = pair.and_then(|pair| pair.publication);
+        row(10, "ACK START FIN RESULT VETO BEFORE AFTER", &[
+            ack.map_or(u32::MAX, |value| u32::from(value.started)),
+            ack.map_or(u32::MAX, |value| u32::from(value.finished)),
+            ack.map_or(u32::MAX, |value| u32::from(value.result)),
+            ack.filter(|value| value.started && value.finished && value.result != 6)
+                .map_or(u32::MAX, |value| u32::from(value.rx_veto)),
+            ack.and_then(|value| value.work_before).unwrap_or(u32::MAX),
+            ack.and_then(|value| value.work_after).unwrap_or(u32::MAX)]);
+        wire(10, 3, &[
+            ack.filter(|value| value.started && value.finished).and_then(|value| value.command).map_or(u32::MAX, u32::from),
+            ack.filter(|value| value.started && value.finished && value.command.is_some()).map_or(u32::MAX, |value| value.parameter),
+            ack.and_then(|value| value.fresh_rx).map_or(u32::MAX, |value| value.0),
+            ack.and_then(|value| value.fresh_rx).map_or(u32::MAX, |value| value.1),
+            publication.map_or(u32::MAX, |value| value.ack.sent),
+            publication.map_or(u32::MAX, |value| value.ack.blocked),
+            publication.map_or(u32::MAX, |value| value.ack.done_ahead),
+            publication.map_or(u32::MAX, |value| value.ack.ads_ahead)]);
+        let burst = pair.map(|pair| pair.return_burst);
+        row(11, "BURST START FIN TRIES COMMITS STOP PUB", &[
+            burst.map_or(u32::MAX, |value| u32::from(value.started)),
+            burst.map_or(u32::MAX, |value| u32::from(value.finished)),
+            burst.map_or(u32::MAX, |value| u32::from(value.attempts)),
+            burst.map_or(u32::MAX, |value| u32::from(value.commits)),
+            burst.map_or(u32::MAX, |value| u32::from(value.end_reason)),
+            burst.and_then(|value| value.published).map_or(u32::MAX, u32::from)]);
+        wire(11, 3, &[
+            burst.map_or(u32::MAX, |value| value.returned),
+            burst.map_or(u32::MAX, |value| value.results),
+            burst.and_then(|value| value.rx).map_or(u32::MAX, |value| value.0),
+            burst.and_then(|value| value.rx).map_or(u32::MAX, |value| value.1),
+            burst.and_then(|value| value.before).unwrap_or(u32::MAX),
+            burst.and_then(|value| value.after).unwrap_or(u32::MAX)]);
+        let work = pair.and(owner.registry_control_work()).filter(|value|
+            value.peer.node == 0 && value.peer.port == 9);
+        let steps = work.map(|value| &value.post_burst);
+        for index in 0..8 {
+            let record = steps.and_then(|value| value.records[index]);
+            let state = record.and_then(|value| value.state);
+            let header = record.and_then(|value| value.header);
+            wire(12 + index, 0, &[
+                record.and_then(|value| value.before).unwrap_or(u32::MAX),
+                record.and_then(|value| value.after).unwrap_or(u32::MAX),
+                record.map_or(u32::MAX, |value| u32::from(value.result)),
+                record.and_then(|value| value.priority).map_or(u32::MAX, u32::from),
+                record.and_then(|value| value.grant).map_or(u32::MAX, u32::from),
+                state.map_or(u32::MAX, |value| value.flags),
+                record.and_then(|value| value.rx).map_or(u32::MAX, |value| value.0),
+                record.and_then(|value| value.rx).map_or(u32::MAX, |value| value.1)]);
+            wire(12 + index, 1, &[
+                age(header.and_then(|value| value.at)),
+                header.map_or(u32::MAX, |value| u32::from(value.command)),
+                header.map_or(u32::MAX, |value| value.parameter),
+                state.and_then(|value| value.backing).unwrap_or(u32::MAX),
+                state.map_or(u32::MAX, |value| value.requested),
+                state.and_then(|value| value.fitting).unwrap_or(u32::MAX),
+                record.and_then(|value| value.published_after).map_or(u32::MAX, u32::from),
+                record.map_or(u32::MAX, |value| u32::from(value.guarded)),
+                record.and_then(|value| value.followup).map_or(u32::MAX, u32::from)]);
+            wire(12 + index, 2, &[
+                steps.map_or(u32::MAX, |value| value.calls),
+                steps.map_or(u32::MAX, |value| value.omitted),
+                steps.map_or(u32::MAX, |value| u32::from(value.finished)),
+                steps.map_or(u32::MAX, |value| u32::from(value.active)),
+                record.and_then(|value| value.wire_qrtr).map_or(u32::MAX, |value| value[0]),
+                record.and_then(|value| value.wire_qrtr).map_or(u32::MAX, |value| value[1]),
+                record.and_then(|value| value.wire_qrtr).map_or(u32::MAX, |value| value[2])]);
+        }
+    }
+}
+/* ELF_ACK_HANDOFF_END */

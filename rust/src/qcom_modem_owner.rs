@@ -2317,6 +2317,14 @@ impl<I: Io> Owner<I> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     pub fn elf_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.adapter.elf_domain_costs()}
+/* ELF_OPERATION_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+    pub fn elf_category_costs(&self)->Option<[fifo::RegistryDomainCosts;4]>{self.adapter.elf_category_costs()}
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(feature="sunfish-elf-control-sites")]
+    pub fn elf_control_sites(&self)->Option<fifo::ElfControlSites>{self.adapter.elf_control_sites()}
+/* ELF_CONTROL_SITES_END */
+/* ELF_OPERATION_PHASES_END */
 /* ELF_ADMISSION_DOMAIN_BEGIN */
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
     pub fn elf_admission_domain_summary(&self)->Option<fifo::AdmissionDomainSummary>{self.adapter.elf_admission_domain_summary()}

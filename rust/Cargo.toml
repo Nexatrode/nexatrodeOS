@@ -16,6 +16,69 @@ sunfish-elf-retry-work = ["sunfish-elf-queued-work"]
 # ELF_PUBLICATION_RECEIPT_BEGIN
 sunfish-elf-publication-receipt = ["sunfish-elf-retry-work"]
 # ELF_PUBLICATION_RECEIPT_END
+# ELF_ADMISSION_RECEIPT_BEGIN
+sunfish-elf-admission-receipt = ["sunfish-elf-publication-receipt"]
+# ELF_ADMISSION_RECEIPT_END
+# ELF_ADMISSION_CONTROL_BEGIN
+sunfish-elf-admission-control = ["sunfish-elf-admission-receipt"]
+# ELF_ADMISSION_CONTROL_END
+# ELF_ACK_HANDOFF_BEGIN
+sunfish-elf-ack-handoff = ["sunfish-elf-admission-control"]
+# ELF_ACK_HANDOFF_END
+# ELF_STARTUP_RECEIPT_BEGIN
+sunfish-elf-startup-receipt = ["sunfish-elf-ack-handoff"]
+# ELF_STARTUP_RECEIPT_END
+# ELF_RECEIPT_WORK_BEGIN
+sunfish-elf-receipt-work = ["sunfish-elf-startup-receipt"]
+# ELF_RECEIPT_WORK_END
+# ELF_OPERATION_PHASES_BEGIN
+sunfish-elf-operation-phases = ["sunfish-elf-receipt-work"]
+# ELF_OPERATION_PHASES_END
+# ELF_CONTROL_SITES_BEGIN
+sunfish-elf-control-sites = ["sunfish-elf-operation-phases"]
+# ELF_CONTROL_SITES_END
+# SMEM_HALFWORDS_BEGIN
+sunfish-smem-metadata-halfwords = []
+# SMEM_HALFWORDS_END
+# SMEM_PAIRS_BEGIN
+sunfish-smem-metadata-pairs = ["sunfish-smem-metadata-halfwords"]
+# SMEM_PAIRS_END
+# SMP2P_SNAPSHOT64_BEGIN
+sunfish-smp2p-snapshot64 = []
+# SMP2P_SNAPSHOT64_END
+# SNAPSHOT_INLINE_BEGIN
+sunfish-snapshot64-inline = ["sunfish-smp2p-snapshot64"]
+# SNAPSHOT_INLINE_END
+# INLINE_ADMISSION_BEGIN
+sunfish-elf-inline-admission = ["sunfish-snapshot64-inline", "sunfish-elf-control-sites"]
+# INLINE_ADMISSION_END
+# ADMISSION_COST_VIEW_BEGIN
+sunfish-elf-admission-costs = ["sunfish-elf-inline-admission"]
+# ADMISSION_COST_VIEW_END
+# REGISTRY_GRANT_HEADERS_BEGIN
+sunfish-registry-grant-headers=["sunfish-elf-wait-startup"]
+# REGISTRY_GRANT_HEADERS_END
+# ELF_WAIT_STARTUP_BEGIN
+sunfish-elf-wait-startup = ["sunfish-storage-reply-followup"]
+# ELF_WAIT_STARTUP_END
+# STORAGE_REPLY_FOLLOWUP_BEGIN
+sunfish-storage-reply-followup = ["sunfish-storage-reply-turn"]
+# STORAGE_REPLY_FOLLOWUP_END
+# STORAGE_REPLY_TURN_BEGIN
+sunfish-storage-reply-turn = ["sunfish-storage-step-boundaries"]
+# STORAGE_REPLY_TURN_END
+# STORAGE_STEP_BOUNDARIES_BEGIN
+sunfish-storage-step-boundaries = ["sunfish-startup-storage-work"]
+# STORAGE_STEP_BOUNDARIES_END
+# STARTUP_STORAGE_WORK_BEGIN
+sunfish-startup-storage-work = ["sunfish-startup-prequeue"]
+# STARTUP_STORAGE_WORK_END
+# STARTUP_PREQUEUE_BEGIN
+sunfish-startup-prequeue = ["sunfish-auth-startup-gap"]
+# STARTUP_PREQUEUE_END
+# AUTH_STARTUP_GAP_BEGIN
+sunfish-auth-startup-gap = ["sunfish-elf-admission-costs"]
+# AUTH_STARTUP_GAP_END
 # ELF_QUEUED_WORK_END
 # ELF_WINDOW_COVERAGE_BEGIN
 sunfish-elf-window-coverage = ["sunfish-elf-table-vectors", "sunfish-ordinary-return-work"]

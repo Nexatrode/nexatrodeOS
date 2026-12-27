@@ -30,3 +30,47 @@ impl RuntimeDomain{
   let q=self.wlan_query.snapshot(owner);row(27,"WLAN PD WLFW HIST IPA",&[owner.tftp_wire_counts()[2],q[1],q[7],u32::from(self.ipa_complete_seen)]);row(28,"R LINES META WINDOW CALLS IO US BYTES",&[1,2,3,4]);
  }
 }
+/* STORAGE_STEP_BOUNDARIES_BEGIN */
+#[cfg(feature="sunfish-storage-step-boundaries")]
+impl RuntimeDomain {
+ #[inline(never)]
+ pub(super) fn show_storage_step_boundaries(&self,d:&Display,owner:&ModemOwner){
+  self.show_storage_costs(d,owner);
+  d.replace_line(1,"STORAGE STEP BOUNDARIES");
+  let age=|t|self.time_from_us(Some(self.runtime_started),t);
+  let us=|t|self.time_from_us(Some(0),t);
+  let span=|a:Option<u64>,b:Option<u64>|self.time_from_us(a.filter(|v|*v!=u64::MAX),b.filter(|v|*v!=u64::MAX));
+  let wire=|row,lane,v:&[u32]|{let mut f=[(0,8);9];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.wire_row(row,lane,&f[..v.len()]);};
+  for(i,r)in owner.storage_startup_trace().records.iter().enumerate(){
+   let r=r.as_ref();let c=r.and_then(|r|r.costs);let n=c.and_then(|c|c.native());
+   let rx=r.and_then(|r|r.received);let dispatch=r.and_then(|r|r.dispatched);let ready=r.and_then(|r|r.ready);let queued=r.and_then(|r|r.queued);let published=r.and_then(|r|r.published);let done=r.and_then(|r|r.done);
+   d.wire_row(7+i,0,&[(r.map_or(u32::MAX,|r|r.ordinal),2),(r.map_or(u32::MAX,|r|r.node),8),(r.map_or(u32::MAX,|r|r.port),8),(r.map_or(u32::MAX,|r|u32::from(r.transaction)),4),(r.map_or(u32::MAX,|r|u32::from(r.message)),4),(r.and_then(|r|r.partition).map_or(u32::MAX,|p|p as u32),1),(r.and_then(|r|r.file).unwrap_or(u32::MAX),8),(r.map_or(0,|r|r.flags),4),(c.map_or(u32::MAX,|c|c.steps),8),(r.map_or(u32::MAX,|r|r.chunks as u32),8),(r.map_or(u32::MAX,|r|(r.chunks>>32)as u32),8)]);
+   wire(7+i,1,&[age(rx),age(dispatch),age(ready),age(queued),age(published),age(done)]);
+   wire(7+i,2,&[span(c.and_then(|c|c.first),dispatch),span(dispatch,ready),span(ready,queued),span(queued,published),span(published,done),span(rx,done)]);
+   wire(7+i,3,&[age(c.and_then(|c|c.first)),age(c.and_then(|c|c.last)),us(c.and_then(|c|c.window())),us(c.and_then(|c|c.ticks)),us(c.and_then(|c|c.gap())),us(n.and_then(|n|n.duration(0))),us(n.and_then(|n|n.duration(2)))]);
+  }
+ }
+}
+/* STORAGE_STEP_BOUNDARIES_END */
+/* STORAGE_REPLY_TURN_BEGIN */
+#[cfg(feature="sunfish-storage-reply-turn")]
+impl RuntimeDomain{
+ pub(super)fn show_storage_reply_turn(&self,d:&Display,owner:&ModemOwner){
+  self.show_storage_step_boundaries(d,owner);
+  d.replace_line(1,"STORAGE REPLY TURN");
+  d.header_label(28,"STORAGE TURN TRY RETURNED");
+  d.header_row(28,true,&self.storage_reply_turn.map(|v|(v,8)));
+ }
+}
+/* STORAGE_REPLY_TURN_END */
+/* STORAGE_REPLY_FOLLOWUP_BEGIN */
+#[cfg(feature="sunfish-storage-reply-followup")]
+impl RuntimeDomain{
+ pub(super)fn show_storage_reply_followup(&self,d:&Display,owner:&ModemOwner){
+  self.show_storage_reply_turn(d,owner);
+  d.replace_line(1,"STORAGE REPLY FOLLOWUP");
+  d.header_label(28,"STORAGE TURN TRY RET FOLLOW NREQ");
+  d.header_row(28,true,&[self.storage_reply_turn[0],self.storage_reply_turn[1],self.storage_reply_followup[0],self.storage_reply_followup[1]].map(|v|(v,8)));
+ }
+}
+/* STORAGE_REPLY_FOLLOWUP_END */

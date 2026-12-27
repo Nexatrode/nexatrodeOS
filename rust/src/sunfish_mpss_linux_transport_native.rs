@@ -43,6 +43,14 @@ pub struct Retained<'memory, F: FnMut(usize) -> Result<(), domain::Error>> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     elf_domain:fifo::RegistryDomainCosts,
+/* ELF_OPERATION_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+    elf_categories:[fifo::RegistryDomainCosts;4],
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(feature="sunfish-elf-control-sites")]
+    control_sites:fifo::ElfControlSites,
+/* ELF_CONTROL_SITES_END */
+/* ELF_OPERATION_PHASES_END */
 /* ELF_ADMISSION_DOMAIN_BEGIN */
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
     admission_domain:fifo::AdmissionDomainCosts,
@@ -89,6 +97,14 @@ pub fn start_live<'m, F: FnMut(usize) -> Result<(), domain::Error>>(
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
             elf_domain:fifo::RegistryDomainCosts::default(),
+/* ELF_OPERATION_PHASES_BEGIN */
+            #[cfg(feature="sunfish-elf-operation-phases")]
+            elf_categories:[fifo::RegistryDomainCosts::default();4],
+/* ELF_CONTROL_SITES_BEGIN */
+            #[cfg(feature="sunfish-elf-control-sites")]
+            control_sites:fifo::ElfControlSites::default(),
+/* ELF_CONTROL_SITES_END */
+/* ELF_OPERATION_PHASES_END */
 /* ELF_ADMISSION_DOMAIN_BEGIN */
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
             admission_domain:fifo::AdmissionDomainCosts::default(),
@@ -133,12 +149,23 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
     #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
     pub fn owner_timing(&self) -> IoTiming { self.timing }
 
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn run_profiled<T>(
         &mut self,
         category: usize,
         detail: Option<usize>,
         action: impl FnOnce(&mut Owner<'m>) -> Result<T, smp::GlinkError>,
     ) -> Result<T, fifo::Fault> {
+/* ELF_CONTROL_SITES_BEGIN */
+        #[cfg(feature="sunfish-elf-control-sites")]
+        let control_site=if category==3&&self.control_sites.active(){Some(fifo::SampleSite::caller())}else{None};
+        #[cfg(feature="sunfish-elf-control-sites")]
+        let mut control_elapsed=None;
+        #[cfg(feature="sunfish-elf-control-sites")]
+        let control_before=control_site.map(|_|(self.elf_categories[3].operations,self.elf_categories[3].spans));
+/* ELF_CONTROL_SITES_END */
 /* ORDINARY_RX_BEGIN */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         self.timing.note_ordinary_io(self.clock.is_some()&&self.timing.enabled());
@@ -208,6 +235,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         if result.is_err(){self.elf_domain.note_fault();}
+/* ELF_OPERATION_PHASES_BEGIN */
+        #[cfg(feature="sunfish-elf-operation-phases")]
+        if result.is_err(){if let Some(row)=self.elf_categories.get_mut(category){row.note_fault();}}
+/* ELF_OPERATION_PHASES_END */
 /* ELF_ADMISSION_DOMAIN_BEGIN */
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
         if result.is_err(){self.admission_domain.note_fault();}
@@ -226,6 +257,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_ADMISSION_DOMAIN_BEGIN */
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
             let elapsed={let ended=clock();result=self.prearm_domain.close_outer(result,[Some(started),Some(ended)],registry_bounds);result=self.elf_domain.close_outer(result,[Some(started),Some(ended)],elf_bounds);result=self.admission_domain.close_outer(result,[Some(started),Some(ended)],admission_bounds);ended.wrapping_sub(started)};
+/* ELF_OPERATION_PHASES_BEGIN */
+            #[cfg(feature="sunfish-elf-operation-phases")]
+            if let Some(row)=self.elf_categories.get_mut(category){row.close_outer((),[Some(started),Some(started.wrapping_add(elapsed))],elf_bounds);}
+/* ELF_OPERATION_PHASES_END */
 /* ELF_ADMISSION_DOMAIN_END */
             #[cfg(feature="sunfish-registry-validation-phases")]
             #[cfg(not(feature="sunfish-elf-validation-phases"))]
@@ -234,6 +269,10 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             #[cfg(not(feature="sunfish-registry-validation-phases"))]
 /* REGISTRY_PHASES_END */
             let elapsed = clock().wrapping_sub(started);
+/* ELF_CONTROL_SITES_BEGIN */
+            #[cfg(feature="sunfish-elf-control-sites")]
+            {control_elapsed=(started.wrapping_add(elapsed)>=started).then_some(elapsed);}
+/* ELF_CONTROL_SITES_END */
             self.timing.record(category, elapsed);
             #[cfg(feature="sunfish-registry-prearm-io-trace")]
 /* TX4_PREARM_OPS_BEGIN */
@@ -246,6 +285,15 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             #[cfg(feature = "sunfish-tftp-publish-op-observer")]
             if let Some(detail) = detail { self.timing.record_detail(detail, elapsed); }
         }
+/* ELF_CONTROL_SITES_BEGIN */
+        #[cfg(feature="sunfish-elf-control-sites")]
+        if let Some(site)=control_site{
+            let spans=(||{let(n,before)=control_before?;let after=self.elf_categories[3];
+                if !after.active()||after.bad||after.faults||Some(after.operations)!=n.checked_add(1){return None;}
+                Some([after.spans[0].checked_sub(before[0])?,after.spans[1].checked_sub(before[1])?,after.spans[2].checked_sub(before[2])?])})();
+            self.control_sites.record_with_spans([site.file,site.line],detail,control_elapsed,result.is_err(),spans);
+        }
+/* ELF_CONTROL_SITES_END */
         result
     }
     fn run<T>(
@@ -353,6 +401,13 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
         if self.elf_domain.active(){
+/* ELF_OPERATION_PHASES_BEGIN */
+            #[cfg(feature="sunfish-elf-operation-phases")]
+            if let Some(row)=self.elf_categories.get_mut(admission_category){
+                if registry_clocks_match(elf_phase_clock,validation_clock){row.record(validation_samples,parts.map(|p|p.complete()));}
+                else{row.record([None;4],[None;2]);}
+            }else{for row in &mut self.elf_categories{row.bad=true;}}
+/* ELF_OPERATION_PHASES_END */
             if registry_clocks_match(elf_phase_clock,validation_clock){*elf_bounds=[validation_samples[0],validation_samples[3]];self.elf_domain.record(validation_samples,parts.map(|p|p.complete()));}
             else{self.elf_domain.record([None;4],[None;2]);}
         }
@@ -435,11 +490,57 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::BootIo for Retained<'_,
 impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::Io for Retained<'_, F> {
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
+/* ELF_OPERATION_PHASES_BEGIN */
+#[cfg(not(feature="sunfish-elf-operation-phases"))]
+/* ELF_OPERATION_PHASES_END */
     fn elf_domain_begin(&mut self){self.elf_domain.begin();}
+/* ELF_OPERATION_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(not(feature="sunfish-elf-control-sites"))]
+/* ELF_CONTROL_SITES_END */
+    fn elf_domain_begin(&mut self){self.elf_domain.begin();for row in &mut self.elf_categories{row.begin();}}
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(feature="sunfish-elf-control-sites")]
+    fn elf_domain_begin(&mut self){self.elf_domain.begin();for row in &mut self.elf_categories{row.begin();}self.control_sites.begin();}
+/* ELF_CONTROL_SITES_END */
+/* ELF_OPERATION_PHASES_END */
 #[cfg(feature="sunfish-elf-validation-phases")]
+/* ELF_OPERATION_PHASES_BEGIN */
+#[cfg(not(feature="sunfish-elf-operation-phases"))]
+/* ELF_OPERATION_PHASES_END */
     fn elf_domain_finish(&mut self){self.elf_domain.finish();}
+/* ELF_OPERATION_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(not(feature="sunfish-elf-control-sites"))]
+/* ELF_CONTROL_SITES_END */
+    fn elf_domain_finish(&mut self){self.elf_domain.finish();for row in &mut self.elf_categories{row.finish();}}
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(feature="sunfish-elf-control-sites")]
+    fn elf_domain_finish(&mut self){self.elf_domain.finish();for row in &mut self.elf_categories{row.finish();}self.control_sites.finish();}
+/* ELF_CONTROL_SITES_END */
+/* ELF_OPERATION_PHASES_END */
 #[cfg(feature="sunfish-elf-validation-phases")]
+/* ELF_OPERATION_PHASES_BEGIN */
+#[cfg(not(feature="sunfish-elf-operation-phases"))]
+/* ELF_OPERATION_PHASES_END */
     fn elf_domain_reset(&mut self){self.elf_domain=Default::default();}
+/* ELF_OPERATION_PHASES_BEGIN */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(not(feature="sunfish-elf-control-sites"))]
+/* ELF_CONTROL_SITES_END */
+    fn elf_domain_reset(&mut self){self.elf_domain=Default::default();self.elf_categories=Default::default();}
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg(feature="sunfish-elf-control-sites")]
+    fn elf_domain_reset(&mut self){self.elf_domain=Default::default();self.elf_categories=Default::default();self.control_sites=Default::default();}
+    #[cfg(feature="sunfish-elf-control-sites")]
+    fn elf_control_sites(&self)->Option<fifo::ElfControlSites>{self.control_sites.seen.then_some(self.control_sites)}
+/* ELF_CONTROL_SITES_END */
+    #[cfg(feature="sunfish-elf-operation-phases")]
+    fn elf_category_costs(&self)->Option<[fifo::RegistryDomainCosts;4]>{self.elf_domain.seen.then_some(self.elf_categories)}
+/* ELF_OPERATION_PHASES_END */
 #[cfg(feature="sunfish-elf-validation-phases")]
     fn elf_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.elf_domain.seen.then_some(self.elf_domain)}
 /* ELF_ADMISSION_DOMAIN_BEGIN */
@@ -558,6 +659,9 @@ if enabled{self.prearm_timing.begin();}else{self.prearm_timing.finish();}}
         }
         Ok(self.descriptors()?[n])
     }
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn rx_length(&mut self) -> Result<Option<usize>, fifo::Fault> {
         self.run_profiled(3, Some(0), |c| {
             let r = c.glink_report().ok_or(smp::GlinkError::Predecessor)?;
@@ -583,19 +687,34 @@ if enabled{self.prearm_timing.begin();}else{self.prearm_timing.finish();}}
     fn read_tx(&mut self, at: usize, out: &mut [u8]) -> Result<(), fifo::Fault> {
         self.run_profiled(2, None, |c| c.glink_read_tx(at, out))
     }
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn write_tx(&mut self, at: usize, data: &[u8]) -> Result<(), fifo::Fault> {
         self.run_profiled(3, Some(1), |c| c.glink_write_tx(at, data))
     }
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn store_tx_head(&mut self, v: u32) -> Result<(), fifo::Fault> {
         self.run_profiled(3, Some(2), |c| c.glink_store_tx_head(v))
     }
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn store_rx_tail(&mut self, v: u32) -> Result<(), fifo::Fault> {
         self.run_profiled(3, Some(3), |c| c.glink_store_rx_tail(v))
     }
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn barrier(&mut self, _: fifo::Barrier) -> Result<(), fifo::Fault> {
         self.run_profiled(3, Some(4), |c| c.glink_barrier())
     }
     #[cfg(feature = "sunfish-glink-barrier-observe-pair")]
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn barrier_observe(&mut self, _: fifo::Barrier) -> Result<fifo::Observation, fifo::Fault> {
         // Both existing controller operations retain their own live-peer,
         // lock, directory and cursor checks. The shared outer domain checks
@@ -614,6 +733,9 @@ if enabled{self.prearm_timing.begin();}else{self.prearm_timing.finish();}}
             })
         })
     }
+/* ELF_CONTROL_SITES_BEGIN */
+    #[cfg_attr(feature="sunfish-elf-control-sites",track_caller)]
+/* ELF_CONTROL_SITES_END */
     fn notify_peer(&mut self) -> Result<(), fifo::Fault> {
         self.run_profiled(3, Some(5), |c| c.glink_notify())
     }
