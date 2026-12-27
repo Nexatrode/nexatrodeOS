@@ -1735,6 +1735,7 @@ fn wrq_prefix_identifies_a_server_announcement_and_requires_original_peer() {
 #[cfg(feature = "sunfish-qrtr-servreg-flow-experiment")]
 #[test]
 fn servreg_startup_reply_window_keeps_distinct_intents_and_exact_receipts() {
+    qcom_modem_owner::test_disable_elf_first();
     use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
     static CLOCK: AtomicU64 = AtomicU64::new(0);
     for observed in [false,true] {
@@ -1805,6 +1806,7 @@ fn elf_slot_owner_yields_after_first_of_two_pending_receipts(){
 #[cfg(feature="sunfish-elf-third-reply")]
 #[test]
 fn elf_third_owner_publishes_without_old_receipts_and_keeps_all_identities(){
+ qcom_modem_owner::test_disable_elf_first();
  use core::sync::atomic::{AtomicU64,Ordering::Relaxed};static CLOCK:AtomicU64=AtomicU64::new(0);
  for clock in [false,true]{for order in [[3,4,5],[3,5,4],[4,3,5],[4,5,3],[5,3,4],[5,4,3]]{
  let mut r=LoRig::new();let _ipa=r.next();r.hold_host=true;if clock{r.owner.set_rmtfs_event_clock(||CLOCK.fetch_add(1,Relaxed));}

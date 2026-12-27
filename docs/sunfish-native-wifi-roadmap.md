@@ -2,13 +2,15 @@
 
 The goal is to connect the Pixel 4a from native NexatrodeOS, obtain a lease, exchange traffic in both directions and reconnect after a disconnect or cold start. Linux is the reference. Keep the existing OS intact with temporary fastboot boots, RAM-backed modem storage and private firmware inputs.
 
-## Evidence through IMG_0427
+## Evidence through IMG_0433
 
 - The [Linux comparison](sunfish-ath10k-port-plan.md) demonstrated scanning, WPA2, DHCP and bidirectional traffic on this phone. The paired Linux credit and locator delay tests reached WLAN and WLFW even with a credit delayed about 1.1 seconds or three replies shifted by up to 2.5 seconds. Those delays alone do not explain the native failures. They do not rule out cumulative transfer deadlines.
 - [Early native evidence](sunfish-wifi-progress-and-rx-capacity.md) includes successful IPA startup, intermittent missing firmware requests and a separate receive-slot exhaustion failure. Keep these outcomes distinct from a mid-transfer modem timeout.
 - [Host transfer replay](../experiments/sunfish-wlan-startup-quiet/burst_cases.rs) models 3,751,004 bytes in 924 blocks at a negotiated 4,060 bytes. The hardware still has to sustain that rate and finish the exchange.
 - Native reached roughly 10 blocks in the earlier CAP SITE report. IMG_0423, IMG_0424 and IMG_0427 reached ACKs 112, 118 and 113 respectively before the WLAN process grace timer expired. The last three results look like a plateau. IPA completed in IMG_0427 and no live WLFW port appeared.
 - Baseline [dispatch-gap recipe](../experiments/sunfish-wlan-ack-dispatch-gap/prepare.py) produced the private release under .wifi/releases/native-wlan-ack-dispatch-gap-v1 with image SHA-256 498081d7b2faed55924ee9c72480bbf01743b0c1c51e52aede8f1fac7daafa74. Preserve its build inputs, source snapshot and verification results. Review and checkpoint the necessary recipe chain separately from unrelated work. Confirm it reproduces from documented inputs before retiring snapshots.
+- The [bounded ACK handoff](../experiments/sunfish-wlan-ack-handoff/README.md) reached ACK 128 in IMG_0433. All 39 early turns queued replies. Across 127 matched intervals, DATA publication to observed ACK averaged 121.63 ms, ACK observation to application 102.89 ms and application to the next publication 81.16 ms. The grace timer still expired. One higher block count does not establish a repeatable speedup.
+- The [stage costs profile](../experiments/sunfish-wlan-stage-costs/README.md) measures validation, checked I/O and polling within those three intervals. A settled hardware result is still needed. Check sample integrity first, then identify the largest reducible component across all stages. Keep FIFO checks, grant order and credit accounting intact.
 
 ## 1. Get sustained firmware throughput
 

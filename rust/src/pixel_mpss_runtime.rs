@@ -264,6 +264,8 @@ impl RuntimeDomain {
         };
         let mut opening = transport::start_live(parts.gate, parts.auth, session, parts.hz);
         opening.with_io(|io| io.owner_timing_clock(counter));
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+        opening.with_io(|io| io.enable_wlan_stage_costs());
         Self {
             #[cfg(feature="sunfish-registry-defer-paint")]
             registry_paint: registry_paint::Gate::default(),
@@ -501,6 +503,7 @@ impl RuntimeDomain {
         let Some(Stage::Services(owner)) = self.stage.as_mut() else {
             return Err(0x40);
         };
+        personal_os_rust_server::qcom_glink_qmi::set_wide_tftp_records(true);
         if cfg!(feature = "sunfish-ipa-postmodem-reference-experiment") {
             owner.revalidate().map_err(|_| 0x49u32)?;
         }
@@ -577,6 +580,8 @@ impl RuntimeDomain {
             .activate_linux_rmtfs(server, &mut self.router)
             .map_err(|_| 0x44u32)?;
         self.rmtfs_bound = true;
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+        owner.enable_ipa_driver_receipt();
         Ok(())
     }
 
@@ -620,6 +625,35 @@ impl RuntimeDomain {
                 match tftp_progress.map_err(|_| 0x55u32)? {
                     qcom_modem_owner::TftpServiceProgress::ResponseQueued => {
                         self.server_check_queued = self.server_check_queued.saturating_add(1);
+                        #[cfg(all(feature = "sunfish-tftp-wlan-mux",
+                                  not(feature = "sunfish-tftp-early-dispatch-experiment")))]
+                        {
+                            #[cfg(all(feature = "sunfish-tftp-rx-backlog-observer",
+                                      feature = "sunfish-tftp-rx-yield-experiment",
+                                      feature = "sunfish-wlan-elf-timing"))]
+                            let watch_ack = owner.pending_tftp_request().is_none()
+                                && owner.wlan_data_writer_ready() && self.router.report().continuation_pending;
+                            self.router.dispatch_queued_wlan_data(owner).map_err(|_| 0x61u32)?;
+                            #[cfg(all(feature = "sunfish-tftp-rx-backlog-observer",
+                                      feature = "sunfish-tftp-rx-yield-experiment",
+                                      feature = "sunfish-wlan-elf-timing"))]
+                            if watch_ack && self.router.wlan_ack_handoff(owner, &mut self.server_check,
+                                &mut self.firmware).map_err(|_| 0x55u32)? {
+                                self.server_check_queued = self.server_check_queued.saturating_add(1);
+                            }
+                            #[cfg(feature = "sunfish-mcfg-close-cleanup")]
+                            if owner.pending_mcfg_close().is_some() {
+                                owner.resolve_mcfg_close(&mut self.server_check).map_err(|_| 0x64u32)?;
+                            }
+                            #[cfg(feature = "sunfish-tftp-wlan-close-handoff")]
+                            if owner.pending_firmware_close().is_some() {
+                                owner.resolve_firmware_close(&mut self.firmware).map_err(|_| 0x63u32)?;
+                            }
+                            #[cfg(feature = "sunfish-tftp-close-handoff-prototype")]
+                            if owner.pending_tftp_close().is_some() {
+                                owner.resolve_pending_tftp_close(&mut self.server_check).map_err(|_| 0x62u32)?;
+                            }
+                        }
                         // The router consumes its existing continuation and
                         // retains all interrupt and transport checks. One
                         // extra bounded turn does not loop on backpressure.
@@ -711,6 +745,10 @@ impl RuntimeDomain {
 /* STORAGE_GAP_END */
                 #[cfg(feature = "sunfish-ipa-registration-prep-trace")]
             record_registration_prep_work(&mut self.registration_prep_work[5], owner.ipa_registration_trace(), tftp_started, counter());
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::dispatch_gap_phase(
+                    personal_os_rust_server::qcom_glink_qmi::wlan_receipt::DispatchGap::TftpEnd, counter,
+                );
             };
         }
         #[cfg(feature = "sunfish-ipa-registration-cold-handoff")]
@@ -855,6 +893,10 @@ impl RuntimeDomain {
         {self.router.dispatch_queued_elf_mcfg_handoff(owner,&mut self.server_check).map_err(|_|0x61u32)?;}
         #[cfg(all(feature="sunfish-elf-queued-handoff",not(feature="sunfish-mcfg-close-handoff")))]
         {self.router.dispatch_queued_elf_reply(owner).map_err(|_|0x61u32)?;}
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        personal_os_rust_server::qcom_glink_qmi::wlan_receipt::dispatch_gap_phase(
+            personal_os_rust_server::qcom_glink_qmi::wlan_receipt::DispatchGap::RegistryEnd, counter,
+        );
         let started = counter();
         #[cfg(feature = "sunfish-ipa-schedule-trace")]
         self.ipa_schedule.observe(started, 7, ipa_schedule_milestones(owner));
@@ -906,14 +948,26 @@ impl RuntimeDomain {
             self.storage_reply_turn[1]=self.storage_reply_turn[1].saturating_add(1);
         }
 /* STORAGE_REPLY_TURN_END */
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        personal_os_rust_server::qcom_glink_qmi::wlan_receipt::dispatch_gap_phase(
+            personal_os_rust_server::qcom_glink_qmi::wlan_receipt::DispatchGap::StorageEnd, counter,
+        );
         if !early_ipa {
             let started = counter();
             #[cfg(feature = "sunfish-ipa-schedule-trace")]
             self.ipa_schedule.observe(started, 7, ipa_schedule_milestones(owner));
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+            let ipa_result = owner.service_ipa_indication_turn(started, counter, &mut self.router);
+            #[cfg(not(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime")))]
             let ipa_result = owner.service_linux_ipa_step(started, &mut self.router);
             #[cfg(feature = "sunfish-ipa-init-continuation")]
             let ipa_result = ipa_result.and_then(|progress| {
                 owner.continue_ipa_init_after_discovery(progress, counter, &mut self.router)
+            });
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            let ipa_result = ipa_result.and_then(|progress| {
+                owner.service_post_ipa_burst(&mut self.router)?;
+                Ok(progress)
             });
             self.ipa_report = owner.linux_ipa_report();
             self.ipa_complete_seen |= self.ipa_report.is_some_and(|r| r.protocol_complete);
@@ -933,10 +987,8 @@ impl RuntimeDomain {
         }
         #[cfg(all(feature = "sunfish-native-tftp-server-check", not(feature = "sunfish-tftp-early-service-experiment")))]
         tftp_service_step!();
-        #[cfg(feature = "sunfish-wlan-state-query")]
-        self.wlan_query.step(owner, self.ipa_report.is_some_and(|r| r.protocol_complete), &mut self.router).map_err(|_| 0x56u32)?;
-        #[cfg(feature = "sunfish-wlan-state-listener")]
-        self.wlan_listener.step(owner, self.ipa_report.is_some_and(|r| r.protocol_complete), &mut self.router).map_err(|_| 0x57u32)?;
+        // Passive boot keeps the endpoint and skips the WLAN PD query.
+        // Passive boot keeps the endpoint and skips the WLAN PD listener.
         #[cfg(feature = "sunfish-ipa-schedule-trace")]
         self.ipa_schedule.observe(counter(), 7, ipa_schedule_milestones(owner));
         Ok(())
@@ -944,6 +996,16 @@ impl RuntimeDomain {
 
     #[cfg(feature="sunfish-registry-defer-paint")]
     fn registry_display_busy(&self) -> bool {
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        if matches!(self.stage, Some(Stage::Services(_))) && self.firmware.active_transfers() != 0 {
+            return true;
+        }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        if let Some(Stage::Services(owner)) = self.stage.as_ref()
+            && owner.startup_handshake_paint_busy(self.ipa_complete_seen, counter(), self.hz)
+        {
+            return true;
+        }
 /* STORAGE_PAINT_BEGIN */
         #[cfg(feature="sunfish-storage-defer-paint")]
         {
@@ -1072,10 +1134,18 @@ impl RuntimeDomain {
             let started = counter();
             #[cfg(feature = "sunfish-ipa-schedule-trace")]
             self.ipa_schedule.observe(started, 7, ipa_schedule_milestones(owner));
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            personal_os_rust_server::qcom_glink_qmi::wlan_receipt::dispatch_gap_phase(
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::DispatchGap::NextDispatch, counter,
+            );
             #[cfg(feature = "sunfish-grant-rx-open")]
             let dispatched = self.router.dispatch_with_grant_receive_turn(owner);
             #[cfg(not(feature = "sunfish-grant-rx-open"))]
             let dispatched = self.router.dispatch(owner);
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            if dispatched.is_ok() {
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::router_returned(counter);
+            }
             self.ipa_report = owner.linux_ipa_report();
             self.ipa_complete_seen |= self.ipa_report.is_some_and(|r| r.protocol_complete);
             let ended = counter();
@@ -1143,6 +1213,10 @@ impl RuntimeDomain {
             #[cfg(not(feature="sunfish-elf-service-io"))]
 /* SERVICE_IO_END */
             self.service_pass(state)?;
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            personal_os_rust_server::qcom_glink_qmi::wlan_receipt::dispatch_gap_phase(
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::DispatchGap::ServiceEnd, counter,
+            );
             if !self.router.report().continuation_pending {
                 return Ok(());
             }
@@ -2925,7 +2999,24 @@ impl RuntimeDomain {
         if let Some(Stage::Services(owner)) = self.stage.as_ref() {
             self.show_oack_resources(display, owner);
         }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let rx_capacity_snapshot = match self.stage.as_ref() {
+            Some(Stage::Services(owner)) if self.error != 0 && owner.capacity_diagnostic().is_some() => {
+                Some(owner.receive_snapshot())
+            }
+            _ => None,
+        };
+        #[cfg(not(feature = "sunfish-registry-grant-headers"))]
         display.replace_line(29, "RESTART WHEN DONE");
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some(snapshot) = rx_capacity_snapshot {
+            display.header_label(29, "RX STATE SERVICE REPLY");
+            display.header_row(29, true, &[
+                (snapshot.states, 8), (snapshot.services, 8), (snapshot.replies, 8),
+            ]);
+        } else {
+            display.replace_line(29, "RESTART WHEN DONE");
+        }
         display.flush();
     }
 

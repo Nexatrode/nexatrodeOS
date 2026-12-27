@@ -220,7 +220,11 @@ impl<K: Kernel> Router<K> {
             Ok(progress)
         });
         match result {
-            Ok(progress) => Ok(progress),
+            Ok(progress) => {
+                #[cfg(feature = "sunfish-wlan-elf-timing")]
+                owner.mark_wlan_ack_router_phase(crate::qcom_glink_qmi::wlan_receipt::DISPATCH_END);
+                Ok(progress)
+            },
             Err(error) => {
                 owner.fault();
                 Err(self.fail(Error::Owner(error)))
@@ -453,6 +457,41 @@ impl<K: Kernel> Router<K> {
     #[cfg(feature = "sunfish-wlan-elf-oack-router-turn")]
     pub fn elf_oack_turn(&self) -> Option<(u64, u64)> {
         self.elf_oack_turn
+    }
+
+    #[cfg(feature = "sunfish-tftp-wlan-mux")]
+    #[cfg(all(feature="sunfish-tftp-rx-backlog-observer",feature="sunfish-tftp-rx-yield-experiment",
+              feature="sunfish-wlan-elf-timing"))]
+    #[inline(never)]
+    pub fn wlan_ack_handoff<I: Io>(&mut self, owner: &mut Owner<I>,
+        check: &mut crate::qcom_tftp_server_check::ServerCheck,
+        firmware: &mut crate::qcom_qrtr_tftp::Server<'_>,
+    ) -> Result<bool, modem::Error> {
+        use crate::qcom_glink_qmi::wlan_receipt::handoff_count;
+        if !self.continuation || self.other != 0 || self.busy || self.error.is_some()
+            || self.pending != self.delivered || owner.pending_tftp_request().is_none() { return Ok(false); }
+        handoff_count(0);
+        let gate = owner.wlan_ack_gate(firmware)?;
+        if gate != 0 { handoff_count(gate); return Ok(false); }
+        // Never dispatch recursively. The existing continuation owns all
+        // publication, grant arbitration and interrupt rearming.
+        handoff_count(4);
+        let queued = owner.service_combined_tftp_step(check, firmware, self)?
+            == modem::TftpServiceProgress::ResponseQueued;
+        if queued { handoff_count(5); }
+        Ok(queued)
+    }
+
+    #[cfg(feature = "sunfish-tftp-wlan-mux")]
+    pub fn dispatch_queued_wlan_data<I: Io>(&mut self, owner: &mut Owner<I>) -> Result<(), Error> {
+        if self.continuation && self.other == 0 && owner.wlan_data_writer_ready() {
+            self.dispatch(owner)?;
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            owner.mark_wlan_ack_router_phase(
+                crate::qcom_glink_qmi::wlan_receipt::DispatchGap::DataReturn as usize,
+            );
+        }
+        Ok(())
     }
 
     #[cfg(feature = "sunfish-wlan-first-server-check-retry")]

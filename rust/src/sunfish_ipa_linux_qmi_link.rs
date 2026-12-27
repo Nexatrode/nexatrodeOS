@@ -17,6 +17,16 @@ pub(super) struct LinuxIpa {
     server_last: Option<PublicationId>,
     #[cfg(feature = "sunfish-ipa-independent-server-experiment")]
     server_completed: Option<LinuxIpaReceipt>,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    indication_turn_used: bool,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    burst_state: u8,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    burst_blocks: u8,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    burst_rx_packets: u16,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    burst_reuse_returns: u16,
     #[cfg(feature = "sunfish-ipa-registration-trace")]
     registration: Option<IpaRegistrationTrace>,
     #[cfg(feature = "sunfish-ipa-init-continuation")]
@@ -30,6 +40,8 @@ impl LinuxIpa {
         if self.published_indication.is_some() { return false; }
         #[cfg(feature = "sunfish-ipa-independent-server-experiment")]
         if self.server_last.is_some() || self.server_completed.is_some() { return false; }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        if self.burst_state != 0 { return false; }
         self.last.is_none() && self.completed.is_none()
     }
     pub(super) fn reset(&mut self) {
@@ -38,6 +50,10 @@ impl LinuxIpa {
         self.completed = None;
         #[cfg(feature = "sunfish-ipa-independent-server-experiment")]
         { self.server_last = None; self.server_completed = None; }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        { self.indication_turn_used = false; }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        { self.burst_state = 0; self.burst_blocks = 0; self.burst_rx_packets = 0; self.burst_reuse_returns = 0; }
         #[cfg(feature = "sunfish-ipa-registration-trace")]
         { self.registration = None; }
         #[cfg(feature = "sunfish-ipa-init-continuation")]
@@ -805,6 +821,16 @@ impl Session {
             server_last: None,
             #[cfg(feature = "sunfish-ipa-independent-server-experiment")]
             server_completed: None,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            indication_turn_used: false,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            burst_state: 0,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            burst_blocks: 0,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            burst_rx_packets: 0,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            burst_reuse_returns: 0,
             #[cfg(feature = "sunfish-ipa-registration-trace")]
             registration: None,
             #[cfg(feature = "sunfish-ipa-init-continuation")]
@@ -952,7 +978,7 @@ impl Session {
             return Err(Error::FlowBusy);
         }
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| crate::qcom_glink_qmi::no_capacity(100981))?;
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
         let reference_flow = self.remember_and_reserve_reference(
             source, destination, !cfg!(feature = "sunfish-qrtr-ipa-flow-experiment"),
@@ -1017,6 +1043,20 @@ impl Session {
             trace.publication = Some(id);
             trace.queued_at = self.intent_ack_clock.map(|clock| clock());
         }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment"))]
+        if prepared.socket() == Socket::Server && message.kind == qmi::Kind::Indication
+            && message.message_id == ipa::INIT_COMPLETE
+            && let Some(trace) = profile.init_transport.as_mut()
+            && trace.published_at.is_some() && trace.retired_at.is_some()
+            && trace.tx.flags & IND_WRITER_ARMED == 0
+        {
+            let v = &mut trace.tx;
+            v.router_at = self.intent_ack_clock.map(|clock| clock());
+            v.first_pass_at = None; v.first_fit_at = None; v.first_writer_at = None;
+            v.selected_at = None; v.gates = [0;8]; v.commands = [0;6]; v.data_kinds = [0;8];
+            v.control_ahead = 0; v.data_ahead = 0; v.target_blocked = 0;
+            v.flags |= IND_WRITER_ARMED;
+        }
         #[cfg(feature = "sunfish-ipa-init-continuation")]
         if prepared.socket() == Socket::Client && message.message_id == ipa::INIT_DRIVER {
             profile.init_transport = Some(IpaInitTransportTrace {
@@ -1065,7 +1105,7 @@ impl Session {
         // Keep the complete response held if it races the request's completion.
         if word(&rx.bytes, 16) == 1 {
             let slot = self.free_tx_slot()
-                .ok_or(Error::NoCapacity)?;
+                .ok_or_else(|| crate::qcom_glink_qmi::no_capacity(101108))?;
             stage_resume_tx(&mut self.transmit[slot], local, source);
         }
         self.receive[index].state = RxState::LinuxIpa;
@@ -1198,5 +1238,1299 @@ impl Session {
         }
         core.commit_publication(generation, prepared)
             .map_err(Error::LinuxIpa)
+    }
+}
+
+// Reuse diagnostic fields from the completed INIT transport trace. Its
+// publication ID, lifecycle times and scheduling fields remain unchanged.
+// The observer never selects a writer or changes credits or receive intents.
+#[cfg(all(
+    feature = "sunfish-registry-grant-headers",
+    feature = "sunfish-ipa-independent-server-runtime",
+    feature = "sunfish-wlan-elf-oack-queue-trace",
+    feature = "sunfish-wlan-registry-ack-trace",
+    feature = "sunfish-glink-intent-request-experiment"
+))]
+const IND_WRITER_ARMED: u32 = 1 << 30;
+#[cfg(all(
+    feature = "sunfish-registry-grant-headers",
+    feature = "sunfish-ipa-independent-server-runtime",
+    feature = "sunfish-wlan-elf-oack-queue-trace",
+    feature = "sunfish-wlan-registry-ack-trace",
+    feature = "sunfish-glink-intent-request-experiment"
+))]
+const IND_WRITER_DONE: u32 = 1 << 31;
+
+#[cfg(all(
+    feature = "sunfish-registry-grant-headers",
+    feature = "sunfish-ipa-independent-server-runtime",
+    feature = "sunfish-wlan-elf-oack-queue-trace",
+    feature = "sunfish-wlan-registry-ack-trace",
+    feature = "sunfish-glink-intent-request-experiment"
+))]
+impl Session {
+    fn indication_writer_slot(&self) -> Option<usize> {
+        let trace = self.linux_ipa.as_ref()?.init_transport.as_ref()?;
+        if trace.tx.flags & (IND_WRITER_ARMED | IND_WRITER_DONE) != IND_WRITER_ARMED {
+            return None;
+        }
+        let mut slots = self
+            .transmit
+            .iter()
+            .enumerate()
+            .filter(|(_, tx)| {
+                tx.len >= 39
+                    && tx.sent < tx.len
+                    && matches!(tx.kind, TxKind::LinuxIpa { receive: None, .. })
+                    && tx.bytes[32] == 4
+                    && u16::from_le_bytes([tx.bytes[35], tx.bytes[36]]) == ipa::INIT_COMPLETE
+            })
+            .map(|(slot, _)| slot);
+        let first = slots.next()?;
+        if slots.next().is_some() {
+            return None;
+        }
+        Some(first)
+    }
+
+    #[inline(never)]
+    pub(super) fn observe_indication_pass(&mut self, ordinary: bool) -> Option<usize> {
+        let slot = self.indication_writer_slot()?;
+        let tx = &self.transmit[slot];
+        let fit = self.remote_for_transmit(tx).is_some();
+        let ready = self.ready_remote_for_transmit(tx).is_some();
+        let count = self
+            .remote
+            .iter()
+            .flatten()
+            .filter(|i| !i.busy && i.capacity as usize >= tx.len)
+            .count() as u32;
+        let waiting = matches!(
+            self.outbound_intent_request,
+            OutboundIntentRequest::Waiting { .. }
+        );
+        #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
+        let older = self.unsent_flow_predecessor(tx);
+        #[cfg(not(feature = "sunfish-qrtr-rmtfs-flow-experiment"))]
+        let older = false;
+        let ack = self.intent_request_ack.is_some();
+        let ads = self
+            .receive
+            .iter()
+            .filter(|r| r.state == RxState::Advertising)
+            .count() as u32;
+        let done = self.receive.iter().filter(|r| r.done_pending).count() as u32;
+        let flags = u32::from(fit)
+            | (u32::from(ready) << 1)
+            | (u32::from(waiting) << 2)
+            | (u32::from(older) << 3)
+            | (u32::from(ack) << 4)
+            | (u32::from(!ordinary) << 5);
+        let first = flags | ((slot as u32).min(255) << 8) | ((tx.len as u32).min(65535) << 16);
+        let resources = count.min(255) | (ads.min(255) << 8) | (done.min(255) << 16);
+        let at = self.intent_ack_clock.map(|clock| clock());
+        let trace = &mut self.linux_ipa.as_mut()?.init_transport.as_mut()?.tx;
+        if trace.gates[0] == 0 {
+            trace.first_pass_at = at;
+            trace.data_kinds[6] = first;
+            trace.data_kinds[7] = resources;
+        }
+        if fit && trace.first_fit_at.is_none() {
+            trace.first_fit_at = at;
+        }
+        if ready && trace.first_writer_at.is_none() {
+            trace.first_writer_at = at;
+        }
+        for (v, add) in trace
+            .gates
+            .iter_mut()
+            .zip([true, !fit, !ready, older, waiting, !ordinary])
+        {
+            *v = v.saturating_add(u32::from(add));
+        }
+        Some(slot)
+    }
+
+    #[inline(never)]
+    pub(super) fn observe_indication_write(
+        &mut self,
+        slot: usize,
+        choice: &PublishSelection,
+        started: Option<u64>,
+        result: Result<(), WriteError>,
+    ) {
+        let selected = matches!(choice, PublishSelection::Data(index) if *index == slot);
+        let category = match choice {
+            PublishSelection::Advertisement => 0,
+            PublishSelection::IntentAck => 1,
+            PublishSelection::ReceiveDone => 2,
+            PublishSelection::Data(index) if *index == slot => 4,
+            PublishSelection::Data(index)
+                if matches!(self.transmit[*index].kind, TxKind::Resume) =>
+            {
+                3
+            }
+            PublishSelection::Data(_) => 4,
+            PublishSelection::IntentRequest => 5,
+            PublishSelection::Idle => return,
+        };
+        let kind = match choice {
+            PublishSelection::Data(index) if *index != slot => {
+                Some(match self.transmit[*index].kind {
+                    TxKind::Resume => 0,
+                    TxKind::Reply { route, .. } if route.service == Service::ServiceRegistry => 1,
+                    TxKind::Reply { route, .. } if route.service == Service::RemoteStorage => 2,
+                    TxKind::TftpReply { .. } => 3,
+                    TxKind::LinuxIpa { .. } => 4,
+                    _ => 5,
+                })
+            }
+            _ => None,
+        };
+        let complete =
+            selected && self.transmit[slot].sent == 0 && self.transmit[slot].len <= TX_CHUNK_BYTES;
+        let Some(trace) = self
+            .linux_ipa
+            .as_mut()
+            .and_then(|p| p.init_transport.as_mut())
+        else {
+            return;
+        };
+        let t = &mut trace.tx;
+        match result {
+            Ok(()) if selected => {
+                t.gates[6] = t.gates[6].saturating_add(1);
+                if t.selected_at.is_none() {
+                    t.selected_at = started;
+                }
+                if complete {
+                    t.flags |= IND_WRITER_DONE;
+                }
+            }
+            Ok(()) => {
+                t.commands[category] = t.commands[category].saturating_add(1);
+                if let Some(i) = kind {
+                    t.data_kinds[i] = t.data_kinds[i].saturating_add(1);
+                }
+            }
+            Err(WriteError::WouldBlock) if selected => {
+                t.control_ahead = t.control_ahead.saturating_add(1)
+            }
+            Err(WriteError::WouldBlock) => t.data_ahead = t.data_ahead.saturating_add(1),
+            Err(WriteError::Uncertain) => t.target_blocked = t.target_blocked.saturating_add(1),
+        }
+    }
+    pub(super) fn observe_indication_idle(&mut self, slot: usize) {
+        if self.indication_writer_slot() != Some(slot) {
+            return;
+        }
+        if let Some(t) = self
+            .linux_ipa
+            .as_mut()
+            .and_then(|p| p.init_transport.as_mut())
+        {
+            t.tx.gates[7] = t.tx.gates[7].saturating_add(1);
+        }
+    }
+}
+
+// This state is part of the session, not the diagnostic trace. It is reset
+// with the IPA session and consumed before entering a potentially failing I/O
+// callback. Only an already validated, queued server indication qualifies.
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl Session {
+    #[inline(never)]
+    pub(super) fn indication_borrow_candidate(&self) -> Option<(usize, usize)> {
+        let profile = self.linux_ipa.as_ref()?;
+        if profile.indication_turn_used {
+            return None;
+        }
+        let publication = profile.server_last?;
+        let peer = profile.peer?;
+        if self.control.ipa_modem_endpoint() != Some(peer) {
+            return None;
+        }
+        let source = self.router.endpoint(Service::IpaServer)?.address;
+        // Do not interleave a partially published datagram with this turn.
+        if self.transmit.iter().any(|tx| tx.sent != 0 && tx.sent < tx.len) {
+            return None;
+        }
+        let mut slots = self.transmit.iter().enumerate().filter(|(_, tx)| {
+            tx.sent == 0 && tx.len >= 39 && tx.len <= TX_CHUNK_BYTES
+                && matches!(tx.kind, TxKind::LinuxIpa { source: s, destination: d, receive: None, id }
+                    if id == publication && s == source && d == peer)
+                && tx.bytes[32] == 4
+                && u16::from_le_bytes([tx.bytes[35], tx.bytes[36]]) == ipa::INIT_COMPLETE
+        });
+        let (slot, tx) = slots.next()?;
+        if slots.next().is_some() { return None; }
+        Some((slot, self.ready_remote_for_transmit(tx)?))
+    }
+
+    #[inline(never)]
+    pub(super) fn mark_indication_borrow_attempt(&mut self) {
+        if let Some(profile) = self.linux_ipa.as_mut() {
+            profile.indication_turn_used = true;
+            // Bit 29 is observation only. No scheduling decision reads it.
+            if let Some(t) = profile.init_transport.as_mut()
+                && t.tx.flags & IND_WRITER_ARMED != 0
+            {
+                t.tx.flags |= 1 << 29;
+            }
+        }
+    }
+}
+
+// Bounded 32 x 256-byte post-driver-TX small-packet RX intent pool.
+//
+// Armed once per session after the authenticated QMI_IPA_DRIVER_INIT_COMPLETED
+// response (`0x0035`) has been published on the live transport (at ~11.037 s,
+// over 1.2 s before the post-EFS `NEW_SERVER` / `servreg` burst). It borrows
+// an idle `self.receive[..RX_SLOTS]` slot only while decoding or holding an
+// arriving `<= 256`-byte datagram, detaches accepted non-retained control and
+// TFTP packets immediately so full-size `16,384`-byte receive buffers stay
+// free for large QMI frames, and recycles detached small intents via
+// `GLINK_CMD_RX_DONE_W_REUSE` (`cmd = 14`) without delaying queued replies.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PostIpaBurstTrace {
+    pub state: u8,
+    pub blocks: u8,
+    pub attached_count: u8,
+    pub pending_count: u8,
+    pub base: u32,
+    pub available: u32,
+    pub pending: u32,
+    pub rx_packets: u32,
+    pub reuse_returns: u32,
+}
+
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl Session {
+    pub(crate) const POST_IPA_BURST_COUNT: u32 = 32;
+    pub(crate) const POST_IPA_BURST_BYTES: usize = TX_CHUNK_BYTES;
+
+    #[inline(never)]
+    pub fn arm_post_ipa_burst(&mut self, generation: u64) -> Result<bool, Error> {
+        self.check(generation)?;
+        let Some(ipa) = self.linux_ipa.as_mut() else {
+            return Ok(false);
+        };
+        if ipa.burst_state == 0 {
+            ipa.burst_state = 1;
+            self.registry_window.burst_base = 0;
+            self.post_reg_turns.burst_available = 0;
+            self.first_wrq_window.burst_pending = 0;
+            self.registry_window.early.burst_attached = 0;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    #[inline(never)]
+    pub fn arm_post_ipa_burst_for_published_server(
+        &mut self,
+        generation: u64,
+        prepared: &Prepared,
+    ) -> Result<bool, Error> {
+        self.check(generation)?;
+        let (already_armed, matches_last, completed) = {
+            let Some(ipa) = self.linux_ipa.as_ref() else {
+                return Ok(false);
+            };
+            let target = prepared.publication_id();
+            (
+                ipa.burst_state != 0,
+                ipa.server_last == Some(target),
+                ipa.server_completed.is_some(),
+            )
+        };
+        if already_armed || !matches_last {
+            return Ok(false);
+        }
+        let target = prepared.publication_id();
+        let published = completed
+            || self.transmit.iter().any(|tx| {
+                tx.len != 0
+                    && tx.sent == tx.len
+                    && matches!(tx.kind, TxKind::LinuxIpa { id, .. } if id == target)
+            });
+        if !published {
+            self.stage_post_ipa_burst_commit(target);
+            return Ok(false);
+        }
+        self.arm_post_ipa_burst(generation)
+    }
+
+    #[inline(never)]
+    pub fn post_ipa_burst_trace(&self) -> Option<PostIpaBurstTrace> {
+        let ipa = self.linux_ipa.as_ref()?;
+        let (base, available, pending, attached) = if ipa.burst_state == 2 {
+            (
+                self.registry_window.burst_base,
+                self.post_reg_turns.burst_available,
+                self.first_wrq_window.burst_pending,
+                self.registry_window.early.burst_attached,
+            )
+        } else {
+            (0, 0, 0, 0)
+        };
+        Some(PostIpaBurstTrace {
+            state: ipa.burst_state,
+            blocks: ipa.burst_blocks,
+            attached_count: attached.count_ones() as u8,
+            pending_count: pending.count_ones() as u8,
+            base,
+            available,
+            pending,
+            rx_packets: u32::from(ipa.burst_rx_packets),
+            reuse_returns: u32::from(ipa.burst_reuse_returns),
+        })
+    }
+
+    #[inline(never)]
+    pub(super) fn post_ipa_burst_ready_to_advertise(&self) -> bool {
+        let Some(ipa) = self.linux_ipa.as_ref() else {
+            return false;
+        };
+        ipa.burst_state == 1
+            && !self.quarantined
+            && self.control.started()
+            && self.intent_request_ack.is_none()
+            && self.intent_ack_backing.is_none()
+            && !self.receive.iter().any(|rx| rx.state == RxState::Advertising || rx.done_pending)
+            && !self.transmit.iter().any(|tx| tx.len != 0 && tx.sent < tx.len)
+    }
+
+    #[inline(never)]
+    pub(super) fn post_ipa_burst_return_slot(&self, urgent_only: bool) -> Option<(u8, u32)> {
+        let ipa = self.linux_ipa.as_ref()?;
+        let pending = self.first_wrq_window.burst_pending;
+        if ipa.burst_state != 2 || pending == 0 {
+            return None;
+        }
+        if urgent_only {
+            if self.post_reg_turns.burst_available.count_ones() >= 4 {
+                return None;
+            }
+            if self.transmit.iter().any(|tx| tx.sent != 0 && tx.sent < tx.len) {
+                return None;
+            }
+        }
+        let slot = pending.trailing_zeros() as u8;
+        Some((slot, self.registry_window.burst_base + u32::from(slot)))
+    }
+
+    #[inline(never)]
+    pub(super) fn note_post_ipa_burst_block(&mut self) {
+        if let Some(ipa) = self.linux_ipa.as_mut() {
+            ipa.burst_blocks = ipa.burst_blocks.saturating_add(1);
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn commit_post_ipa_burst_advertise(&mut self, base: u32, next: u32) {
+        self.next_local_intent = next;
+        self.registry_window.burst_base = base;
+        self.post_reg_turns.burst_available = u32::MAX;
+        self.first_wrq_window.burst_pending = 0;
+        self.registry_window.early.burst_attached = 0;
+        if let Some(ipa) = self.linux_ipa.as_mut() {
+            ipa.burst_state = 2;
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn commit_post_ipa_burst_return(&mut self, slot: u8) {
+        if let Some(ipa) = self.linux_ipa.as_mut()
+            && ipa.burst_state == 2
+            && slot < 32
+        {
+            let bit = 1u32 << slot;
+            self.first_wrq_window.burst_pending &= !bit;
+            self.post_reg_turns.burst_available |= bit;
+            ipa.burst_reuse_returns = ipa.burst_reuse_returns.saturating_add(1);
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn admit_post_ipa_burst_rx(
+        &mut self,
+        command: u16,
+        intent: u32,
+        chunk: usize,
+        remaining: usize,
+    ) -> Result<(), Error> {
+        let reuse_started = {
+            let Some(ipa) = self.linux_ipa.as_ref().filter(|ipa| ipa.burst_state == 2) else {
+                return Ok(());
+            };
+            ipa.burst_reuse_returns != 0
+        };
+        let base = self.registry_window.burst_base;
+        let offset = intent.wrapping_sub(base);
+        if offset >= Self::POST_IPA_BURST_COUNT {
+            return Ok(());
+        }
+        let bit = 1u32 << offset;
+        let attached = self.registry_window.early.burst_attached;
+        if (attached & bit) != 0 {
+            if let Some(rx) = self.receive[..RX_SLOTS]
+                .iter()
+                .find(|rx| rx.id == intent && rx.state != RxState::Free)
+                && command == 12
+                && rx.state == RxState::Assembling
+                && rx.remaining == chunk + remaining
+                && rx.used + chunk + remaining > Self::POST_IPA_BURST_BYTES
+            {
+                return Err(Error::FragmentLength);
+            }
+            return Ok(());
+        }
+        if (self.first_wrq_window.burst_pending & bit) != 0 {
+            return Err(Error::FragmentOrder);
+        }
+        if (self.post_reg_turns.burst_available & bit) == 0 {
+            return Err(Error::InvalidIntent);
+        }
+        if command != 9 {
+            return Err(Error::FragmentOrder);
+        }
+        if chunk + remaining > Self::POST_IPA_BURST_BYTES {
+            return Err(Error::FragmentLength);
+        }
+        let slot = self.receive[..RX_SLOTS]
+            .iter()
+            .position(|rx| rx.state == RxState::Free)
+            .ok_or_else(|| crate::qcom_glink_qmi::no_capacity(101704))?;
+        let reused_datagram_id = if reuse_started {
+            let id = self.next_local_intent;
+            let next = id.checked_add(1).ok_or(Error::IdExhausted)?;
+            self.next_local_intent = next;
+            Some(id)
+        } else {
+            None
+        };
+        self.receive[slot] = Receive {
+            state: RxState::Available,
+            id: intent,
+            reused_datagram_id,
+            ..Receive::empty()
+        };
+        self.post_reg_turns.burst_available &= !bit;
+        self.registry_window.early.burst_attached |= bit;
+        if let Some(ipa) = self.linux_ipa.as_mut() {
+            ipa.burst_rx_packets = ipa.burst_rx_packets.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    pub(super) fn finish_post_ipa_burst_rx(&mut self, intent: u32, result: &Result<Event, Error>) {
+        if result.is_err() {
+            return;
+        }
+        let Some(index) = self.receive[..RX_SLOTS]
+            .iter()
+            .position(|rx| rx.id == intent && rx.state != RxState::Free)
+        else {
+            return;
+        };
+        self.detach_post_ipa_burst_control(index);
+    }
+
+    #[inline(never)]
+    pub(super) fn detach_post_ipa_burst_control(&mut self, index: usize) {
+        if index >= RX_SLOTS {
+            return;
+        }
+        let intent = self.receive[index].id;
+        let Some(bit) = self.post_ipa_burst_attached_bit(intent) else {
+            return;
+        };
+        let rx = &self.receive[index];
+        if rx.state == RxState::Control
+            && rx.done_pending
+            && rx.context.is_none()
+            && rx.ticket.is_none()
+            && rx.server_check_wrq.is_none()
+        {
+            self.receive[index] = Receive::empty();
+            self.registry_window.early.burst_attached &= !bit;
+            self.first_wrq_window.burst_pending |= bit;
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn post_ipa_burst_attached_bit(&self, intent: u32) -> Option<u32> {
+        let _ipa = self.linux_ipa.as_ref().filter(|ipa| ipa.burst_state == 2)?;
+        let offset = intent.wrapping_sub(self.registry_window.burst_base);
+        if offset >= Self::POST_IPA_BURST_COUNT {
+            return None;
+        }
+        let bit = 1u32 << offset;
+        ((self.registry_window.early.burst_attached & bit) != 0).then_some(bit)
+    }
+
+    #[inline(never)]
+    pub(super) fn is_post_ipa_burst_control_done(&self, index: usize) -> bool {
+        if index >= RX_SLOTS {
+            return false;
+        }
+        let rx = &self.receive[index];
+        self.post_ipa_burst_attached_bit(rx.id).is_some()
+            && rx.state == RxState::Control
+            && rx.context.is_none()
+            && rx.ticket.is_none()
+    }
+
+    #[inline(never)]
+    pub(super) fn complete_post_ipa_burst_attached_done(&mut self, intent: u32, reuse: bool) {
+        let Some(bit) = self.post_ipa_burst_attached_bit(intent) else {
+            return;
+        };
+        self.registry_window.early.burst_attached &= !bit;
+        if reuse {
+            self.post_reg_turns.burst_available |= bit;
+            if let Some(ipa) = self.linux_ipa.as_mut() {
+                ipa.burst_reuse_returns = ipa.burst_reuse_returns.saturating_add(1);
+            }
+        }
+    }
+}
+
+// Immediate post-DRIVER-TX burst pool advertisement despite unready TX entries.
+//
+// `IMG_0254` proved the `32 x 256`-byte burst pool worked cleanly once advertised
+// (`STATE = 2`, `RX = 13`, `REUSE = 13`, `AVAIL = 0xFFFFFFFF`), but `BURST BASE`
+// was `0x5D` (`93`) — after `BIG ID` (`0x35` = `53`) and post-ELF `FIRST108 ID`
+// (`0x51` = `81`) — because an unstarted `Transmit` entry (`tx.sent == 0 < tx.len`,
+// awaiting peer credit or remote intent) blocked `post_ipa_burst_ready_to_advertise()`
+// across the entire `11.806 s .. 16.471 s` window after `service_post_ipa_burst`
+// armed `burst_state = 1` at `DRIVER TX` (`11,805,981 us`).
+//
+// Gating advertisement only on in-flight multi-fragment sends (`tx.sent != 0 &&
+// tx.sent < tx.len`), active grant backing/ACK, and channel liveness — while
+// placing `post_ipa_burst_ready_early()` strictly behind `Advertising`,
+// `intent_request_ack`, `done_pending`, `priority_data.or_else(|| next_transmit())`,
+// and `idle_burst_done` in `publish_next` — lets the `264`-byte
+// `CMD_RX_INTENT(count = 32, size = 256)` record publish immediately on the
+// `service_post_ipa_burst` continuation at `DRIVER TX` (`> 1.15 s` before `BIG RX`
+// and `TX3 RX`) while preserving 100% priority for all ready TX/RX/grant work.
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl Session {
+    #[inline(never)]
+    pub(super) fn post_ipa_burst_ready_early(&self) -> bool {
+        let Some(ipa) = self.linux_ipa.as_ref() else {
+            return false;
+        };
+        ipa.burst_state == 1
+            && !self.quarantined
+            && self.control.started()
+            && self.intent_request_ack.is_none()
+            && self.intent_ack_backing.is_none()
+            && !self.transmit.iter().any(|tx| tx.sent != 0 && tx.sent < tx.len)
+    }
+}
+
+// One-shot priority turn for post-IPA burst RX advertisement.
+//
+// `IMG_0255` (`POST IPA BURST EARLY`) proved that relaxing `post_ipa_burst_ready_early()`
+// alone still left `BURST BASE = 0x5E` (`94`, after `BIG ID = 0x32 = 50` and post-ELF
+// `FIRST108 ID = 0x51 = 81`, with `BLOCKS = 0`): at `DRIVER TX` (`11,059,219 us`),
+// `DRV WATCH RX = 112` bytes were already unread in the RX FIFO, followed non-stop by
+// `27` `NEW_SERVER` announcements, `17` `CMD_RX_INTENT_REQ` grants, `2` `DEL_CLIENT`s,
+// and `7` `DATA` packets (`11.059 s .. 17.244 s`), so `publish_inner` always matched
+// an earlier `Advertise`, `IntentAck`, `Done`, `Data`, or `OutboundIntentRequest`
+// branch before ever reaching the idle tail at `post_ipa_burst_ready_early()`.
+//
+// `post_ipa_burst_ready_priority()` grants `BurstAdvertise` (`count = 32, size = 256`)
+// at most one unblocked priority writer turn (`ipa.burst_state == 1 && ipa.burst_blocks == 0`)
+// ahead of ordinary `Advertising`, `Done`, `Data`, and `OutboundIntentRequest` work
+// while strictly preserving all protected `RX_DONE` turns, `prime_target`, `reserve`,
+// active grant backing/ACK pairs (`intent_request_ack`, `intent_ack_backing`,
+// `locator_pending`, `full_locator_pending`), and in-flight multi-fragment sends.
+// If the FIFO blocks that one attempt (`burst_blocks > 0`), priority immediately
+// yields back to `post_ipa_burst_ready_early()` at the idle tail.
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl Session {
+    #[inline(never)]
+    pub(super) fn post_ipa_burst_ready_priority(&self) -> bool {
+        let Some(ipa) = self.linux_ipa.as_ref() else {
+            return false;
+        };
+        ipa.burst_state == 1
+            && ipa.burst_blocks == 0
+            && !self.quarantined
+            && self.control.started()
+            && self.intent_request_ack.is_none()
+            && self.intent_ack_backing.is_none()
+            && self.locator_pending.is_none()
+            && self.full_locator_pending.is_none()
+            && !self.transmit.iter().any(|tx| tx.sent != 0 && tx.sent < tx.len)
+    }
+}
+
+// Inline `DRIVER_INIT_COMPLETE` (`0x0035`) commit arming for the post-IPA burst RX pool.
+//
+// `IMG_0256` (`POST IPA BURST PRIORITY`) validated `post_ipa_burst_ready_priority()` once
+// armed (`BLOCKS = 0`, `BURST BASE = 0x51 = 81`, `RX = 25`, `REUSE = 25`, `ELF FREE AT = 6`,
+// absorbing post-ELF `FIRST108` `/readwrite/mcfg.tmp` RRQ on `ID = 0x52 = 82`). However,
+// `BURST BASE` remained `81` (`> BIG ID = 50`) and `PRE RETURN` still recorded all `17`
+// grants + `27` `NEW_SERVER`s because `service_post_ipa_burst` ran while `0x0035` was only
+// queued (`tx.sent == 0 < tx.len`), returned `Ok(false)`, and was not reached again until
+// `~16.478 s` after nested `Owner::work` dispatches inside `service_owner` had already
+// committed `DRIVER TX` (`10,982,479 us`) and drained the entire `5.50 s` post-IPA storm.
+//
+// When `arm_post_ipa_burst_for_published_server` observes the authenticated server
+// `DRIVER_INIT_COMPLETE` (`0x0035`) response queued in `self.transmit` (`tx.sent < tx.len`),
+// `stage_post_ipa_burst_commit` marks `ipa.burst_state = 3`. On the exact `Commit::Data`
+// write that completes the final byte of that `server_last` `0x0035` response,
+// `note_post_ipa_burst_driver_commit` transitions `ipa.burst_state` from `3` to `1` inline,
+// allowing Pass 1 of the same `Owner::work` turn (`~10.985 s`, `> 1.2 s` before `BIG RX`
+// and `TX3 RX`) to publish `BurstAdvertise` (`count = 32, size = 256`) immediately.
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl Session {
+    #[inline(never)]
+    pub(super) fn stage_post_ipa_burst_commit(&mut self, target: PublicationId) {
+        let Some(server) = self.router.endpoint(Service::IpaServer).map(|ep| ep.address) else {
+            return;
+        };
+        let queued = self.transmit.iter().any(|tx| {
+            tx.len >= 39
+                && tx.sent < tx.len
+                && tx.bytes[32] == 2
+                && u16::from_le_bytes([tx.bytes[35], tx.bytes[36]]) == ipa::DRIVER_INIT_COMPLETE
+                && matches!(
+                    tx.kind,
+                    TxKind::LinuxIpa {
+                        source,
+                        receive: Some(_),
+                        id,
+                        ..
+                    } if source == server && id == target
+                )
+        });
+        if !queued {
+            return;
+        }
+        if let Some(ipa) = self.linux_ipa.as_mut()
+            && ipa.burst_state == 0
+            && ipa.server_last == Some(target)
+        {
+            ipa.burst_state = 3;
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn note_post_ipa_burst_driver_commit(&mut self, index: usize) {
+        let Some(server) = self.router.endpoint(Service::IpaServer).map(|ep| ep.address) else {
+            return;
+        };
+        let tx = &self.transmit[index];
+        let (source, id) = match tx.kind {
+            TxKind::LinuxIpa {
+                source,
+                receive: Some(_),
+                id,
+                ..
+            } => (source, id),
+            _ => return,
+        };
+        if source != server
+            || tx.sent != tx.len
+            || tx.len < 39
+            || tx.bytes[32] != 2
+            || u16::from_le_bytes([tx.bytes[35], tx.bytes[36]]) != ipa::DRIVER_INIT_COMPLETE
+        {
+            return;
+        }
+        if let Some(ipa) = self.linux_ipa.as_mut()
+            && ipa.burst_state == 3
+            && ipa.server_last == Some(id)
+        {
+            ipa.burst_state = 1;
+            self.registry_window.burst_base = 0;
+            self.post_reg_turns.burst_available = 0;
+            self.first_wrq_window.burst_pending = 0;
+            self.registry_window.early.burst_attached = 0;
+        }
+    }
+}
+
+// Saturated `RX_SLOTS` admission for the `32 x 256`-byte post-IPA burst RX pool.
+//
+// `IMG_0257` (`POST IPA BURST COMMIT`) proved inline `DRIVER_INIT_COMPLETE` (`0x0035`)
+// commit arming fired on the target pass (`BURST STATE = 2`, `BURST BASE = 0x2D = 45`,
+// `~1.2 s` ahead of `BIG RX`), committed `BurstAdvertise(count = 32, size = 256)` after
+// `ADD = 1` and `GRANT = 1`, and saw MPSS advance `tx_tail` past `DRIVER TX` (`left = 0`,
+// `peer_tail = 11,047,788 us`). However, on the `11,047,788 us` IRQ pass, MPSS best-fit
+// selected `0x2D` (`256 < 4096`) while `maintain_receives` had refilled the freed `ADD = 1`
+// slot back to `RxState::Available` (`RECEIVE_TARGET = 2`) and `6` slots of
+// `self.receive[..RX_SLOTS]` (`8` total) were simultaneously held by `DRIVER_INIT_COMPLETE`
+// plus concurrent RMTFS / Deferred QMI requests — leaving `0` `RxState::Free` slots in
+// `self.receive[..RX_SLOTS]` and failing `admit_post_ipa_burst_rx` with `Error::NoCapacity`
+// (`RUNTIME ERROR = 0x73`, `BURST AVAIL = 0xFFFFFFFF`, `BURST RX = 0`).
+//
+// When a valid first-fragment (`cmd = 9`, `<= 256`B) burst packet arrives and all `8`
+// `self.receive[..RX_SLOTS]` entries are non-`Free`:
+// 1. If a wire-detached `Request | ReplyQueued` entry (`!rx.done_pending`, no attached burst
+//    intent) sits in `0..RX_SLOTS` and a spare slot in `RX_SLOTS..REQUEST_SLOTS` is `Free`,
+//    relocate that wire-detached entry into the spare slot (`swap_receive_slots_for_burst`),
+//    freeing a real `0..RX_SLOTS` slot; `reclaim_non_registry_spare_before_early_release`
+//    moves any non-`ServiceRegistry` spare back when `0..RX_SLOTS` has free space so `TX3`
+//    and `TX4` keep priority on `RX_SLOTS..REQUEST_SLOTS`.
+// 2. Otherwise, for a complete single-fragment (`remaining == 0`) burst packet, temporarily
+//    borrow an idle non-reused `RxState::Available` slot on the stack during `receive_data`
+//    and restore that `RxState::Available` slot immediately once `finish_post_ipa_burst_rx`
+//    detaches a non-retained `Control` packet (`NEW_SERVER`, `DEL_CLIENT`, `DEL_SERVER`,
+//    `RESUME_TX`, `Ignored`) into `burst_pending`, adding `0` bytes to `Session`.
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+#[derive(Clone, Copy)]
+pub(super) struct BorrowedAvailableReceive {
+    slot: usize,
+    id: u32,
+    #[cfg(feature = "sunfish-glink-announcement-reuse")]
+    announcement_reuse: bool,
+    locator_ad: u8,
+    #[cfg(feature = "sunfish-wlan-first-wrq-reuse")]
+    reused_datagram_id: Option<u32>,
+}
+
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl BorrowedAvailableReceive {
+    fn into_receive(self) -> Receive {
+        Receive {
+            state: RxState::Available,
+            id: self.id,
+            #[cfg(feature = "sunfish-glink-announcement-reuse")]
+            announcement_reuse: self.announcement_reuse,
+            locator_ad: self.locator_ad,
+            #[cfg(feature = "sunfish-wlan-first-wrq-reuse")]
+            reused_datagram_id: self.reused_datagram_id,
+            ..Receive::empty()
+        }
+    }
+}
+
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl Session {
+    #[inline(never)]
+    pub(super) fn swap_receive_slots_for_burst(&mut self, a: usize, b: usize) {
+        if a == b {
+            return;
+        }
+        self.receive.swap(a, b);
+        for tx in &mut self.transmit {
+            match &mut tx.kind {
+                TxKind::Reply { receive, .. } => {
+                    if *receive == a {
+                        *receive = b;
+                    } else if *receive == b {
+                        *receive = a;
+                    }
+                }
+                #[cfg(feature = "sunfish-linux-ipa-qmi")]
+                TxKind::LinuxIpa {
+                    receive: Some(receive),
+                    ..
+                } => {
+                    if *receive == a {
+                        *receive = b;
+                    } else if *receive == b {
+                        *receive = a;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn reclaim_non_registry_spare_before_early_release(&mut self, index: usize) {
+        if index >= RX_SLOTS
+            || !matches!(self.receive[index].state, RxState::Request | RxState::ReplyQueued)
+            || !self.receive[index]
+                .context
+                .is_some_and(|context| context.service == Service::ServiceRegistry)
+        {
+            return;
+        }
+        if (RX_SLOTS..REQUEST_SLOTS).any(|slot| self.receive[slot].state == RxState::Free) {
+            return;
+        }
+        let Some(spare) = (RX_SLOTS..REQUEST_SLOTS).find(|&slot| {
+            !self.receive[slot].done_pending
+                && matches!(self.receive[slot].state, RxState::Request | RxState::ReplyQueued)
+                && self.receive[slot]
+                    .context
+                    .is_none_or(|context| context.service != Service::ServiceRegistry)
+        }) else {
+            return;
+        };
+        let Some(free_rx) = (0..RX_SLOTS).find(|&slot| self.receive[slot].state == RxState::Free)
+        else {
+            return;
+        };
+        self.swap_receive_slots_for_burst(spare, free_rx);
+    }
+
+    #[inline(never)]
+    pub(super) fn prepare_post_ipa_burst_rx_capacity(
+        &mut self,
+        command: u16,
+        intent: u32,
+        record: &[u8],
+    ) -> Result<Option<BorrowedAvailableReceive>, Error> {
+        if command != 9 || !self.linux_ipa.as_ref().is_some_and(|ipa| ipa.burst_state == 2) {
+            return Ok(None);
+        }
+        if record.len() < 16 {
+            return Ok(None);
+        }
+        let chunk = word(record, 8) as usize;
+        let remaining = word(record, 12) as usize;
+        if chunk == 0
+            || chunk > MAX_DATAGRAM_BYTES
+            || remaining > MAX_DATAGRAM_BYTES
+            || chunk + remaining > Self::POST_IPA_BURST_BYTES
+            || record.len() != align(16 + chunk, 8)
+        {
+            return Ok(None);
+        }
+        let offset = intent.wrapping_sub(self.registry_window.burst_base);
+        if offset >= Self::POST_IPA_BURST_COUNT {
+            return Ok(None);
+        }
+        let bit = 1u32 << offset;
+        if (self.registry_window.early.burst_attached & bit) != 0
+            || (self.first_wrq_window.burst_pending & bit) != 0
+            || (self.post_reg_turns.burst_available & bit) == 0
+        {
+            return Ok(None);
+        }
+        if self.receive[..RX_SLOTS]
+            .iter()
+            .any(|rx| rx.state == RxState::Free)
+        {
+            return Ok(None);
+        }
+        if let Some(spare) =
+            (RX_SLOTS..REQUEST_SLOTS).find(|&slot| self.receive[slot].state == RxState::Free)
+            && let Some(slot) = (0..RX_SLOTS).find(|&i| {
+                let rx = &self.receive[i];
+                #[cfg(feature = "sunfish-tftp-oack-slot-follow")]
+                let unfollowed = self.oack_slot_follow.is_none_or(|t| t.slot != i);
+                #[cfg(not(feature = "sunfish-tftp-oack-slot-follow"))]
+                let unfollowed = true;
+                !rx.done_pending
+                    && matches!(rx.state, RxState::Request | RxState::ReplyQueued)
+                    && self.post_ipa_burst_attached_bit(rx.id).is_none()
+                    && unfollowed
+            })
+        {
+            self.swap_receive_slots_for_burst(slot, spare);
+            return Ok(None);
+        }
+        if remaining != 0 {
+            return Ok(None);
+        }
+        let candidate = (0..RX_SLOTS)
+            .find(|&i| {
+                let rx = &self.receive[i];
+                #[cfg(feature = "sunfish-glink-announcement-reuse")]
+                let not_reused_backing =
+                    self.intent_ack_reused != Some(rx.id) && !rx.announcement_reuse;
+                #[cfg(not(feature = "sunfish-glink-announcement-reuse"))]
+                let not_reused_backing = true;
+                #[cfg(feature = "sunfish-tftp-oack-slot-follow")]
+                let unfollowed = self.oack_slot_follow.is_none_or(|t| t.slot != i);
+                #[cfg(not(feature = "sunfish-tftp-oack-slot-follow"))]
+                let unfollowed = true;
+                rx.state == RxState::Available
+                    && self.locator_pending.is_none_or(|g| g.returned != rx.id)
+                    && self.full_locator_pending.is_none_or(|g| g.returned != rx.id)
+                    && not_reused_backing
+                    && unfollowed
+            })
+            .or_else(|| {
+                (0..RX_SLOTS).find(|&i| {
+                    let rx = &self.receive[i];
+                    #[cfg(feature = "sunfish-glink-announcement-reuse")]
+                    let not_ack_reused = self.intent_ack_reused != Some(rx.id);
+                    #[cfg(not(feature = "sunfish-glink-announcement-reuse"))]
+                    let not_ack_reused = true;
+                    #[cfg(feature = "sunfish-tftp-oack-slot-follow")]
+                    let unfollowed = self.oack_slot_follow.is_none_or(|t| t.slot != i);
+                    #[cfg(not(feature = "sunfish-tftp-oack-slot-follow"))]
+                    let unfollowed = true;
+                    rx.state == RxState::Available
+                        && self.locator_pending.is_none_or(|g| g.returned != rx.id)
+                        && self.full_locator_pending.is_none_or(|g| g.returned != rx.id)
+                        && not_ack_reused
+                        && unfollowed
+                })
+            });
+        let Some(slot) = candidate else {
+            return Ok(None);
+        };
+        let rx = &self.receive[slot];
+        let saved = BorrowedAvailableReceive {
+            slot,
+            id: rx.id,
+            #[cfg(feature = "sunfish-glink-announcement-reuse")]
+            announcement_reuse: rx.announcement_reuse,
+            locator_ad: rx.locator_ad,
+            #[cfg(feature = "sunfish-wlan-first-wrq-reuse")]
+            reused_datagram_id: rx.reused_datagram_id,
+        };
+        self.receive[slot] = Receive::empty();
+        Ok(Some(saved))
+    }
+
+    #[inline(never)]
+    pub(super) fn complete_post_ipa_burst_rx_capacity(
+        &mut self,
+        result: Result<Event, Error>,
+        borrowed: Option<BorrowedAvailableReceive>,
+    ) -> Result<Event, Error> {
+        let Some(saved) = borrowed else {
+            return result;
+        };
+        if self.receive[saved.slot].state == RxState::Free {
+            self.receive[saved.slot] = saved.into_receive();
+            return result;
+        }
+        if result.is_ok() {
+            if let Some(free_rx) =
+                (0..RX_SLOTS).find(|&i| self.receive[i].state == RxState::Free)
+            {
+                self.receive[free_rx] = saved.into_receive();
+                return result;
+            }
+            self.quarantined = true;
+            return Err(crate::qcom_glink_qmi::no_capacity(102211));
+        }
+        result
+    }
+}
+
+// Repeatable post-grant `OutboundIntentRequest` for `0x5100..=0x51ff` firmware
+// TFTP transfers (`wlanmdsp.mbn`) and atomic firmware `DEL_CLIENT` close handoff.
+//
+// `IMG_0271` (`POST IPA BURST CAPACITY`) cleared the post-IPA burst wall on
+// physical Pixel 4a hardware (`BURST STATE = 2`, `BURST BASE = 0x2D < BIG ID = 0x4D`,
+// `PRE RETURN GRANT = 1`, `IPA COMPLETE = 1`, `ELF DONE - ELF RX = 1,641,756 us`,
+// `WLAN NAME RX = 2`, `WLAN RRQ RX = 2`). `WLAN RRQ #1` (`TFTP_STAT` size probe for
+// `/readonly/firmware/image/wlanmdsp.mbn`, `3,751,004` bytes) completed cleanly on
+// MPSS's small reusable remote intents, and `WLAN RRQ #2` (`TFTP_GET`) negotiated
+// `block_size = 4060` (`tx.len = 4096`), sent `OACK`, received `ACK(0)`, and queued
+// `DATA(1)` (`4,096` bytes).
+//
+// Two linked bugs then halted `WLAN RRQ #2` with `RUNTIME ERROR = 0x73` on Burst
+// Packet `#39` (`BURST RX = 39`, `BURST ATTACHED = 1`, `BURST REUSE = 19`):
+// 1. `Session.outbound_intent_request` latched permanently at
+//    `OutboundIntentRequest::Done { granted: true, .. }` after `ELF` (`ELF HOST = 7`),
+//    so `DATA(1)` (`4,096` bytes, exceeding MPSS's `128`/`256`B reusable intents)
+//    never issued `CMD_RX_INTENT_REQ(4096)` and stalled at `sent = 0` until MPSS's
+//    TFTP client timed out, sent `OP_ERROR`, and closed its QRTR client (`DEL_CLIENT`).
+// 2. When `firmware.receive(OP_ERROR)` closed the transfer (`owner_busy = false`)
+//    while `Session.transmit` still held `TxKind::TftpReply` on `0x5100..=0x51ff`
+//    (`tx_busy = true`), `receive_qrtr_control` bypassed `if owner_busy` and faulted
+//    with `Err(control::Error::ClientGone)` (`0x73`). Likewise, back-to-back
+//    `[OP_ERROR / final OP_ACK, DEL_CLIENT]` bursts or a published final reply still
+//    awaiting `CMD_RX_DONE` must fence and retire cleanly without faulting.
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+impl Session {
+    #[inline(never)]
+    pub(super) fn clear_orphaned_granted_intent_wait(&mut self) {
+        if let OutboundIntentRequest::Waiting {
+            size,
+            granted: true,
+        } = self.outbound_intent_request
+        {
+            let any_unfit = self
+                .transmit
+                .iter()
+                .any(|tx| tx.len != 0 && tx.sent < tx.len && self.remote_for_transmit(tx).is_none());
+            if !any_unfit {
+                self.outbound_intent_request = OutboundIntentRequest::Done {
+                    size,
+                    granted: true,
+                };
+            }
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn rearm_firmware_tftp_intent_request(&mut self, eligible_pass: bool) {
+        if !eligible_pass
+            || !matches!(
+                self.outbound_intent_request,
+                OutboundIntentRequest::Done { granted: true, .. }
+            )
+            || self.next_transmit().is_some()
+            || self.intent_request_ack.is_some()
+            || self.post_ipa_burst_ready_priority()
+            || self.receive.iter().any(|rx| rx.state == RxState::Advertising)
+        {
+            return;
+        }
+        let Some(tx) = self.transmit.iter().find(|tx| {
+            #[cfg(feature = "sunfish-ipa-before-first-oack")]
+            if self.holds_first_oack(tx) {
+                return false;
+            }
+            tx.len != 0 && tx.sent < tx.len
+        }) else {
+            return;
+        };
+        if matches!(
+            tx.kind,
+            TxKind::TftpReply { source, .. } if (0x5100..=0x51ff).contains(&source.port)
+        ) && self.remote_for_transmit(tx).is_none()
+        {
+            self.outbound_intent_request = OutboundIntentRequest::Idle;
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn is_firmware_tftp_rx(&self, rx: &Receive) -> bool {
+        if rx.used < 34 || word(&rx.bytes, 4) != 1 || word(&rx.bytes, 24) != self.config.local_node {
+            return false;
+        }
+        if 32usize
+            .checked_add(word(&rx.bytes, 20) as usize)
+            .filter(|&n| n <= rx.used)
+            .is_none()
+        {
+            return false;
+        }
+        let dst_port = word(&rx.bytes, 28);
+        (0x5100..=0x51ff).contains(&dst_port)
+    }
+
+    #[inline(never)]
+    pub(super) fn is_closable_firmware_peer_rx(&self, rx: &Receive) -> bool {
+        rx.context.is_none()
+            && rx.ticket.is_none()
+            && (rx.state == RxState::Control
+                || (matches!(rx.state, RxState::Tftp | RxState::Deferred)
+                    && self.is_firmware_tftp_rx(rx)))
+    }
+
+    #[inline(never)]
+    pub(super) fn hold_deferred_firmware_close(&mut self, peer: Address, closing: usize) -> bool {
+        let has_deferred_fw = self.receive.iter().enumerate().any(|(i, rx)| {
+            i != closing
+                && rx.state == RxState::Deferred
+                && rx.used >= 32
+                && word(&rx.bytes, 8) == peer.node
+                && word(&rx.bytes, 12) == peer.port
+                && self.is_firmware_tftp_rx(rx)
+        });
+        if !has_deferred_fw {
+            return false;
+        }
+        let other_rx = self.receive.iter().enumerate().any(|(i, rx)| {
+            i != closing
+                && rx.used >= 32
+                && word(&rx.bytes, 8) == peer.node
+                && word(&rx.bytes, 12) == peer.port
+                && !matches!(rx.state, RxState::Free | RxState::Advertising | RxState::Available)
+                && !self.is_closable_firmware_peer_rx(rx)
+        });
+        let other_tx = self.transmit.iter().any(|tx| {
+            tx.len != 0
+                && tx.kind.qrtr_addresses().is_some_and(|(_, to)| to == peer)
+                && (!matches!(
+                    tx.kind,
+                    TxKind::TftpReply { source, .. } if (0x5100..=0x51ff).contains(&source.port)
+                ) || tx.glink_done
+                    || !((tx.sent == 0 && tx.remote_slot.is_none()) || tx.sent == tx.len))
+        });
+        if !other_rx && !other_tx {
+            self.pending_firmware_close = Some((peer, closing));
+            return true;
+        }
+        false
+    }
+
+    #[inline(never)]
+    pub(super) fn reconcile_closed_firmware_peers(
+        &mut self,
+        next_peers: &[Option<Address>; TFTP_OWNER_PEER_SLOTS],
+    ) {
+        let prev = self.tftp_firmware_peers;
+        for peer in prev.into_iter().flatten() {
+            if next_peers.contains(&Some(peer)) {
+                continue;
+            }
+            for index in 0..self.transmit.len() {
+                let (is_target, source, destination, unpublished, published) = {
+                    let tx = &self.transmit[index];
+                    match tx.kind {
+                        TxKind::TftpReply { source, destination }
+                            if tx.len != 0
+                                && destination == peer
+                                && (0x5100..=0x51ff).contains(&source.port) =>
+                        {
+                            (
+                                true,
+                                source,
+                                destination,
+                                tx.sent == 0 && tx.remote_slot.is_none() && !tx.glink_done,
+                                tx.sent == tx.len && tx.remote_slot.is_some() && !tx.glink_done,
+                            )
+                        }
+                        _ => (false, peer, peer, false, false),
+                    }
+                };
+                if !is_target {
+                    continue;
+                }
+                if unpublished {
+                    let cancelled = self.transmit[index]
+                        .reference_flow
+                        .as_ref()
+                        .is_some_and(|token| self.rmtfs_reference_flows.fail_unpublished(token).is_ok());
+                    if cancelled {
+                        self.transmit[index] = Transmit::empty();
+                        #[cfg(feature = "sunfish-elf-tx-slots")]
+                        self.observe_elf_tx_freed(index, 3);
+                        self.forget_qrtr_flow_if_idle(source, destination);
+                    }
+                } else if published {
+                    self.transmit[index].firmware_closed = true;
+                }
+            }
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn retire_held_firmware_peer_receives(
+        &mut self,
+        peer: Address,
+        closing: usize,
+    ) -> Result<(), Error> {
+        for (i, rx) in self.receive.iter().enumerate() {
+            if i == closing
+                || rx.used < 32
+                || word(&rx.bytes, 8) != peer.node
+                || word(&rx.bytes, 12) != peer.port
+                || matches!(rx.state, RxState::Free | RxState::Advertising | RxState::Available)
+            {
+                continue;
+            }
+            if !self.is_closable_firmware_peer_rx(rx) {
+                return Err(Error::FlowBusy);
+            }
+        }
+        for i in 0..self.receive.len() {
+            if i == closing
+                || self.receive[i].used < 32
+                || word(&self.receive[i].bytes, 8) != peer.node
+                || word(&self.receive[i].bytes, 12) != peer.port
+            {
+                continue;
+            }
+            if matches!(self.receive[i].state, RxState::Tftp | RxState::Deferred) {
+                self.receive[i].state = RxState::Control;
+                self.receive[i].done_pending = true;
+                self.detach_post_ipa_burst_control(i);
+            }
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    pub(super) fn try_firmware_del_client_handoff(
+        &mut self,
+        peer: Address,
+        closing: usize,
+        len: usize,
+    ) -> Result<Option<Event>, Error> {
+        let owner_busy = self.tftp_firmware_peers.contains(&Some(peer));
+        let tx_busy = self.transmit.iter().any(|tx| {
+            tx.len != 0
+                && matches!(
+                    tx.kind,
+                    TxKind::TftpReply { source, destination }
+                        if destination == peer && (0x5100..=0x51ff).contains(&source.port)
+                )
+        });
+        if owner_busy {
+            let other_rx = self.receive.iter().enumerate().any(|(i, rx)| {
+                i != closing
+                    && rx.used >= 32
+                    && word(&rx.bytes, 8) == peer.node
+                    && word(&rx.bytes, 12) == peer.port
+                    && !matches!(rx.state, RxState::Free | RxState::Advertising | RxState::Available)
+                    && !self.is_closable_firmware_peer_rx(rx)
+            });
+            let other_tx = self.transmit.iter().any(|tx| {
+                tx.len != 0
+                    && tx.kind.qrtr_addresses().is_some_and(|(_, to)| to == peer)
+                    && (!matches!(
+                        tx.kind,
+                        TxKind::TftpReply { source, .. } if (0x5100..=0x51ff).contains(&source.port)
+                    ) || tx.glink_done
+                        || !((tx.sent == 0 && tx.remote_slot.is_none()) || tx.sent == tx.len))
+            });
+            if !other_rx && !other_tx {
+                self.pending_firmware_close = Some((peer, closing));
+                return Ok(Some(Event::FirmwareClosePending { peer }));
+            }
+            return Ok(None);
+        }
+        if !tx_busy {
+            return Ok(None);
+        }
+        let other_rx = self.receive.iter().enumerate().any(|(i, rx)| {
+            i != closing
+                && rx.used >= 32
+                && word(&rx.bytes, 8) == peer.node
+                && word(&rx.bytes, 12) == peer.port
+                && !matches!(rx.state, RxState::Free | RxState::Advertising | RxState::Available)
+                && !(rx.state == RxState::Control && rx.context.is_none() && rx.ticket.is_none())
+        });
+        let all_closed_published = !other_rx
+            && !self.retired_rmtfs_peers.contains(&Some(peer))
+            && self
+                .transmit
+                .iter()
+                .filter(|tx| tx.len != 0 && tx.kind.qrtr_addresses().is_some_and(|(_, to)| to == peer))
+                .all(|tx| {
+                    matches!(
+                        tx.kind,
+                        TxKind::TftpReply { source, .. } if (0x5100..=0x51ff).contains(&source.port)
+                    ) && tx.firmware_closed
+                        && tx.sent == tx.len
+                        && tx.remote_slot.is_some()
+                        && !tx.glink_done
+                });
+        if !all_closed_published {
+            return Ok(None);
+        }
+        let Some(tombstone) = self.retired_rmtfs_peers.iter().position(Option::is_none) else {
+            self.quarantined = true;
+            return Err(crate::qcom_glink_qmi::no_capacity(102516));
+        };
+        let event = match self.control.receive(&self.receive[closing].bytes[..len]) {
+            Ok(event) => event,
+            Err(error @ control::Error::PeerGone) => {
+                self.quarantined = true;
+                return Err(error.into());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if event != control::Event::ClientRemoved(peer.port) {
+            self.quarantined = true;
+            return Err(Error::InvalidHandle);
+        }
+        self.observe_client_control(event)?;
+        self.retired_rmtfs_peers[tombstone] = Some(peer);
+        self.receive[closing].state = RxState::Control;
+        self.receive[closing].done_pending = true;
+        Ok(Some(Event::QrtrControl(event)))
     }
 }

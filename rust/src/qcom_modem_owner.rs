@@ -543,8 +543,136 @@ pub struct ServiceRegistryTrace {
     pub last_total_domains: u32,
 }
 
+#[cfg(all(test, feature = "sunfish-wlan-elf-timing"))]
+std::thread_local! {
+    static ELF_FIRST_DISABLED: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+/// Test-only: exercise the TX4-before-ELF fallback on the calling thread.
+#[cfg(all(test, feature = "sunfish-wlan-elf-timing"))]
+pub fn test_disable_elf_first() { ELF_FIRST_DISABLED.with(|d| d.set(true)); }
+/// Longest wait for the ELF lookup after `tms/servreg` arrives. `rmtfs_event_clock`
+/// is `cntpct_el0` (19.2 MHz on sunfish), so this is 0.8 s in counter ticks.
+#[cfg(feature = "sunfish-wlan-registry-txn4-timing")]
+const TXN4_ELF_HOLD_US: u64 = 15_360_000;
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+fn elf_first_enabled() -> bool {
+    #[cfg(test)]
+    { !ELF_FIRST_DISABLED.with(|d| d.get()) }
+    #[cfg(not(test))]
+    { true }
+}
+
 /// Fixed payload-free trace for the raw QRTR TFTP observer. It records only
 /// parsed request metadata; it never retains a QRTR or TFTP DATA payload.
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+static WLAN_TFTP_DIAG: [core::sync::atomic::AtomicU32; 6] = [
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+];
+/// Repeated-ACK handling: resends<<16 | repeats held back, ACKs<<16 | last
+/// DATA block, then transmit flags and peer intents at the first repeat and now.
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+static WLAN_TFTP_REPEAT: [core::sync::atomic::AtomicU32; 4] = [
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+];
+/// Writer outcomes since the first unfinished firmware transmit last moved:
+/// progress word, blocked silent<<16 | blocked with notice, published<<16 |
+/// idle or awaiting intent, GLINK IRQs<<16 | owner passes.
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+static WLAN_TFTP_STALL: [core::sync::atomic::AtomicU32; 4] = [
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+];
+/// Stall state latched at each held repeated ACK until the writer is
+/// quarantined: progress, intent request, why, FIFO, transmit flags, intents.
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+static WLAN_TFTP_SNAP: [core::sync::atomic::AtomicU32; 6] = [
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+    core::sync::atomic::AtomicU32::new(u32::MAX),
+];
+/// Firmware DATA timing for the block after the newest accepted ACK, then the
+/// one before: ACK time (low 32 bits), then microseconds after it until the
+/// reply was queued, its first and last GLINK fragment, GLINK completion, and
+/// the first repeated ACK. `u32::MAX` means not seen.
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+static WLAN_TFTP_TIMING_ROUTE: [core::sync::atomic::AtomicU32; 2] =
+    [const { core::sync::atomic::AtomicU32::new(u32::MAX) }; 2];
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+static WLAN_TFTP_TIMES: [[core::sync::atomic::AtomicU32; 6]; 2] = [
+    [const { core::sync::atomic::AtomicU32::new(u32::MAX) }; 6],
+    [const { core::sync::atomic::AtomicU32::new(u32::MAX) }; 6],
+];
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+static WLAN_TFTP_TRANSPORT: [core::sync::atomic::AtomicU32; 2] = [
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+];
+/// Most fragments one writer turn continued (all time)<<16 | continued
+/// publications, then for the current block since its first fragment: ticks
+/// inside owner work, and owner work calls<<16 | writer passes.
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+static WLAN_TFTP_BURST: [core::sync::atomic::AtomicU32; 3] = [
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+];
+/// Bound on fragments continued after the first in one writer turn; a 4064-byte
+/// firmware DATA record is 16 GLINK fragments.
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+const WLAN_TFTP_BLOCK_FRAGMENTS: u32 = 24;
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+fn add_wlan_tftp_burst(slot: usize, amount: u32) {
+    use core::sync::atomic::Ordering::Relaxed;
+    let value = WLAN_TFTP_BURST[slot].load(Relaxed);
+    WLAN_TFTP_BURST[slot].store(value.saturating_add(amount), Relaxed);
+}
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+fn mark_wlan_tftp_time(index: usize, now: Option<u64>) {
+    use core::sync::atomic::Ordering::Relaxed;
+    let base = WLAN_TFTP_TIMES[0][0].load(Relaxed);
+    if let Some(now) = now && base != u32::MAX && WLAN_TFTP_TIMES[0][index].load(Relaxed) == u32::MAX {
+        WLAN_TFTP_TIMES[0][index].store((now as u32).wrapping_sub(base).min(u32::MAX - 1), Relaxed);
+    }
+}
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+pub(crate) fn mark_wlan_data_boundary(
+    index: usize, source: u32, peer: u32, payload: &[u8], now: Option<u64>,
+) {
+    use core::sync::atomic::Ordering::Relaxed;
+    let Some([0, 3, hi, lo]) = payload.get(..4).and_then(|prefix| <[u8; 4]>::try_from(prefix).ok())
+    else { return; };
+    if !(0x5100..=0x51ff).contains(&source)
+        || WLAN_TFTP_TIMING_ROUTE[0].load(Relaxed) != source
+        || WLAN_TFTP_TIMING_ROUTE[1].load(Relaxed) != peer
+        || WLAN_TFTP_REPEAT[1].load(Relaxed) & 0xffff != u32::from(u16::from_be_bytes([hi, lo]))
+    {
+        return;
+    }
+    mark_wlan_tftp_time(index, now);
+}
+
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+fn bump_wlan_tftp_stall(slot: usize, shift: u32) {
+    use core::sync::atomic::Ordering::Relaxed;
+    let value = WLAN_TFTP_STALL[slot].load(Relaxed);
+    if (value >> shift) & 0xffff != 0xffff {
+        WLAN_TFTP_STALL[slot].store(value + (1 << shift), Relaxed);
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TftpObserverTrace {
     pub packets: u32,
@@ -1164,6 +1292,8 @@ pub struct Owner<I> {
     #[cfg(feature = "sunfish-wlan-elf-timing")]
     elf_lookup_handle: Option<RequestHandle>,
 /* ELF_EARLY_SERVICE_BEGIN */
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    tx4_receive_taken: bool,
     #[cfg(feature="sunfish-elf-early-service")]
     elf_receive_enabled:bool,
     #[cfg(feature="sunfish-elf-early-service")]
@@ -1509,6 +1639,8 @@ impl<I: Io> Owner<I> {
             #[cfg(feature = "sunfish-wlan-elf-timing")]
             elf_lookup_handle: None,
 /* ELF_EARLY_SERVICE_BEGIN */
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            tx4_receive_taken: false,
             #[cfg(feature="sunfish-elf-early-service")]
             elf_receive_enabled:false,
             #[cfg(feature="sunfish-elf-early-service")]
@@ -1684,6 +1816,8 @@ impl<I: Io> Owner<I> {
         }
         self.elf_receive_enabled=true;Ok(())
     }
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    pub fn tx4_service_yielded(&self) -> bool { self.tx4_receive_taken }
     #[cfg(feature="sunfish-elf-early-service")]
     pub fn elf_receive_handoff_trace(&self)->[u32;3]{
         [u32::from(self.elf_receive_enabled)|(u32::from(self.elf_receive_taken)<<1),self.elf_receive_progress[0],self.elf_receive_progress[1]]
@@ -1763,6 +1897,30 @@ impl<I: Io> Owner<I> {
     /// encounters transport backpressure before finishing the request.
     pub fn prepare_tftp_server(&mut self, local_port: u32) -> Result<(), Error> {
         self.check()?;
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        for slot in &WLAN_TFTP_DIAG {
+            slot.store(0, core::sync::atomic::Ordering::Relaxed);
+        }
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        for (index, slot) in WLAN_TFTP_REPEAT.iter().enumerate() {
+            slot.store(if index < 2 { 0 } else { u32::MAX }, core::sync::atomic::Ordering::Relaxed);
+        }
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        for (index, slot) in WLAN_TFTP_STALL.iter().enumerate() {
+            slot.store(if index == 0 { u32::MAX } else { 0 }, core::sync::atomic::Ordering::Relaxed);
+        }
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        for slot in WLAN_TFTP_TIMES.iter().flatten() {
+            slot.store(u32::MAX, core::sync::atomic::Ordering::Relaxed);
+        }
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        for slot in &WLAN_TFTP_TRANSPORT {
+            slot.store(0, core::sync::atomic::Ordering::Relaxed);
+        }
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        for slot in &WLAN_TFTP_BURST[1..] {
+            slot.store(0, core::sync::atomic::Ordering::Relaxed);
+        }
         if let Err(error) = self
             .adapter
             .prepare_tftp_server(self.generation, local_port)
@@ -2098,27 +2256,43 @@ impl<I: Io> Owner<I> {
         let peer = self.pending_firmware_close.ok_or(Error::Stopped)?;
         let kinds = self.tftp_owner_snapshot.iter().filter(|(p, _)| *p == Some(peer)).fold(0u8, |m, (_, k)| m | *k);
         let key = crate::qcom_qrtr_tftp::Peer { node: peer.node, port: peer.port };
-        let retained = if kinds == (8 | 4) {
+        let server_active = server.active_peers().contains(&Some(key));
+        if kinds == 0 || (kinds & !(1 | 4 | 8)) != 0 || ((kinds & 8) != 0) != server_active {
+            return Err(self.stop(Error::Transport(fifo::Error::Session(crate::qcom_glink_qmi::Error::Control(
+                crate::qcom_qrtr_control::Error::ClientGone)))));
+        }
+        let retained = if (kinds & 4) != 0 {
             let mut matching = self.peer_tftp_replies.iter().enumerate()
                 .filter(|(_, r)| r.as_ref().is_some_and(|r| r.meta.route.destination == peer));
             let first = matching.next().and_then(|(index, reply)| reply.as_ref().map(|r| (index, r)));
             match first {
                 Some((index, reply)) if matching.next().is_none()
                     && reply.meta.route.source.node == 1
-                    && server.owns_transfer(key, reply.meta.route.source.port) => Some(index),
+                    && (0x5100..=0x51ff).contains(&reply.meta.route.source.port)
+                    && (!server_active || server.owns_transfer(key, reply.meta.route.source.port)) => Some(index),
                 _ => return Err(self.stop(Error::Transport(fifo::Error::Session(crate::qcom_glink_qmi::Error::Control(
                     crate::qcom_qrtr_control::Error::ClientGone))))),
             }
         } else { None };
-        if !matches!(kinds, 8 | 12) || !server.active_peers().contains(&Some(key)) {
-            return Err(self.stop(Error::Transport(fifo::Error::Session(crate::qcom_glink_qmi::Error::Control(
-                crate::qcom_qrtr_control::Error::ClientGone)))));
-        }
         self.stopped = true;
         if let Err(error) = self.adapter.commit_firmware_close(self.generation, peer) { return Err(self.stop(error.into())); }
-        if server.close_peer(key) != 1 { return Err(self.stop(Error::Stopped)); }
+        if server.close_peer(key) != usize::from(server_active) { return Err(self.stop(Error::Stopped)); }
+        if (kinds & 1) != 0 {
+            for slot in 0..MAX_REQUESTS {
+                let Some(handle) = self.tftp_requests[slot] else { continue };
+                match self.adapter.tftp_datagram(self.generation, &handle) {
+                    Ok(_) => {}
+                    Err(fifo::Error::Session(crate::qcom_glink_qmi::Error::InvalidHandle)) => {
+                        self.tftp_requests[slot] = None;
+                    }
+                    Err(error) => return Err(self.stop(error.into())),
+                }
+            }
+        }
         if let Some(slot) = retained { self.peer_tftp_replies[slot] = None; }
         self.firmware_peers = server.active_peers().map(|p| p.map(|p| crate::qcom_qmi_router::Address { node: p.node, port: p.port }));
+        #[cfg(feature="sunfish-wlan-elf-timing")]
+        if self.firmware_peers.iter().all(Option::is_none) {crate::qcom_glink_qmi::wlan_receipt::costs::stop();}
         self.pending_firmware_close = None;
         self.stopped = false;
         Ok(())
@@ -2253,6 +2427,25 @@ impl<I: Io> Owner<I> {
     /// Find the oldest queued request owned by one service dispatcher. Requests
     /// for other services share this queue and must not block SERVREG or IPA
     /// while their dedicated runtime adapters are waiting to run.
+    /// MPSS asks for `wlanmdsp.mbn` only when the `kernel/elf_loader` reply
+    /// is published before the `tms/servreg` reply. That lookup follows
+    /// `tms/servreg` by about 0.2 s and does not need its reply, so hold the
+    /// `tms/servreg` request until the ELF lookup arrives, for at most
+    /// `TXN4_ELF_HOLD_US` after it was received.
+    #[cfg(feature = "sunfish-wlan-registry-txn4-timing")]
+    fn txn4_held_for_elf(&self, service: Service) -> Option<RequestHandle> {
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        if !elf_first_enabled() {
+            return None;
+        }
+        if service != Service::ServiceRegistry || self.service_registry_trace.elf.is_some() {
+            return None;
+        }
+        let handle = self.registry_txn4_handle?;
+        let received = self.service_registry_trace.txn4.as_ref()?.received?;
+        let now = self.rmtfs_event_clock?();
+        (now.saturating_sub(received) < TXN4_ELF_HOLD_US).then_some(handle)
+    }
     pub fn pending_request_for_service(
         &mut self,
         service: Service,
@@ -2273,7 +2466,27 @@ impl<I: Io> Owner<I> {
 /* READY_HANDOFF_END */
         self.stopped = true;
         let result: Result<Option<RequestHandle>, fifo::Error> = (|| {
+            // kernel/elf_loader must not wait behind an older tms/servreg
+            // reply; this only picks the next reply, transport order is unchanged.
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            if service == Service::ServiceRegistry
+                && elf_first_enabled()
+                && let Some(elf) = self.elf_lookup_handle
+                && self.requests.iter().flatten().any(|handle| *handle == elf)
+            {
+                let (context, _) = self.adapter.request_qmi(self.generation, &elf)?;
+                if context.service == service {
+                    return Ok(Some(elf));
+                }
+            }
+            #[cfg(feature = "sunfish-wlan-registry-txn4-timing")]
+            let held = self.txn4_held_for_elf(service);
+            #[cfg(not(feature = "sunfish-wlan-registry-txn4-timing"))]
+            let held: Option<RequestHandle> = None;
             for handle in self.requests.iter().flatten().copied() {
+                if held == Some(handle) {
+                    continue;
+                }
                 let (context, _) = self.adapter.request_qmi(self.generation, &handle)?;
                 if context.service == service {
                     return Ok(Some(handle));
@@ -2311,9 +2524,15 @@ impl<I: Io> Owner<I> {
     pub fn registry_reply_fifo(&self) -> Option<crate::qcom_glink_fifo::RegistryReplyFifo> {
         self.adapter.registry_reply_fifo()
     }
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub fn elf_credit_receipt(&self) -> Option<fifo::ElfCreditReceipt> {
+        self.adapter.elf_credit_receipt()
+    }
 /* RECEIPT_FIFO_BEGIN */
     #[cfg(feature="sunfish-registry-receipt-fifo")]
     pub fn elf_reply_fifo(&self) -> Option<fifo::ElfReplyFifo> { self.adapter.elf_reply_fifo() }
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    pub fn elf_buffers(&self) -> &fifo::ElfBuffers { self.adapter.elf_buffers() }
 /* ELF_DOMAIN_PHASES_BEGIN */
 #[cfg(feature="sunfish-elf-validation-phases")]
     pub fn elf_domain_costs(&self)->Option<fifo::RegistryDomainCosts>{self.adapter.elf_domain_costs()}
@@ -2443,6 +2662,9 @@ impl<I: Io> Owner<I> {
 /* EFS_REPLY_FIFO_END */
 /* STARTUP_PREREQ_END */
 
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub fn passive_rx(&self) -> [u32; 3] { self.adapter.passive_rx() }
+
     #[cfg(feature = "sunfish-wlan-elf-tftp-timeline")]
     pub fn wlan_discovery_times(&self) -> (Option<u64>, Option<u64>) {
         (self.first_wlan_rrq_at, self.first_wlfw_server_at)
@@ -2477,8 +2699,216 @@ impl<I: Io> Owner<I> {
     pub fn tftp_queue_snapshot(&self) -> (crate::qcom_glink_qmi::TftpQueueSnapshot, bool) {
         (self.adapter.tftp_queue_snapshot(), self.has_pending_tftp_reply())
     }
+    #[cfg(feature = "sunfish-tftp-wlan-mux")]
+    pub fn wlan_data_writer_ready(&self) -> bool {
+        self.adapter.wlan_data_writer_ready()
+    }
     #[cfg(feature = "sunfish-native-tftp-server-check")]
     pub fn tftp_tx_progress(&self) -> [u32; 3] { self.adapter.tftp_tx_progress() }
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+    #[inline(never)]
+    pub fn wlan_tftp_times(&self, previous: bool) -> [u32; 6] {
+        let times = &WLAN_TFTP_TIMES[usize::from(previous)];
+        core::array::from_fn(|index| times[index].load(core::sync::atomic::Ordering::Relaxed))
+    }
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    #[inline(never)]
+    pub fn wlan_tftp_stall(&self) -> [u32; 6] {
+        use core::sync::atomic::Ordering::Relaxed;
+        use core::sync::atomic::Ordering::Relaxed as SnapRelaxed;
+        if WLAN_TFTP_SNAP[4].load(SnapRelaxed) == u32::MAX {
+            return [u32::MAX; 6];
+        }
+        core::array::from_fn(|i| WLAN_TFTP_SNAP[i].load(SnapRelaxed))
+    }
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    #[inline(never)]
+    pub fn wlan_tftp_error(&self) -> Option<[u32; 6]> {
+        use crate::qcom_glink_qmi::Error as S;
+        let error = self.error?;
+        let session = |e: &S| -> u32 {
+            match e {
+                S::Control(_) => 1, S::Routing(_) => 2, S::Wire(_) => 3, S::InvalidChannel => 4,
+                S::StaleGeneration => 5, S::Quarantined => 6, S::TruncatedRecord => 7, S::RecordLength => 8,
+                S::UnsupportedCommand => 9, S::WrongChannel => 10, S::InvalidIntent => 11,
+                S::IntentCapacity => 12, S::IntentAlreadyActive => 13, S::NoCapacity => 14,
+                S::FragmentOrder => 15, S::FragmentLength => 16, S::FragmentLimit => 17,
+                S::InvalidHandle => 18, S::NoRemoteIntent => 19, S::InvalidCompletion => 20,
+                S::InvalidCredit => 21, S::FlowBusy => 22, S::InvalidReply => 23, S::WouldBlock => 24,
+                S::PublicationUncertain => 25, S::IdExhausted => 26, _ => 0xff,
+            }
+        };
+        let (owner, fifo_code, sess) = match &error {
+            Error::Service(_) => (1, 0, 0),
+            Error::Transport(e) => {
+                let (f, s) = match e {
+                    fifo::Error::Session(s) => (1, session(s)),
+                    fifo::Error::StaleGeneration => (2, 0), fifo::Error::Quarantined => (3, 0),
+                    fifo::Error::Access => (4, 0), fifo::Error::NotReady => (5, 0), fifo::Error::Fatal => (6, 0),
+                    fifo::Error::IdentityChanged => (7, 0), fifo::Error::CursorBounds => (8, 0),
+                    fifo::Error::OwnedCursorChanged => (9, 0), fifo::Error::PeerOverrun => (10, 0),
+                    fifo::Error::ReservedChanged => (11, 0), fifo::Error::UnsupportedCommand => (12, 0),
+                    fifo::Error::InvalidRecord => (13, 0), fifo::Error::ChangedRecord => (14, 0),
+                    fifo::Error::Readback => (15, 0), fifo::Error::WouldBlock => (16, 0),
+                    fifo::Error::SessionNotFresh => (17, 0), fifo::Error::ResetNotEmpty => (18, 0),
+                    _ => (0xff, 0),
+                };
+                (2, f, s)
+            }
+            Error::Mapping => (3, 0, 0), Error::Prelude => (4, 0, 0), Error::Stopped => (5, 0, 0),
+            Error::UnexpectedNotification => (6, 0, 0), Error::Ack => (7, 0, 0), Error::Schedule => (8, 0, 0),
+            Error::QueueFull => (9, 0, 0), Error::IpaReadinessRequired => (10, 0, 0),
+            Error::MemoryServicesNotReady => (11, 0, 0), Error::TftpImageNotReady => (12, 0, 0),
+            Error::GenerationMismatch => (13, 0, 0),
+            #[allow(unreachable_patterns)]
+            _ => (0xff, 0, 0),
+        };
+        Some([owner, fifo_code, sess, self.adapter.io_diagnostic(),
+            WLAN_TFTP_STALL[0].load(core::sync::atomic::Ordering::Relaxed), 0])
+    }
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    pub fn wlan_tftp_burst(&self) -> [u32; 3] {
+        core::array::from_fn(|index| WLAN_TFTP_BURST[index].load(core::sync::atomic::Ordering::Relaxed))
+    }
+        /// Finish an unfinished firmware DATA record in this writer turn instead of
+    /// one fragment per owner pass; the modem repeats its ACK after about 1 s.
+    /// Every fragment still goes through `publish_next`, so FIFO checks, intent
+    /// ownership, credit and ordering are unchanged; only the pacing differs.
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    fn continue_wlan_tftp_block(&mut self) -> Result<u32, Error> {
+        let Some(peer) = self.firmware_peers.iter().flatten().next().copied() else { return Ok(0); };
+        let mut published = 0;
+        let mut continued = 0;
+        while continued < WLAN_TFTP_BLOCK_FRAGMENTS {
+            let progress = self.adapter.wlan_tftp_stall(peer)[0];
+            if progress >> 16 == 0 || progress >> 16 >= progress & 0xffff { break; }
+            let tx = self.adapter.publish_next(self.generation)?;
+            continued += 1;
+            let outcome = match tx {
+                Transmit::Blocked { read_notification_sent: true } => 0,
+                Transmit::Blocked { read_notification_sent: false } => 1,
+                Transmit::Session(_) => 2,
+                _ => 3,
+            };
+            self.observe_wlan_tftp_stall(outcome);
+            if outcome == 0 || outcome == 2 { published += 1; }
+            if outcome != 2 { break; }
+        }
+        {
+            use core::sync::atomic::Ordering::Relaxed;
+            let value = WLAN_TFTP_BURST[0].load(Relaxed);
+            let max = (value >> 16).max(continued.min(0xffff));
+            WLAN_TFTP_BURST[0].store((max << 16) | (value & 0xffff).saturating_add(published).min(0xffff), Relaxed);
+        }
+        Ok(published)
+    }
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    #[inline(never)]
+    fn observe_wlan_tftp_stall(&self, outcome: usize) {
+        let Some(peer) = self.firmware_peers.iter().flatten().next().copied() else { return; };
+        let progress = self.adapter.wlan_tftp_stall(peer)[0];
+        let held = self.adapter.wlan_tftp_transport(peer).0;
+        {
+            use core::sync::atomic::Ordering::Relaxed;
+            let now = self.rmtfs_event_clock.map(|clock| clock());
+            let last = WLAN_TFTP_TRANSPORT[0].swap(progress, Relaxed);
+            let was_held = WLAN_TFTP_TRANSPORT[1].swap(u32::from(held), Relaxed) != 0;
+            if progress >> 16 != 0 && last >> 16 == 0 {
+                mark_wlan_tftp_time(2, now);
+                WLAN_TFTP_BURST[1].store(0, Relaxed);
+                WLAN_TFTP_BURST[2].store(0, Relaxed);
+            }
+            if !held && was_held { mark_wlan_tftp_time(4, now); }
+        }
+        if WLAN_TFTP_STALL[0].swap(progress, core::sync::atomic::Ordering::Relaxed) != progress {
+            for slot in &WLAN_TFTP_STALL[1..] {
+                slot.store(0, core::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let (slot, shift) = match outcome { 0 => (1, 0), 1 => (1, 16), 2 => (2, 16), _ => (2, 0) };
+        bump_wlan_tftp_stall(slot, shift);
+    }
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    #[inline(never)]
+    pub fn wlan_tftp_repeat(&self) -> [u32; 6] {
+        use core::sync::atomic::Ordering::Relaxed;
+        let peer = self.firmware_peers.iter().flatten().next().copied();
+        let (_, tx, intents) = peer.map_or((false, u32::MAX, u32::MAX), |peer| self.adapter.wlan_tftp_transport(peer));
+        [
+            WLAN_TFTP_REPEAT[0].load(Relaxed),
+            WLAN_TFTP_REPEAT[1].load(Relaxed),
+            WLAN_TFTP_REPEAT[2].load(Relaxed),
+            WLAN_TFTP_REPEAT[3].load(Relaxed),
+            tx,
+            intents,
+        ]
+    }
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    #[inline(never)]
+    pub fn wlan_tftp_diag(&self) -> [u32; 6] {
+        use core::sync::atomic::Ordering::Relaxed;
+        [
+            WLAN_TFTP_DIAG[0].load(Relaxed),
+            WLAN_TFTP_DIAG[1].load(Relaxed),
+            WLAN_TFTP_DIAG[2].load(Relaxed),
+            WLAN_TFTP_DIAG[3].load(Relaxed),
+            WLAN_TFTP_DIAG[4].load(Relaxed),
+            WLAN_TFTP_DIAG[5].load(Relaxed),
+        ]
+    }
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    #[inline(never)]
+    pub fn startup_handshake_paint_busy(
+        &self,
+        ipa_complete_seen: bool,
+        now_ticks: u64,
+        hz: u64,
+    ) -> bool {
+        let ipa_anchor = self
+            .ipa_registration_trace()
+            .and_then(|reg| reg.routed_at)
+            .or_else(|| {
+                let reg_rx = self.wrq_receive_work().startup.phases[1];
+                (reg_rx != 0).then_some(reg_rx)
+            });
+        let within_ipa_window = ipa_anchor
+            .zip(hz.checked_mul(10))
+            .is_some_and(|(start, budget)| budget != 0 && now_ticks.wrapping_sub(start) < budget);
+        if within_ipa_window && !ipa_complete_seen {
+            return true;
+        }
+        // A framebuffer flush can occupy the same service loop used for the
+        // first post-ELF packets. Keep it clear for a bounded observation window.
+        #[cfg(all(feature = "sunfish-wlan-elf-timing", feature = "sunfish-native-tftp-server-check"))]
+        if self.tftp_wire_counts[2] == 0
+            && let Some(published) = self.service_registry_trace.elf.and_then(|elf| elf.published)
+            && let Some(budget) = hz.checked_mul(2)
+            && now_ticks.wrapping_sub(published) < budget
+        {
+            return true;
+        }
+        let loc_anchor = {
+            let tx3_rx = self.wrq_receive_work().startup.loc[0];
+            (tx3_rx != 0)
+                .then_some(tx3_rx)
+                .or_else(|| self.service_registry_trace.txn4.and_then(|t| t.received))
+                .or_else(|| self.service_registry_trace.elf.and_then(|t| t.received))
+        };
+        let within_loc_window = loc_anchor
+            .zip(hz.checked_mul(6))
+            .is_some_and(|(start, budget)| budget != 0 && now_ticks.wrapping_sub(start) < budget);
+        if !within_loc_window {
+            return false;
+        }
+        let tx3_in_flight = self
+            .registry_window_trace()
+            .predecessor
+            .is_some_and(|t| t.done_at.is_none());
+        self.requests.iter().any(Option::is_some)
+            || tx3_in_flight
+            || self.registry_txn4_handle.is_some()
+            || self.elf_lookup_handle.is_some()
+    }
     #[cfg(feature = "sunfish-tftp-endpoint-observer")]
     pub fn tftp_endpoint_trace(&self) -> Option<crate::qcom_glink_qmi::TftpEndpointTrace> { self.adapter.tftp_endpoint_trace() }
     #[cfg(feature = "sunfish-tftp-final-ack-observer")]
@@ -2904,6 +3334,9 @@ impl<I: Io> Owner<I> {
         };
         match queued {
             Ok(()) => {
+                #[cfg(feature = "sunfish-wlan-elf-timing")]
+                mark_wlan_data_boundary(1, reply.meta.route.source.port, reply.meta.route.destination.port,
+                    &reply.bytes[..reply.meta.bytes], self.rmtfs_event_clock.map(|clock| clock()));
                 #[cfg(feature = "sunfish-ipa-tftp-dispatch-trace")]
                 if reply.bytes[..reply.meta.bytes].starts_with(&[0, 6]) {
                     self.adapter.observe_registration_tftp_oack_queued(reply.request);
@@ -3000,6 +3433,7 @@ impl<I: Io> Owner<I> {
         let Some(handle) = selected else {
             return Ok(if self.has_pending_tftp_reply() { TftpServiceProgress::WaitingReply } else { TftpServiceProgress::Idle });
         };
+        #[cfg(not(feature = "sunfish-tftp-select-batch"))]
         if let Err(error) = self.adapter.revalidate(self.generation) { return Err(self.stop(error.into())); }
         #[cfg(feature = "sunfish-wlan-elf-server-check-timing")]
         self.adapter.observe_elf_server_check_dispatch_start(&handle);
@@ -3017,17 +3451,174 @@ impl<I: Io> Owner<I> {
         #[cfg(feature = "sunfish-tftp-wlan-mux")]
         if let Some(firmware) = firmware
             && ((incoming.destination.port == crate::qcom_tftp_server_check::SERVICE_PORT
-                && crate::qcom_tftp::decode_read_request(packet).is_ok())
+                && {
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    let ok = crate::qcom_tftp::is_wlan_firmware_rrq_path(packet);
+                    #[cfg(not(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment")))]
+                    let ok = crate::qcom_tftp::decode_read_request(packet).is_ok();
+                    ok
+                })
                 || (0x5100..=0x51ff).contains(&incoming.destination.port))
         {
-            use crate::qcom_qrtr_tftp::{Dispatch, IncomingRoute, Peer};
-            let result = firmware.receive(IncomingRoute {
+            use crate::qcom_qrtr_tftp::{CloseReason, Dispatch, IncomingRoute, Peer};
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            {
+                use core::sync::atomic::Ordering::Relaxed;
+                let mut d0 = WLAN_TFTP_DIAG[0].load(Relaxed);
+                let mut d5 = WLAN_TFTP_DIAG[5].load(Relaxed);
+                if incoming.destination.port == crate::qcom_tftp_server_check::SERVICE_PORT {
+                    match crate::qcom_tftp::decode_firmware_read_request(packet) {
+                        Ok(req) => {
+                            let acc = ((d0 >> 16) + 1).min(0xffff);
+                            d0 = (acc << 16) | (d0 & 0xffff);
+                            WLAN_TFTP_DIAG[0].store(d0, Relaxed);
+                            WLAN_TFTP_DIAG[1].store((u32::from(req.options.offered_mask()) << 16) | (packet.len() as u32 & 0xffff), Relaxed);
+                            WLAN_TFTP_DIAG[2].store(req.options.read_size.unwrap_or(0xffff_fffe), Relaxed);
+                        }
+                        Err(err) => {
+                            let rej = ((d0 & 0xffff) + 1).min(0xffff);
+                            d0 = (d0 & 0xffff_0000) | rej;
+                            WLAN_TFTP_DIAG[0].store(d0, Relaxed);
+                            WLAN_TFTP_DIAG[1].store(packet.len() as u32 & 0xffff, Relaxed);
+                            WLAN_TFTP_DIAG[5].store(((1 + err as u32) << 16) | (d5 & 0xffff), Relaxed);
+                        }
+                    }
+                } else if packet.len() >= 4 && [packet[0], packet[1]] == [0, 4] {
+                    d5 = (d5 & 0xffff_0000) | u32::from(u16::from_be_bytes([packet[2], packet[3]]));
+                    WLAN_TFTP_DIAG[5].store(d5, Relaxed);
+                }
+            }
+            let firmware_route = IncomingRoute {
                 destination_node: incoming.destination.node, destination_port: incoming.destination.port,
                 source: Peer { node: incoming.source.node, port: incoming.source.port },
-            }, packet, &mut self.tftp_output);
+            };
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            let result = {
+                use crate::qcom_glink_qmi::wlan_receipt::{observed, ACCEPT, HANDLER};
+                let clock = self.rmtfs_event_clock;
+                observed(incoming.destination.port, incoming.source.port, packet, HANDLER, clock);
+                firmware.receive_with_ack_observer(firmware_route, packet, &mut self.tftp_output, || {
+                    observed(incoming.destination.port, incoming.source.port, packet, ACCEPT, clock);
+                })
+            };
+            #[cfg(not(feature = "sunfish-wlan-elf-timing"))]
+            let result = firmware.receive(firmware_route, packet, &mut self.tftp_output);
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            if let [0, 4, hi, lo] = packet {
+                let next = u16::from_be_bytes([*hi, *lo]).wrapping_add(1).to_be_bytes();
+                let accepted = match &result {
+                    Dispatch::Send { bytes, .. } => *bytes >= 4
+                        && self.tftp_output[..4] == [0, 3, next[0], next[1]],
+                    Dispatch::Closed { reason: CloseReason::TransferComplete, .. } => true,
+                    _ => false,
+                };
+                if accepted {
+                    crate::qcom_glink_qmi::wlan_receipt::observed(
+                        incoming.destination.port, incoming.source.port, packet,
+                        crate::qcom_glink_qmi::wlan_receipt::ACK_APPLIED, self.rmtfs_event_clock,
+                    );
+                }
+            }
             self.firmware_peers = firmware.active_peers().map(|p| p.map(|p|
                 crate::qcom_qmi_router::Address { node: p.node, port: p.port }));
+        #[cfg(feature="sunfish-wlan-elf-timing")]
+        if self.firmware_peers.iter().all(Option::is_none) {crate::qcom_glink_qmi::wlan_receipt::costs::stop();}
             self.stopped = false;
+            // tqftpserv answers any ACK N with block N+1. Resend only once the
+            // earlier copy has left transmit, so a late copy cannot double up.
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            let result = {
+                use core::sync::atomic::Ordering::Relaxed;
+                let ack = <[u8; 4]>::try_from(packet).ok().filter(|p| p[..2] == [0, 4]);
+                if ack.is_some() && incoming.destination.port != crate::qcom_tftp_server_check::SERVICE_PORT {
+                    let r1 = WLAN_TFTP_REPEAT[1].load(Relaxed);
+                    WLAN_TFTP_REPEAT[1].store((((r1 >> 16) + 1).min(0xffff) << 16) | (r1 & 0xffff), Relaxed);
+                }
+                match (result, ack) {
+                    (Dispatch::Ignored(crate::qcom_qrtr_tftp::IgnoreReason::DuplicateOrUnexpectedAck), Some(ack)) => {
+                        let peer = crate::qcom_qmi_router::Address { node: incoming.source.node, port: incoming.source.port };
+                        let (held, tx, intents) = self.adapter.wlan_tftp_transport(peer);
+                        if held {
+                            let s = self.adapter.wlan_tftp_stall(peer);
+                            if s[2] & 0x400 == 0 {
+                                for (slot, value) in WLAN_TFTP_SNAP.iter().zip([s[0], s[1], s[2], s[3], tx, intents]) {
+                                    slot.store(value, Relaxed);
+                                }
+                            }
+                        }
+                        mark_wlan_tftp_time(5, self.rmtfs_event_clock.map(|clock| clock()));
+                        if WLAN_TFTP_REPEAT[2].load(Relaxed) == u32::MAX {
+                            WLAN_TFTP_REPEAT[2].store(tx, Relaxed);
+                            WLAN_TFTP_REPEAT[3].store(intents, Relaxed);
+                        }
+                        let repeat = if held { None } else {
+                            firmware.repeat_pending_data(incoming.destination.port,
+                                Peer { node: incoming.source.node, port: incoming.source.port },
+                                &ack, &mut self.tftp_output)
+                        };
+                        let r0 = WLAN_TFTP_REPEAT[0].load(Relaxed);
+                        match repeat {
+                            Some((route, bytes)) => {
+                                WLAN_TFTP_REPEAT[0].store((((r0 >> 16) + 1).min(0xffff) << 16) | (r0 & 0xffff), Relaxed);
+                                Dispatch::Send { route, bytes }
+                            }
+                            None => {
+                                WLAN_TFTP_REPEAT[0].store((r0 & 0xffff_0000) | ((r0 & 0xffff) + 1).min(0xffff), Relaxed);
+                                result
+                            }
+                        }
+                    }
+                    (other, _) => other,
+                }
+            };
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            if let Dispatch::Send { route, bytes } = result
+                && bytes >= 4 && self.tftp_output[..2] == [0, 3]
+            {
+                use core::sync::atomic::Ordering::Relaxed;
+                let block = u32::from(u16::from_be_bytes([self.tftp_output[2], self.tftp_output[3]]));
+                let r1 = WLAN_TFTP_REPEAT[1].load(Relaxed);
+                WLAN_TFTP_REPEAT[1].store((r1 & 0xffff_0000) | block, Relaxed);
+                if r1 & 0xffff != block
+                    || WLAN_TFTP_TIMING_ROUTE[0].load(Relaxed) != route.source_port
+                    || WLAN_TFTP_TIMING_ROUTE[1].load(Relaxed) != route.destination.port
+                {
+                    WLAN_TFTP_TIMING_ROUTE[0].store(route.source_port, Relaxed);
+                    WLAN_TFTP_TIMING_ROUTE[1].store(route.destination.port, Relaxed);
+                    for index in 0..6 {
+                        WLAN_TFTP_TIMES[1][index].store(WLAN_TFTP_TIMES[0][index].load(Relaxed), Relaxed);
+                        WLAN_TFTP_TIMES[0][index].store(u32::MAX, Relaxed);
+                    }
+                    let now = self.rmtfs_event_clock.map_or(u32::MAX - 1, |clock| clock() as u32);
+                    WLAN_TFTP_TIMES[0][0].store(now.min(u32::MAX - 1), Relaxed);
+                }
+            }
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            {
+                use core::sync::atomic::Ordering::Relaxed;
+                match result {
+                    Dispatch::Send { bytes: len, .. } => {
+                        if len >= 4 && self.tftp_output[..2] == [0, 3] {
+                            WLAN_TFTP_DIAG[3].store(WLAN_TFTP_DIAG[3].load(Relaxed).saturating_add(1), Relaxed);
+                        }
+                    }
+                    Dispatch::Closed { reason, .. } => {
+                        let d4 = WLAN_TFTP_DIAG[4].load(Relaxed);
+                        let next = if reason == CloseReason::TransferComplete {
+                            (((d4 >> 16) + 1).min(0xffff) << 16) | (d4 & 0xffff)
+                        } else {
+                            (d4 & 0xffff_0000) | ((d4 & 0xffff) + 1).min(0xffff)
+                        };
+                        WLAN_TFTP_DIAG[4].store(next, Relaxed);
+                    }
+                    Dispatch::Ignored(reason) => {
+                        let d5 = WLAN_TFTP_DIAG[5].load(Relaxed);
+                        if d5 & 0xffff_0000 == 0 {
+                            WLAN_TFTP_DIAG[5].store(d5 | ((0x80 + reason as u32) << 16), Relaxed);
+                        }
+                    }
+                }
+            }
             let outcome = match result {
                 Dispatch::Send { route, bytes: len } => {
                     let mut bytes = [0; crate::qcom_tftp::MAX_REQUEST_BYTES];
@@ -3046,7 +3637,15 @@ impl<I: Io> Owner<I> {
                     });
                     None
                 },
-                Dispatch::Closed { reason, .. } => Some(TftpServiceProgress::Closed(reason)),
+                Dispatch::Closed { key, reason } => {
+                    let closed_peer = crate::qcom_qmi_router::Address { node: key.peer.node, port: key.peer.port };
+                    for slot in &mut self.peer_tftp_replies {
+                        if slot.as_ref().is_some_and(|r| r.meta.route.destination == closed_peer && r.meta.route.source.port == key.local_port) {
+                            *slot = None;
+                        }
+                    }
+                    Some(TftpServiceProgress::Closed(reason))
+                },
                 Dispatch::Ignored(reason) => Some(TftpServiceProgress::Ignored(reason)),
             };
             self.finish_tftp_request(&handle, interrupts)?;
@@ -3123,13 +3722,43 @@ impl<I: Io> Owner<I> {
     }
 
     #[cfg(feature = "sunfish-tftp-wlan-mux")]
+    #[cfg(all(feature="sunfish-tftp-rx-backlog-observer",feature="sunfish-tftp-rx-yield-experiment"))]
+    pub fn wlan_ack_gate(&mut self, firmware: &crate::qcom_qrtr_tftp::Server<'_>) -> Result<usize, Error> {
+        if !self.tftp_yield_debt || self.firmware_close_is_pending() || self.has_pending_tftp_reply()
+            || self.tftp_requests.iter().flatten().count() != 1 { return Ok(1); }
+        #[cfg(feature="sunfish-tftp-close-handoff-prototype")]
+        if self.pending_tftp_close.is_some() { return Ok(1); }
+        let Some(handle) = self.pending_tftp_request() else { return Ok(1); };
+        // tftp_datagram validates the held handle and resamples both cursors.
+        let (route, packet) = self.tftp_datagram(&handle)?;
+        let destination = route.destination;
+        let peer = crate::qcom_qrtr_tftp::Peer { node: route.destination.node, port: route.destination.port };
+        if !(0x5100..=0x51ff).contains(&route.source.port) ||
+            !firmware.expects_data_ack(route.source.node, route.source.port, peer, packet) { return Ok(2); }
+        if self.adapter.wlan_tftp_stall(destination)[0] != 0 { return Ok(1); }
+        if self.adapter.tftp_rx_snapshot() != Some((0,0)) { return Ok(3); }
+        Ok(0)
+    }
+
+    #[cfg(feature = "sunfish-tftp-wlan-mux")]
     pub fn service_combined_tftp_step(&mut self, server: &mut crate::qcom_tftp_server_check::ServerCheck,
         firmware: &mut crate::qcom_qrtr_tftp::Server<'_>, interrupts: &mut impl Interrupts)
         -> Result<TftpServiceProgress, Error> {
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        if let Some(clock) = self.rmtfs_event_clock {
+            crate::qcom_glink_qmi::wlan_receipt::pending_phase(crate::qcom_glink_qmi::wlan_receipt::SERVICE, clock);
+        }
         #[cfg(feature="sunfish-mcfg-close-cleanup")]
         if self.pending_mcfg_close.is_some(){self.resolve_mcfg_close(server)?;}
+        #[cfg(feature = "sunfish-tftp-wlan-close-handoff")]
+        if self.pending_firmware_close.is_some() { self.resolve_firmware_close(firmware)?; }
         self.snapshot_tftp_firmware_peers(firmware)?;
-        self.service_tftp_server_check_per_peer(server, Some(firmware), interrupts)
+        let result = self.service_tftp_server_check_per_peer(server, Some(firmware), interrupts);
+        #[cfg(feature = "sunfish-tftp-wlan-close-handoff")]
+        if result.is_ok() && self.pending_firmware_close.is_some() {
+            self.resolve_firmware_close(firmware)?;
+        }
+        result
     }
 
     fn flush_tftp_reply(
@@ -3845,6 +4474,15 @@ impl<I: Io> Owner<I> {
         }
         self.notified_inner(channels, interrupts)
     }
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    pub(crate) fn mark_wlan_ack_router_phase(&self, phase: usize) {
+        if self.firmware_peers.iter().any(Option::is_some)
+            && let Some(clock) = self.rmtfs_event_clock
+        {
+            crate::qcom_glink_qmi::wlan_receipt::pending_phase(phase, clock);
+        }
+    }
+
     fn notified_inner(
         &mut self,
         channels: u64,
@@ -3855,12 +4493,26 @@ impl<I: Io> Owner<I> {
             return Err(self.stop(Error::UnexpectedNotification));
         }
         self.pending_irqs |= channels & (GLINK | STATUS);
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        if self.firmware_peers.iter().any(Option::is_some) {
+            bump_wlan_tftp_stall(3, 0);
+            if channels & GLINK != 0 { bump_wlan_tftp_stall(3, 16); }
+        }
         if channels & CONTINUE != 0 {
             self.scheduled = false;
         }
         // Remain stopped if IO unwinds. Only a complete known outcome clears it.
         self.stopped = true;
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        let work_started = self.rmtfs_event_clock.filter(|_| self.firmware_peers.iter().any(Option::is_some)).map(|clock| clock());
         let result = self.work(interrupts);
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        self.mark_wlan_ack_router_phase(crate::qcom_glink_qmi::wlan_receipt::WORK_END);
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        if let (Some(started), Some(clock)) = (work_started, self.rmtfs_event_clock) {
+            add_wlan_tftp_burst(1, clock().saturating_sub(started).min(u64::from(u32::MAX)) as u32);
+            add_wlan_tftp_burst(2, 1 << 16);
+        }
         match result {
             Ok(progress) => {
                 #[cfg(feature = "sunfish-wlan-elf-dispatch-timing")]
@@ -3876,6 +4528,10 @@ impl<I: Io> Owner<I> {
                 self.observe_elf_retry_return(progress);
 /* ELF_RETRY_OBSERVER_END */
                 self.stopped = false;
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+                if progress.received != 0 { self.service_ipa_driver_receipt(interrupts)?; }
+                #[cfg(feature = "sunfish-wlan-elf-timing")]
+                self.mark_wlan_ack_router_phase(crate::qcom_glink_qmi::wlan_receipt::OWNER_END);
                 Ok(progress)
             }
             Err(error) => {
@@ -3922,7 +4578,11 @@ impl<I: Io> Owner<I> {
                 for handle in self.tftp_requests.iter().flatten() {
                     let (route, packet) = self.adapter.tftp_datagram(self.generation, handle)?;
                     #[cfg(feature = "sunfish-tftp-close-owner-fence")]
-                    if (route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT && crate::qcom_tftp::decode_read_request(packet).is_ok())
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    let fw_rrq = crate::qcom_tftp::decode_firmware_read_request(packet).is_ok();
+                    #[cfg(not(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment")))]
+                    let fw_rrq = crate::qcom_tftp::decode_read_request(packet).is_ok();
+                    if (route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT && fw_rrq)
                         || (0x5100..=0x51ff).contains(&route.source.port) {
                         *firmware_guard.get_mut(firmware_count).ok_or(Error::QueueFull)? = Some(route.destination);
                         firmware_count += 1;
@@ -3998,7 +4658,12 @@ impl<I: Io> Owner<I> {
             }
             #[cfg(feature="sunfish-mcfg-close-cleanup")]
             self.adapter.set_mcfg_close_transfers(self.generation,self.mcfg_close_transfers)?;
+            #[cfg(feature="sunfish-wlan-elf-timing")]
+            if self.firmware_peers.iter().any(Option::is_some) { crate::qcom_glink_qmi::wlan_receipt::costs::poll(self.rmtfs_event_clock,false,false,false); }
             let rx = self.adapter.poll_receive(self.generation)?;
+            #[cfg(feature="sunfish-wlan-elf-timing")]
+            if self.firmware_peers.iter().any(Option::is_some) { crate::qcom_glink_qmi::wlan_receipt::costs::poll(self.rmtfs_event_clock,true,
+                matches!(rx,Receive::Idle),matches!(rx,Receive::Pending{..})); }
 /* RULESET_QUEUED_BEGIN */
 #[cfg(feature="sunfish-ruleset-queued-turn")]
             self.ruleset_queued.observe_close(rx);
@@ -4060,6 +4725,8 @@ impl<I: Io> Owner<I> {
             if let Receive::Session(event) = rx {
                 self.observe_linux_ipa(event)?;
             }
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            let mut tx4_request = false;
             if let Receive::Session(Event::Request(handle)) = rx {
                 let (context, request) = self.adapter.request(self.generation, &handle)?;
 /* STORAGE_LEDGER_BEGIN */
@@ -4091,6 +4758,13 @@ impl<I: Io> Owner<I> {
                                     #[cfg(feature = "sunfish-wlan-elf-blocker-timing")]
                                     blocker: None,
                                 });
+                            }
+                            #[cfg(feature="sunfish-registry-grant-headers")]
+                            {
+                                tx4_request = context.transaction == 4 && !context.confirm_rx
+                                    && context.peer.node == 0 && context.peer.port == 9
+                                    && context.local.node == 1 && context.local.port == crate::qcom_servreg::LOCAL_PORT
+                                    && query.domain_offset == 0 && query.service_name == b"tms/servreg";
                             }
                             #[cfg(feature = "sunfish-wlan-registry-txn4-timing")]
                             if context.transaction == 4 && context.peer.node == 0
@@ -4195,7 +4869,7 @@ impl<I: Io> Owner<I> {
             let mut new_tftp_request = false;
             if let Receive::Session(Event::TftpRequest(handle)) = rx {
                 #[cfg(feature = "sunfish-native-tftp-server-check")]
-                {
+                let (request_route, exact_server_check, ack_prefix) = {
                     #[cfg(feature = "sunfish-tftp-data-peer-observer")]
                     let first_endpoint = self.adapter.tftp_endpoint_trace();
                     let (route, packet) = self.adapter.tftp_datagram(self.generation, &handle)?;
@@ -4265,31 +4939,31 @@ impl<I: Io> Owner<I> {
                             self.first_wlan_rrq_at = self.rmtfs_event_clock.map(|clock| clock());
                         }
                     }
-                }
+                    (route, route.source.node == 1
+                        && route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT
+                        && packet == crate::qcom_tftp_server_check::REQUEST,
+                        <[u8; 4]>::try_from(packet).ok())
+                };
                 #[cfg(feature = "sunfish-ipa-tftp-original-trace")]
                 let mut original = None;
                 // An exact WRQ retransmission from the same peer can share an
                 // already-held request or an OACK retained for that peer. It
                 // still receives GLINK RX_DONE; other peers remain distinct.
                 #[cfg(feature = "sunfish-native-tftp-server-check")]
-                let coalesce_pending_legacy = if let Some(reply) = self.pending_tftp_reply {
-                    let (route, packet) = self.adapter.tftp_datagram(self.generation, &handle)?;
-                    route.source.node == 1 && route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT
-                        && route.destination == reply.route.destination
+                // Match only software-owned replies against the route and
+                // exact payload observed on this checked, still-held handle.
+                let coalesce_pending_legacy = exact_server_check && self.pending_tftp_reply.is_some_and(|reply| {
+                    request_route.destination == reply.route.destination
                         && reply.route.source.node == 1
                         && crate::qcom_tftp_server_check::is_transfer_port(reply.route.source.port)
                         && reply.bytes == crate::qcom_tftp_server_check::OACK.len()
                         && self.tftp_output[..reply.bytes] == *crate::qcom_tftp_server_check::OACK
-                        && packet == crate::qcom_tftp_server_check::REQUEST
-                } else { false };
+                });
                 #[cfg(all(feature = "sunfish-native-tftp-server-check", feature = "sunfish-tftp-per-peer-reply-experiment"))]
                 let coalesce_pending = if coalesce_pending_legacy { true } else {
-                    let (route, packet) = self.adapter.tftp_datagram(self.generation, &handle)?;
-                    if route.source.node == 1 && route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT
-                        && packet == crate::qcom_tftp_server_check::REQUEST
-                    {
+                    if exact_server_check {
                         let retained = self.peer_tftp_replies.iter().flatten().find(|reply|
-                            reply.meta.route.destination == route.destination
+                            reply.meta.route.destination == request_route.destination
                             && reply.meta.route.source.node == 1
                             && crate::qcom_tftp_server_check::is_transfer_port(reply.meta.route.source.port)
                             && reply.meta.bytes == crate::qcom_tftp_server_check::OACK.len()
@@ -4303,16 +4977,11 @@ impl<I: Io> Owner<I> {
                 let coalesce_pending = coalesce_pending_legacy;
                 #[cfg(feature = "sunfish-native-tftp-server-check")]
                 let coalesce = if coalesce_pending { true } else {
-                    let (route, matches_request) = {
-                        let (route, packet) = self.adapter.tftp_datagram(self.generation, &handle)?;
-                        (route, packet == crate::qcom_tftp_server_check::REQUEST)
-                    };
                     let mut duplicate = false;
-                    if route.source.node == 1 && route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT
-                        && matches_request {
+                    if exact_server_check {
                         for held in self.tftp_requests.iter().flatten() {
                             let (held_route, held_packet) = self.adapter.tftp_datagram(self.generation, held)?;
-                            if held_route == route && held_packet == crate::qcom_tftp_server_check::REQUEST {
+                            if held_route == request_route && held_packet == crate::qcom_tftp_server_check::REQUEST {
                                 #[cfg(feature = "sunfish-ipa-tftp-original-trace")]
                                 { original = Some((*held, 1)); }
                                 duplicate = true;
@@ -4358,6 +5027,15 @@ impl<I: Io> Owner<I> {
                     return Err(Error::QueueFull);
                 };
                 *slot = Some(handle);
+                #[cfg(all(feature = "sunfish-wlan-elf-timing", feature = "sunfish-native-tftp-server-check"))]
+                if let Some(packet) = ack_prefix {
+                    crate::qcom_glink_qmi::wlan_receipt::observed(
+                        request_route.source.port, request_route.destination.port, &packet,
+                        crate::qcom_glink_qmi::wlan_receipt::HELD, self.rmtfs_event_clock,
+                    );
+                }
+                #[cfg(all(not(feature = "sunfish-wlan-elf-timing"), feature = "sunfish-native-tftp-server-check"))]
+                let _ = ack_prefix;
                 #[cfg(feature = "sunfish-tftp-rx-yield-experiment")]
                 { new_tftp_request = true; }
                 }
@@ -4435,6 +5113,8 @@ impl<I: Io> Owner<I> {
                 .is_some_and(|trace| trace.exact_repeat_done_at.is_some());
             #[cfg(feature = "sunfish-ipa-init-empty-rx")]
             let awaiting_registration = self.adapter.registration_close_fifo().is_none();
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            self.mark_wlan_ack_router_phase(crate::qcom_glink_qmi::wlan_receipt::WRITER_ENTER);
             #[cfg(feature = "sunfish-first-oack-grant-window")]
             let tx = {
                 let (ordinary, extra) = self.adapter.publish_first_grant_turn(self.generation)?;
@@ -4515,6 +5195,8 @@ impl<I: Io> Owner<I> {
                     }
                 }
             }
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            self.mark_wlan_ack_router_phase(crate::qcom_glink_qmi::wlan_receipt::WRITER_RETURN);
             #[cfg(feature = "sunfish-wlan-elf-blocker-timing")]
             if let Some(blocker) = self.service_registry_trace.elf.as_mut().and_then(|elf| elf.blocker.as_mut())
                 && blocker.published.is_none()
@@ -4565,6 +5247,22 @@ impl<I: Io> Owner<I> {
             if tx_progress {
                 progress.published += 1;
             }
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            self.observe_wlan_tftp_stall(match tx {
+                Transmit::Blocked { read_notification_sent: true } => 0,
+                Transmit::Blocked { read_notification_sent: false } => 1,
+                Transmit::Session(_) => 2,
+                _ => 3,
+            });
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            if self.firmware_peers.iter().any(Option::is_some) {
+                let passes = WLAN_TFTP_BURST[2].load(core::sync::atomic::Ordering::Relaxed);
+                if passes & 0xffff != 0xffff { add_wlan_tftp_burst(2, 1); }
+            }
+            #[cfg(feature = "sunfish-wlan-elf-timing")]
+            if matches!(tx, Transmit::Session(crate::qcom_glink_qmi::Published::Data { last_fragment: false, .. })) {
+                progress.published += self.continue_wlan_tftp_block()?;
+            }
             #[cfg(feature = "sunfish-ipa-init-empty-rx")]
             if awaiting_registration && self.adapter.ready_for_init_at_registration() {
                 // End the checked writer iteration at the exact registration commit.
@@ -4583,6 +5281,19 @@ impl<I: Io> Owner<I> {
             if let Receive::Session(Event::Request(handle)) = rx
                 && self.yield_for_ipa_registration(handle)
             {
+                break;
+            }
+            // End this checked iteration at the first exact 3-to-4 overlap.
+            // Normal service and continuation retain IRQ ownership. No extra
+            // writer call, reserved buffer, or change to the ELF handoff.
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            if tx4_request && self.elf_receive_enabled && !self.tx4_receive_taken
+                && !self.elf_receive_taken && self.elf_lookup_handle.is_none()
+                && let Receive::Session(Event::Request(h)) = rx
+                && self.requests.iter().flatten().eq([&h])
+                && self.adapter.tx4_service_ready(&h)
+            {
+                self.tx4_receive_taken = true;
                 break;
             }
 /* ELF_EARLY_SERVICE_BEGIN */
@@ -4651,11 +5362,17 @@ impl<I: Io> Owner<I> {
 #[cfg(feature="sunfish-mcfg-idle-turn")]
             let tx_progress=tx_progress||mcfg_idle_progress!=0;
 /* MCFG_IDLE_TURN_END */
+            // Preserve the current writer and its checks. Yield with
+            // the existing masked continuation only after the normal pass.
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+            if rx_progress && self.ipa_driver_receipt_ready() {break;}
             if !rx_progress && !tx_progress {
                 exhausted = false;
                 break;
             }
         }
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        self.mark_wlan_ack_router_phase(crate::qcom_glink_qmi::wlan_receipt::LOOP_END);
         if !exhausted {
             // Status/lifecycle check precedes EACH rearm. A fault leaves the
             // corresponding IRQ masked; no GIC mapping or direct GIC ACK exists.

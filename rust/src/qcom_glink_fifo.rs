@@ -124,6 +124,8 @@ pub use boot::{BootDrive, BootIo, BootPhase, BootReport, BootTransport};
 mod grant_reads;
 #[cfg(feature = "sunfish-grant-buffer-reads")]
 pub use grant_reads::GrantBufferReads;
+#[cfg(feature="sunfish-registry-grant-headers")]
+pub use grant_reads::ElfBuffers;
 #[cfg(feature = "sunfish-oack-grant-outcome")]
 pub use grant_reads::OackGrantTrace;
 
@@ -551,7 +553,11 @@ pub struct WrqReceiveWork {
     pub validation: WrqValidationWork,
     pub records: IpaIngressWork,
     rx_start: Option<u64>,
-    samples: [(u64, u64); 96],
+
+            #[cfg(not(feature="sunfish-registry-grant-headers"))] samples: [(u64, u64); 96],
+            #[cfg(feature="sunfish-registry-grant-headers")] samples: [(u64, u64); 48],
+            #[cfg(feature="sunfish-registry-grant-headers")] pub startup:StartupOrder,
+            #[cfg(feature="sunfish-registry-grant-headers")] pub driver:DriverReceipt,
     sample_index: usize,
     evicted_sample_end: Option<u64>,
     #[cfg(feature = "sunfish-wrq-stage-costs")]
@@ -563,7 +569,11 @@ impl Default for WrqReceiveWork {
     fn default() -> Self {
         Self {
             #[cfg(feature = "sunfish-wrq-validation-path")] validation:Default::default(),
-            records: Default::default(), rx_start: None, samples: [(0, 0); 96],
+            records: Default::default(), rx_start: None,
+            #[cfg(not(feature="sunfish-registry-grant-headers"))] samples: [(0, 0); 96],
+            #[cfg(feature="sunfish-registry-grant-headers")] samples: [(0, 0); 48],
+            #[cfg(feature="sunfish-registry-grant-headers")] startup:Default::default(),
+            #[cfg(feature="sunfish-registry-grant-headers")] driver:Default::default(),
             sample_index: 0, evicted_sample_end: None,
             #[cfg(feature = "sunfish-wrq-stage-costs")] finished: None }
     }
@@ -1509,6 +1519,156 @@ impl RegistryReplyWindow {
     }
 }
 
+// Observe the first ELF RESUME_TX separately from the locator reply. No state
+// here participates in scheduling, credit accounting or packet validation.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ElfCreditReceipt {
+    pub remote: u32,
+    pub fifo: RegistryReplyFifo,
+    pub seen: [u32; 6],
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+struct ElfCreditWatch {
+    request: core::RequestHandle,
+    remote: u32,
+    window: CreditWindow,
+    seen: [u32; 6],
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl<I: Io> Adapter<I> {
+    pub fn elf_credit_receipt(&self) -> Option<ElfCreditReceipt> {
+        self.ring.elf_credit_rx.as_ref().map(|w| ElfCreditReceipt {
+            remote: w.remote, fifo: w.window.trace, seen: w.seen,
+        })
+    }
+
+    #[inline(never)]
+    fn arm_elf_credit_receipt(&mut self, published: Transmit) {
+        if self.ring.elf_credit_rx.is_some() { return; }
+        let Transmit::Session(Published::Data { remote_intent, last_fragment: true }) = published
+            else { return; };
+        let Some((request, remote, false)) = self.session.elf_credit_stamp() else { return; };
+        if remote != remote_intent { return; }
+        let Some(len) = self.ring.rx_bytes else { return; };
+        let [tail, head, rx_tail, rx_head, ..] = self.ring.words;
+        let now = self.ring.first_server_check_clock.map(|clock| clock());
+        self.ring.elf_credit_rx = Some(ElfCreditWatch {
+            request, remote, seen: [0; 6],
+            window: CreditWindow::new(distance(tail, head),
+                ring_distance(rx_tail, rx_head, len), now),
+        });
+    }
+
+    #[inline(never)]
+    fn observe_elf_credit_receipt(&mut self, event: &Receive, size: usize) {
+        let Some(w) = self.ring.elf_credit_rx.as_mut().filter(|w| !w.window.trace.finished)
+            else { return; };
+        // The committed session event authenticates the slot. Intent IDs can
+        // be reused. Never freeze based on an ID or a tail crossing alone.
+        let cmd = self.ring.record[0];
+        if matches!(event, Receive::Session(Event::TransmitDone))
+            && self.session.elf_credit_stamp() == Some((w.request, w.remote, true))
+            && size == 8 && matches!(cmd, 6 | 14) && word(&self.ring.record, 4) == w.remote
+            && let Some(len) = self.ring.rx_bytes
+        {
+            w.window.finish(ring_distance(self.ring.words[2], self.ring.words[3], len), size);
+            return;
+        }
+        // Counts are records processed during the whole interval. The byte
+        // count at visibility comes independently from the cursor history.
+        use crate::qcom_qrtr_control::Event as Control;
+        let bucket = match event {
+            Receive::Session(Event::QrtrControl(Control::Server { added: true, .. })) => 2,
+            Receive::Session(Event::QrtrControl(Control::ClientRemoved(_))) => 3,
+            _ => match cmd { 6 | 14 => 0, 5 | 7 | 8 => 1, 9 => 4, _ => 5 },
+        };
+        w.seen[bucket] = w.seen[bucket].saturating_add(1);
+    }
+}
+
+// Same 32 RX head advances as ServerCheckRxWindow. A credit needs neither
+// the TFTP header archive nor client-close tracking. Store FIFO distances
+// (bounded by the validated ring length) alongside the running byte total.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy, Default)]
+struct CreditSpan {
+    head: u64,
+    advanced: u32,
+    unread: u32,
+    absent: u64,
+    visible: u64,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+struct CreditWindow {
+    remaining: usize,
+    trace: RegistryReplyFifo,
+    head: u64,
+    previous_start: Option<u64>,
+    spans: [CreditSpan; RX_HEAD_HISTORY],
+    next: usize,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl CreditWindow {
+    fn new(remaining: usize, unread: usize, at: Option<u64>) -> Self {
+        let mut w = Self {
+            remaining, trace: RegistryReplyFifo {
+                peer_tail_at: at.filter(|_| remaining == 0), ..RegistryReplyFifo::default()
+            },
+            head: 0, previous_start: None, spans: [CreditSpan::default(); RX_HEAD_HISTORY], next: 0,
+        };
+        w.sample(0, unread, unread, None, at);
+        w
+    }
+
+    fn sample(&mut self, consumed: usize, advanced: usize, unread: usize,
+              start: Option<u64>, end: Option<u64>) {
+        if self.trace.finished { return; }
+        if self.remaining != 0 {
+            self.remaining = self.remaining.saturating_sub(consumed);
+            if self.remaining == 0 { self.trace.peer_tail_at = end; }
+        }
+        if advanced != 0 {
+            if self.spans[self.next].advanced != 0 {
+                self.trace.history_evictions = self.trace.history_evictions.saturating_add(1);
+            }
+            self.head = self.head.saturating_add(advanced as u64);
+            self.spans[self.next] = CreditSpan {
+                head: self.head, advanced: advanced as u32, unread: unread as u32,
+                absent: self.previous_start.unwrap_or(u64::MAX), visible: end.unwrap_or(u64::MAX),
+            };
+            self.next = (self.next + 1) % RX_HEAD_HISTORY;
+        }
+        self.previous_start = start;
+    }
+
+    fn bounds(&self, unread: usize, size: usize) -> Option<ServerCheckRxDone> {
+        let start = self.head.checked_sub(unread as u64)?;
+        let end = start.checked_add(size as u64)?;
+        let span = self.spans.iter().find(|s| s.head.saturating_sub(u64::from(s.advanced)) < end
+            && end <= s.head);
+        // Unavailable timestamps use the display's missing sentinel. Lost
+        // history never borrows the timestamp of a nearby record.
+        let valid = |v| (v != u64::MAX).then_some(v);
+        Some(ServerCheckRxDone {
+            last_absent: span.and_then(|s| valid(s.absent)),
+            first_visible: span.and_then(|s| valid(s.visible)),
+            visible_at_close: None,
+            bytes_ahead: span.and_then(|s| start.checked_sub(s.head.checked_sub(u64::from(s.unread))?))
+                .and_then(|n| u32::try_from(n).ok()),
+        })
+    }
+
+    fn finish(&mut self, unread: usize, size: usize) {
+        if self.trace.finished { return; }
+        self.trace.completion = self.bounds(unread, size);
+        self.trace.finished = true;
+    }
+}
 #[cfg(feature = "sunfish-ipa-registration-reply-path")]
 #[derive(Clone, Copy, Default)]
 pub struct RegistrationReplyFifo {
@@ -1728,6 +1888,8 @@ pub struct GrantReceiveTrace {
 }
 
 struct Ring<I> {
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub(crate) credit_check_phase: u8,
 /* ELF_BETWEEN_BEGIN */
     #[cfg(feature="sunfish-elf-between-writers")]
     elf_between:Option<ElfBetweenTrace>,
@@ -1779,6 +1941,8 @@ struct Ring<I> {
     registration_reply_rx: Option<ServerCheckRxWindow>,
     #[cfg(feature = "sunfish-registry-post-reply-trace")]
     registry_reply: Option<RegistryReplyWindow>,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    elf_credit_rx: Option<ElfCreditWatch>,
 /* RULESET_FIFO_BEGIN */
     #[cfg(feature="sunfish-ruleset-reply-fifo")]
     ruleset_reply: [Option<ruleset_reply::RulesetReplyWatch>;2],
@@ -1864,7 +2028,34 @@ struct Ring<I> {
     open_diagnostic: Option<OpenDiagnostic>,
 }
 
+/// Ticks spent in each phase of the newest record over 2048 bytes: store and
+/// release barrier, readback comparison, second sample, head store, notify,
+/// and the observers after notify.
+static WIDE_WRITE_TICKS: [::core::sync::atomic::AtomicU32; 6] = [
+    ::core::sync::atomic::AtomicU32::new(u32::MAX),
+    ::core::sync::atomic::AtomicU32::new(u32::MAX),
+    ::core::sync::atomic::AtomicU32::new(u32::MAX),
+    ::core::sync::atomic::AtomicU32::new(u32::MAX),
+    ::core::sync::atomic::AtomicU32::new(u32::MAX),
+    ::core::sync::atomic::AtomicU32::new(u32::MAX),
+];
+static WIDE_NOTIFY_TICKS: [::core::sync::atomic::AtomicU32; 3] =
+    [const { ::core::sync::atomic::AtomicU32::new(u32::MAX) }; 3];
+
+pub fn wide_notify_ticks() -> [u32; 3] {
+    ::core::array::from_fn(|i| WIDE_NOTIFY_TICKS[i].load(::core::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn wide_write_ticks() -> [u32; 6] {
+    ::core::array::from_fn(|i| WIDE_WRITE_TICKS[i].load(::core::sync::atomic::Ordering::Relaxed))
+}
 impl<I: Io> Ring<I> {
+    fn write_stamp(&self, timed: bool) -> u64 {
+        #[cfg(not(feature = "sunfish-wlan-first-server-check-tail"))]
+        { 0 }
+        #[cfg(feature = "sunfish-wlan-first-server-check-tail")]
+        if timed { self.first_server_check_clock.map_or(0, |clock| clock()) } else { 0 }
+    }
     fn observation(&mut self) -> Result<(), Error> {
         let observation = self.io.observe()?;
         self.validate_observation(observation)
@@ -2030,6 +2221,9 @@ self.observe_reuse_ack_head(h);
         #[cfg(feature = "sunfish-registry-post-reply-trace")]
         let registry_reply_start = self.registry_reply.as_ref().filter(|w| !w.trace.finished)
             .and(self.first_server_check_clock).map(|clock| clock());
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let credit_start = self.elf_credit_rx.as_ref().filter(|w| !w.window.trace.finished)
+            .and(self.first_server_check_clock).map(|clock| clock());
         #[cfg(feature = "sunfish-ipa-reply-fifo-visibility")]
         let registration_reply_start = self.registration_reply_rx.as_ref()
             .and(self.first_server_check_clock).map(|clock| clock());
@@ -2114,6 +2308,10 @@ self.observe_reuse_ack_head(h);
         self.words = new;
         self.rx_bytes = rx;
         self.barrier_observation(Barrier::Acquire)?;
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        core::wlan_receipt::tail(consumed,
+            rx.map_or(u32::MAX, |length| ring_distance(new[2], new[3], length) as u32),
+            self.first_server_check_clock);
 /* RULESET_INGRESS_BEGIN */
         #[cfg(feature="sunfish-ruleset-ingress-window")]
         {let end=self.ruleset_ingress_clock();self.ingress_sample(old_rx_head,rx,new,[ingress_a,ingress_b,ingress_c,end]);}
@@ -2145,6 +2343,12 @@ self.observe_reuse_ack_head(h);
         }
         #[cfg(feature = "sunfish-grant-buffer-reads")]
         self.grant_reads.sample(consumed, registration_start, self.first_server_check_clock);
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if self.wrq_work.driver.flags == 1 && self.wrq_work.driver.left != 0 {
+            let w = &mut self.wrq_work.driver;
+            w.left = w.left.saturating_sub(consumed as u32);
+            if w.left == 0 {w.peer_tail = self.first_server_check_clock.map_or(0,|c|c());}
+        }
         #[cfg(feature = "sunfish-ipa-registration-reply-path")]
         if let Some(trace) = self.registration_reply.as_mut().filter(|trace| !trace.finished) {
             if trace.remaining != 0 {
@@ -2160,6 +2364,14 @@ self.observe_reuse_ack_head(h);
                     trace.last_empty_at = self.first_server_check_clock.map(|clock| clock());
                 }
             }
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some(w) = self.elf_credit_rx.as_mut().filter(|w| !w.window.trace.finished)
+            && let Some(length) = rx
+        {
+            w.window.sample(consumed, ring_distance(old_rx_head, new[3], length),
+                ring_distance(new[2], new[3], length), credit_start,
+                self.first_server_check_clock.map(|clock| clock()));
         }
         #[cfg(feature = "sunfish-registry-post-reply-trace")]
         if let Some(trace) = self.registry_reply.as_mut().filter(|w| !w.trace.finished)
@@ -2202,6 +2414,10 @@ self.observe_reuse_ack_head(h);
             w.window.sample(consumed, ring_distance(old_rx_head, new[3], length),
                 ring_distance(new[2], new[3], length), elf_reply_start,
                 self.first_server_check_clock.map(|clock| clock()));
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            if w.window.remaining==0 {
+                self.grant_reads.elf.crossed(w.window.rx.head);
+            }
         }
 /* RECEIPT_FIFO_END */
         #[cfg(feature = "sunfish-ipa-registration-rx-visibility")]
@@ -2415,6 +2631,23 @@ self.observe_reuse_ack_head(h);
         self.adjacent_barrier_observation(Barrier::Complete)
     }
 
+    #[inline(never)]
+    fn notify_wide_write(&mut self) -> Result<(), Error> {
+        use ::core::sync::atomic::Ordering::Relaxed;
+        let start = self.write_stamp(true);
+        self.adjacent_barrier_observation(Barrier::Complete)?;
+        let before_doorbell = self.write_stamp(true);
+        self.io.notify_peer()?;
+        let after_doorbell = self.write_stamp(true);
+        self.adjacent_barrier_observation(Barrier::Complete)?;
+        let end = self.write_stamp(true);
+        let marks = [start, before_doorbell, after_doorbell, end];
+        for (index, slot) in WIDE_NOTIFY_TICKS.iter().enumerate() {
+            slot.store(marks[index + 1].wrapping_sub(marks[index]).min(u64::from(u32::MAX - 1)) as u32, Relaxed);
+        }
+        Ok(())
+    }
+
     fn write(&mut self, record: &[u8], reserve: usize) -> Result<(), Error> {
         self.write_checked(record, reserve, false).map(|_| ())
     }
@@ -2426,6 +2659,8 @@ self.observe_reuse_ack_head(h);
         let start = self.ingress_clock();
         #[cfg(feature = "sunfish-spare-wrq-ingress")]
         let wrq_start = self.wrq_work_clock();
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.credit_check_phase = 1; }
         let result = self.write_checked_inner(record, reserve, yield_to_rx);
         #[cfg(feature = "sunfish-spare-wrq-ingress")]
         if let (Some(start), Some(end)) = (wrq_start, self.wrq_work_clock()) {
@@ -2466,7 +2701,7 @@ self.observe_reuse_ack_head(h);
     }
 
     fn write_checked_inner(&mut self, record: &[u8], reserve: usize, yield_to_rx: bool) -> Result<bool, Error> {
-        if record.is_empty() || record.len() % 8 != 0 || record.len() > core::MAX_TX_RECORD_BYTES {
+        if record.is_empty() || record.len() % 8 != 0 || record.len() > core::MAX_PUBLISH_RECORD_BYTES {
             return Err(Error::InvalidRecord);
         }
         self.sample()?;
@@ -2475,6 +2710,12 @@ self.observe_reuse_ack_head(h);
         if record.len() > free.saturating_sub(reserve) {
             return Err(Error::WouldBlock);
         }
+        #[cfg(not(feature = "sunfish-wlan-first-server-check-tail"))]
+        let timed = false;
+        #[cfg(feature = "sunfish-wlan-first-server-check-tail")]
+        let timed = record.len() > 2048 && self.first_server_check_clock.is_some();
+        let mut stamps = [0u64; 6];
+        let began = self.write_stamp(timed);
         let at = self.words[1] as usize;
         let first = record.len().min(FIFO_BYTES - at);
         self.io.write_tx(at, &record[..first])?;
@@ -2482,7 +2723,8 @@ self.observe_reuse_ack_head(h);
             self.io.write_tx(0, &record[first..])?;
         }
         self.io.barrier(Barrier::Release)?;
-        let mut check = [0; core::MAX_TX_RECORD_BYTES];
+        stamps[0] = self.write_stamp(timed);
+        let mut check = [0; core::MAX_PUBLISH_RECORD_BYTES];
         self.io.read_tx(at, &mut check[..first])?;
         if first != record.len() {
             self.io.read_tx(0, &mut check[first..record.len()])?;
@@ -2490,7 +2732,11 @@ self.observe_reuse_ack_head(h);
         if record != &check[..record.len()] {
             return Err(Error::Readback);
         }
+        stamps[1] = self.write_stamp(timed);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.credit_check_phase = 2; }
         self.sample()?;
+        stamps[2] = self.write_stamp(timed);
         if yield_to_rx && self.words[2] != self.words[3] { return Ok(false); }
         self.barrier_observation(Barrier::Release)?;
         let next = advance(self.words[1], record.len());
@@ -2500,7 +2746,18 @@ self.observe_reuse_ack_head(h);
         let offer = self.grant_session_write && matches!(record[0], 5 | 14);
         #[cfg(feature = "sunfish-grant-buffer-reads")]
         let before_head = (offer && self.grant_reads.clock_armed).then_some(self.first_server_check_clock).flatten().map(|now| now());
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if self.grant_session_write && matches!(record[0],9|12) && !self.grant_reads.elf.armed
+            && let Some(len)=self.rx_bytes {
+            self.grant_reads.stage_elf_offers(ring_distance(self.words[2],self.words[3],len) as u32);
+        }
         self.io.store_tx_head(next)?;
+        stamps[3] = self.write_stamp(timed);
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        if timed && record[0] == 9 && word(record, 12) == 0 {
+            core::wlan_receipt::started(word(record, 28), word(record, 44), &record[48..],
+                stamps[3], distance(self.words[0], next));
+        }
         #[cfg(feature = "sunfish-oack-grant-outcome")]
         if self.grant_session_write {
             let oack = self.grant_reads.oack_pool.is_some() && record.len() >= 50
@@ -2530,7 +2787,20 @@ self.observe_reuse_ack_head(h);
         self.words[1] = next;
         self.io.barrier(Barrier::Complete)?;
         self.sample()?;
-        self.notify()?;
+        if timed {
+            self.notify_wide_write()?;
+        } else {
+            self.notify()?;
+        }
+        stamps[4] = self.write_stamp(timed);
+        // A complete wide DATA packet has its QRTR header and TFTP opcode
+        // in this record. Mark head time only after the doorbell succeeds.
+        #[cfg(feature = "sunfish-wlan-elf-timing")]
+        if timed && record[0] == 9 && word(record, 12) == 0 {
+            crate::qcom_modem_owner::mark_wlan_data_boundary(
+                3, word(record, 28), word(record, 44), &record[48..], Some(stamps[3]),
+            );
+        }
         #[cfg(feature = "sunfish-tftp-first-oack-headers")]
         if let Some(trace) = self.server_check_rx.as_mut().filter(|trace| trace.done.is_none()) {
             trace.headers.record(RegistrationHeader::read(record, true,
@@ -2569,7 +2839,26 @@ self.registry_wire.as_mut().unwrap().record(h,false);
 /* ELF_TX4_IO_WORK_BEGIN */
         #[cfg(feature="sunfish-elf-tx4-io-work")]
         self.observe_elf_committed_tx(record);
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if self.grant_session_write {
+            self.wrq_work.startup.startup_frame(record,true,None,self.first_server_check_clock);
+            if self.wrq_work.startup.phases[5]!=0 && self.wrq_work.driver.flags==0 {
+                self.arm_driver_window();
+            }
+        }
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if self.grant_session_write && self.grant_reads.elf.armed {
+            self.grant_reads.elf.elf_supply_tx(record);
+        }
 /* ELF_TX4_IO_WORK_END */
+        if timed {
+            use ::core::sync::atomic::Ordering::Relaxed;
+            stamps[5] = self.write_stamp(true);
+            let marks = [began, stamps[0], stamps[1], stamps[2], stamps[3], stamps[4], stamps[5]];
+            for i in 0..6 {
+                WIDE_WRITE_TICKS[i].store(marks[i + 1].wrapping_sub(marks[i]).min(u64::from(u32::MAX - 1)) as u32, Relaxed);
+            }
+        }
         Ok(true)
     }
 
@@ -2793,6 +3082,8 @@ impl<I: Io> Adapter<I> {
             #[cfg(feature = "sunfish-first-oack-grant-window")]
             first_grant: FirstGrantTrace::default(),
             ring: Ring {
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                credit_check_phase: 0,
 /* ORDINARY_RX_BEGIN */
                 #[cfg(feature="sunfish-ordinary-rx-return")]
                 ordinary_rx:OrdinaryRx::default(),
@@ -2840,6 +3131,8 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
                 registration_reply_rx: None,
                 #[cfg(feature = "sunfish-registry-post-reply-trace")]
                 registry_reply: None,
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                elf_credit_rx: None,
 /* RULESET_FIFO_BEGIN */
                 #[cfg(feature="sunfish-ruleset-reply-fifo")]
                 ruleset_reply: [None,None],
@@ -2991,8 +3284,23 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     pub fn tftp_queue_snapshot(&self) -> crate::qcom_glink_qmi::TftpQueueSnapshot {
         self.session.tftp_queue_snapshot()
     }
+    #[cfg(feature = "sunfish-tftp-wlan-mux")]
+    pub fn wlan_data_writer_ready(&self) -> bool {
+        self.session.wlan_data_writer_ready()
+    }
     #[cfg(feature = "sunfish-native-tftp-server-check")]
     pub fn tftp_tx_progress(&self) -> [u32; 3] { self.session.tftp_tx_progress() }
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    pub fn wlan_tftp_transport(&self, destination: crate::qcom_qmi_router::Address) -> (bool, u32, u32) {
+        self.session.wlan_tftp_transport(destination)
+    }
+    /// The session stall words, then AP TX free bytes<<16 | read notice<<15.
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    pub fn wlan_tftp_stall(&self, destination: crate::qcom_qmi_router::Address) -> [u32; 4] {
+        let [progress, request, why] = self.session.wlan_tftp_stall(destination);
+        let free = (FIFO_BYTES - distance(self.ring.words[0], self.ring.words[1])) as u32;
+        [progress, request, why, (free.min(0xffff) << 16) | (u32::from(self.ring.read_notification_end.is_some()) << 15)]
+    }
     #[cfg(feature = "sunfish-wlan-registry-ack-trace")]
     pub fn set_registry_ack_clock(&mut self, clock: fn() -> u64) {
         self.session.set_registry_ack_clock(clock);
@@ -3002,6 +3310,10 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     #[cfg(feature = "sunfish-wlan-intent-ack-turn")]
     pub fn intent_ack_summary(&self) -> (u32, Option<u64>) {
         self.session.intent_ack_summary()
+    }
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    pub(crate) fn tx4_service_ready(&self, request: &core::RequestHandle) -> bool {
+        self.session.locator_tx4_after_three(request)
     }
     #[cfg(feature = "sunfish-registry-handoff-turn")]
     pub(crate) fn registry_handoff_pair(&self, older: &core::RequestHandle, waiting: &core::RequestHandle)
@@ -3571,8 +3883,11 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
             *peers.get_mut(count).ok_or(core::Error::NoCapacity)? = Some(route.destination);
             snapshot[count] = (Some(route.destination), 1);
             count += 1;
-            if (route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT
-                    && crate::qcom_tftp::decode_read_request(packet).is_ok())
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            let fw_rrq = crate::qcom_tftp::decode_firmware_read_request(packet).is_ok();
+            #[cfg(not(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment")))]
+            let fw_rrq = crate::qcom_tftp::decode_read_request(packet).is_ok();
+            if (route.source.port == crate::qcom_tftp_server_check::SERVICE_PORT && fw_rrq)
                 || (0x5100..=0x51ff).contains(&route.source.port) {
                 *firmware.get_mut(firmware_count).ok_or(core::Error::NoCapacity)? = Some(route.destination);
                 firmware_count += 1;
@@ -3783,6 +4098,9 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     pub(crate) fn observe_elf_reply(&mut self, handle: &RequestHandle) {
         self.session.observe_elf_reply(handle);
     }
+
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub(crate) fn passive_rx(&self) -> [u32; 3] { self.session.passive_rx() }
 
     #[cfg(feature = "sunfish-wlan-elf-exchange-trace")]
     pub(crate) fn elf_exchange(&self) -> Option<core::ElfExchangeTrace> {
@@ -4006,6 +4324,8 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* ELF_ADMISSION_RX_WORK_BEGIN */
             #[cfg(feature="sunfish-elf-admission-rx-work")]
             self.observe_elf_reply_receipt(&Receive::Control,size);
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            self.observe_elf_credit_receipt(&Receive::Control,size);
 /* ELF_ADMISSION_RX_WORK_END */
             self.consume_received(size, false)?;
             self.quarantined = false;
@@ -4212,6 +4532,12 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* RECEIPT_FIFO_BEGIN */
         #[cfg(feature="sunfish-registry-receipt-fifo")]
         self.observe_elf_reply_receipt(&event, size);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        self.observe_elf_credit_receipt(&event, size);
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if self.ring.wrq_work.driver.flags == 1 {
+            self.ring.observe_driver_return(&event, size, self.session.configuration().remote_channel);
+        }
 /* RECEIPT_FIFO_END */
         #[cfg(feature = "sunfish-ipa-registration-reply-headers")]
         self.ring.capture_registration_rx(size,
@@ -4357,6 +4683,14 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         let ordinary_position=self.ring.words[2];
 /* ORDINARY_RX_END */
         self.ring.consume(size, notification)?;
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        self.ring.wrq_work.startup.startup_frame(&self.ring.record[..size],false,
+            Some(self.session.configuration().remote_channel),self.ring.first_server_check_clock);
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if self.ring.grant_reads.elf.armed {
+            self.ring.grant_reads.elf.elf_supply_rx(&self.ring.record[..size],
+                self.session.configuration().remote_channel);
+        }
 /* ORDINARY_RX_BEGIN */
         #[cfg(feature="sunfish-ordinary-rx-return")]
         self.ring.capture_ordinary_tail(ordinary_position,size);
@@ -4449,6 +4783,9 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
     #[cfg(feature = "sunfish-wrq-return-pending")]
     pub(crate) fn wrq_return_pending(&self) -> Option<&WrqReturnPending> { self.ring.wrq_return_pending.as_ref() }
 
+    #[cfg(feature = "sunfish-grant-buffer-reads")]
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    pub(crate) fn elf_buffers(&self) -> &ElfBuffers { &self.ring.grant_reads.elf }
     #[cfg(feature = "sunfish-grant-buffer-reads")]
     pub(crate) fn grant_buffer_reads(&self) -> &GrantBufferReads { &self.ring.grant_reads.request }
     #[cfg(feature = "sunfish-oack-grant-outcome")]
@@ -4904,6 +5241,8 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         #[cfg(feature="sunfish-ordinary-rx-return")]
         let ordinary_local_channel=self.session.configuration().local_channel;
 /* ORDINARY_RX_END */
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let mut credit_block = None;
         let writer = |record: &[u8]| {
             #[cfg(feature = "sunfish-glink-announcement-reuse")]
             let yield_to_rx = first_grant || (reusable_ack && record.len() == 8
@@ -4926,6 +5265,9 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
             { self.ring.grant_session_write = true; }
 /* REUSE_ACK_RX_BEGIN */
             #[cfg(feature="sunfish-reuse-ack-rx-window")]
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            { self.ring.credit_check_phase = 0; }
+            #[cfg(feature="sunfish-reuse-ack-rx-window")]
             let result = {
                 // The ordinary entry sample already validated this cursor pair.
                 // Cancel only the actual selected positive reused ACK; all other
@@ -4938,6 +5280,21 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* REUSE_ACK_RX_END */
             let result = self.ring.write_checked(record, TX_RESERVE, yield_to_rx);
 /* REUSE_ACK_RX_BEGIN */
+            #[cfg(feature="sunfish-reuse-ack-rx-window")]
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            if matches!(&result, Ok(false) | Err(Error::WouldBlock)) {
+                // Record the reason before both outcomes collapse into WouldBlock.
+                // The words are the last validated ring sample. Never resample here.
+                let cause = if matches!(&result, Ok(false)) {
+                    usize::from(self.ring.credit_check_phase)
+                } else { 3 };
+                let words = &self.ring.words;
+                let rx = self.ring.rx_bytes.map(|n| ring_distance(words[2], words[3], n) as u32);
+                let space = (FIFO_BYTES - distance(words[0],words[1])).saturating_sub(TX_RESERVE);
+                let reused = reusable_ack && record.len() == 8
+                    && u16::from_le_bytes([record[0],record[1]]) == 8 && word(record,4) == 1;
+                credit_block = Some((cause,rx,space as u32,record.len() as u32,reused));
+            }
             #[cfg(feature="sunfish-reuse-ack-rx-window")]
             self.ring.reuse_ack_rx.note_io(match &result{Ok(true)=>1,Ok(false)=>2,Err(Error::WouldBlock)=>3,Err(_)=>4});
 /* REUSE_ACK_RX_END */
@@ -4996,6 +5353,12 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         };
         #[cfg(not(feature = "sunfish-tftp-oack-followup"))]
         let result = self.session.publish_next(generation, writer);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some((cause,rx,space,len,reused)) = credit_block
+            && matches!(&result, Err(core::Error::WouldBlock))
+        {
+            self.session.credit_fifo_block(cause,rx,space,len,reused);
+        }
 /* MCFG_RX_VETO_BEGIN */
 #[cfg(feature="sunfish-mcfg-rx-veto-trace")]
         if mcfg_veto_after {self.record_mcfg_rx_event(2,None);}
@@ -5149,6 +5512,13 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
 /* RECEIPT_FIFO_BEGIN */
         #[cfg(feature="sunfish-registry-receipt-fifo")]
         self.arm_elf_reply_fifo(result);
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if !self.ring.grant_reads.elf.armed && let Some(w)=self.ring.elf_reply.as_ref() {
+            self.ring.grant_reads.bind_elf_offers(self.session.grant_available_ids(),
+                self.session.receive_snapshot().states, w.window.rx.head as u32, w.window.remaining==0);
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        self.arm_elf_credit_receipt(result);
 /* RECEIPT_FIFO_END */
         #[cfg(feature = "sunfish-registry-post-reply-trace")]
         if self.ring.registry_reply.is_none()
@@ -5585,6 +5955,8 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
         { self.ring.registration_reply_rx = None; }
         #[cfg(feature = "sunfish-registry-post-reply-trace")]
         { self.ring.registry_reply = None; }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.ring.elf_credit_rx = None; }
 /* RULESET_FIFO_BEGIN */
         #[cfg(feature="sunfish-ruleset-reply-fifo")]
         {self.ring.ruleset_reply=[None,None];}
@@ -6275,3 +6647,403 @@ impl<I:Io> Adapter<I>{
 #[cfg(feature="sunfish-elf-retry-work")]
 pub use retry_work::{RetryWork as ElfRetryWork,Attempt as ElfRetryAttempt,Counters as ElfRetryCounters};
 /* ELF_RETRY_WORK_END */
+
+// Host order after successful FIFO consumption or publication only. Neither
+// a published RESUME nor the peer's RX_DONE is an application acknowledgement.
+// All state lives in WrqReceiveWork and is discarded with its generation.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Default)]
+pub struct StartupFlow {
+    pub times: [u64; 4], // first fragment, host return, host credit, credit receipt
+    pub peer: u32,
+    pub id: u32,
+    pub credit_id: u32,
+    pub bytes: u32,
+    pub key: u32,
+    ambiguous: bool,
+}
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Default)]
+pub struct StartupOrder {
+    pub ipa: StartupFlow,
+    pub files: [StartupFlow; 8],
+    pub phases: [u64; 8],
+    pub ipa_sent_ids: [u32; 2],
+    pub ipa_released: [u64; 2],
+    pub loc: [u64; 3],
+    pub count: u32,
+    pub confirms: u32,
+    pub credits: u32,
+    pub large: u32,
+    pub bad: u32,
+    pub first_confirm: u32,
+}
+#[cfg(feature = "sunfish-registry-grant-headers")]
+const _: () = assert!(::core::mem::size_of::<StartupOrder>() <= 640);
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl StartupOrder {
+    // Zero is absent, MAX is an observed event without a usable timestamp.
+    #[inline(always)]
+    fn startup_time(clock: Option<fn() -> u64>) -> u64 {
+        clock.map(|c| c()).filter(|n| *n != 0).unwrap_or(u64::MAX)
+    }
+    #[inline(never)]
+    pub(super) fn startup_frame(
+        &mut self,
+        r: &[u8],
+        tx: bool,
+        remote: Option<u16>,
+        clock: Option<fn() -> u64>,
+    ) {
+        if r.len() < 8 {
+            return;
+        }
+        if !tx && remote != Some(u16::from_le_bytes([r[2], r[3]])) {
+            return;
+        }
+        let id = word(r, 4);
+        let cmd = u16::from_le_bytes([r[0], r[1]]);
+        if matches!(cmd, 6 | 14) && r.len() == 8 {
+            if !tx {
+                for i in 0..2 {
+                    if self.phases[5 + i] != 0
+                        && self.ipa_sent_ids[i] == id
+                        && self.ipa_released[i] == 0
+                    {
+                        self.ipa_released[i] = Self::startup_time(clock);
+                    }
+                }
+            }
+            // Same numeric intent in opposite directions is independent.
+            for f in self
+                .files
+                .iter_mut()
+                .chain(::core::iter::once(&mut self.ipa))
+            {
+                if f.times[0] == 0 || f.ambiguous {
+                    continue;
+                }
+                if tx && f.id == id && f.times[1] == 0 {
+                    f.times[1] = Self::startup_time(clock);
+                } else if !tx && f.times[2] != 0 && f.credit_id == id && f.times[3] == 0 {
+                    f.times[3] = Self::startup_time(clock);
+                }
+            }
+            return;
+        }
+        if cmd != 9 {
+            return;
+        }
+        if tx {
+            for i in 0..2 {
+                if self.phases[5 + i] != 0
+                    && self.ipa_sent_ids[i] == id
+                    && self.ipa_released[i] == 0
+                {
+                    self.bad |= 0x100;
+                    self.ipa_released[i] = u64::MAX;
+                }
+            }
+        }
+        // A second start on an outstanding ID must never inherit the first
+        // owner's receipt. The existing session remains responsible for faults.
+        for f in self
+            .files
+            .iter_mut()
+            .chain(::core::iter::once(&mut self.ipa))
+        {
+            if f.times[0] != 0
+                && ((!tx && f.id == id && f.times[1] == 0)
+                    || (tx && f.times[2] != 0 && f.credit_id == id && f.times[3] == 0))
+            {
+                self.bad |= 1;
+                f.ambiguous = true;
+            }
+        }
+        if r.len() < 48 || word(r, 16) != 1 {
+            return;
+        }
+        let n = word(r, 8) as usize;
+        let left = word(r, 12);
+        let typ = word(r, 20);
+        let src = word(r, 28);
+        let dst = word(r, 44);
+        let (local, peer) = if tx { (src, dst) } else { (dst, src) };
+        if !matches!(local, 0x4002 | 0x4003 | 0x4004 | 0x5000)
+            || word(r, 24) != u32::from(tx)
+            || word(r, 40) != u32::from(!tx)
+        {
+            return;
+        }
+        let bytes = word(r, 36);
+        let confirm = word(r, 32);
+        if n < 32
+            || n > r.len() - 16
+            || bytes > 4096
+            || confirm > 1
+            || (n as u64) + u64::from(left) != 32 + u64::from((bytes + 3) & !3)
+        {
+            self.bad |= 2;
+            return;
+        }
+        let body = &r[48..48 + (n - 32).min(bytes as usize)];
+        if tx && typ == 7 && matches!(local, 0x4002 | 0x5000) {
+            if left != 0
+                || bytes != 20
+                || confirm != 0
+                || word(body, 0) != 7
+                || word(body, 4) != 1
+                || word(body, 8) != local
+            {
+                self.bad |= 4;
+                return;
+            }
+            if local == 0x5000 {
+                self.credits = self.credits.saturating_add(1);
+            }
+            for (i, f) in self
+                .files
+                .iter_mut()
+                .chain(::core::iter::once(&mut self.ipa))
+                .enumerate()
+            {
+                if (i == 8) != (local == 0x4002)
+                    || f.times[0] == 0
+                    || f.peer != peer
+                    || f.times[2] != 0
+                    || f.ambiguous
+                    || f.key & 0x10000 == 0
+                {
+                    continue;
+                }
+                f.credit_id = id;
+                f.times[2] = Self::startup_time(clock);
+                return;
+            }
+            // Never attribute unmatched credit to a later request.
+            self.bad |= 8;
+            return;
+        }
+        if typ != 1 {
+            return;
+        }
+        if left != 0 {
+            self.bad |= 16;
+        }
+        let mut key = confirm << 16;
+        if local == 0x5000 {
+            if tx {
+                return;
+            }
+            self.count = self.count.saturating_add(1);
+            if confirm == 1 {
+                self.confirms = self.confirms.saturating_add(1);
+                if self.first_confirm == 0 {
+                    self.first_confirm = self.count;
+                }
+                for f in &mut self.files {
+                    if f.peer == peer && f.times[0] != 0 && f.key & 0x10000 != 0 && f.times[2] == 0
+                    {
+                        f.ambiguous = true;
+                        self.bad |= 32;
+                    }
+                }
+            }
+            if self.count > 8 {
+                return;
+            }
+            if let [0, op @ (1 | 2), rest @ ..] = body {
+                key |= u32::from(*op) << 4;
+                key |= match rest
+                    .iter()
+                    .take(96)
+                    .position(|v| *v == 0)
+                    .map(|i| &rest[..i])
+                {
+                    Some(b"/readwrite/server_check.txt") => 1,
+                    Some(b"/readwrite/mcfg.tmp") => 2,
+                    Some(b"/readwrite/ota_firewall/ruleset") => 3,
+                    Some(b"/readwrite/modem_efs") => 4,
+                    Some(b"/readonly/vendor/firmware_mnt/image/wlanmdsp.mbn")
+                    | Some(b"/readonly/vendor/firmware/wlanmdsp.mbn")
+                    | Some(b"/readonly/firmware/image/wlanmdsp.mbn") => 5,
+                    Some(b"/readonly/vendor/mbn/mcfg_hw/mbn_hw.dig") => 8,
+                    Some(name) if !name.is_empty() => 6,
+                    _ => 7,
+                };
+            }
+        } else {
+            if body.len() < 7 {
+                self.bad |= 64;
+                return;
+            }
+            let msg = u16::from_le_bytes([body[3], body[4]]);
+            let txn = u16::from_le_bytes([body[1], body[2]]);
+            let inner = u16::from_le_bytes([body[5], body[6]]);
+            if u32::from(inner) + 7 != bytes {
+                self.bad |= 64;
+                return;
+            }
+            if local == 0x4003 {
+                if !tx && body[0] == 0 && msg == 0x21 && (3..=5).contains(&txn) {
+                    let t = &mut self.loc[usize::from(txn - 3)];
+                    if *t == 0 {
+                        *t = Self::startup_time(clock);
+                    }
+                }
+                return;
+            }
+            let i = match (local, tx, body[0], msg) {
+                (0x4004, true, 0, 0x21) => 0,
+                (0x4002, false, 0, 0x20) => 1,
+                (0x4002, true, 2, 0x20) => 2,
+                (0x4004, false, 2, 0x21) => 3,
+                (0x4002, false, 0, 0x35) => 4,
+                (0x4002, true, 2, 0x35) => 5,
+                (0x4002, true, 4, 0x22) => 6,
+                (0x4002, false, 2, 0x22) => 7,
+                _ => 8,
+            };
+            if i < 8 {
+                if self.phases[i] == 0 {
+                    if i == 5 || i == 6 {
+                        self.ipa_sent_ids[i - 5] = id;
+                        if bytes != 14 || left != 0 || self.bad & 0x100 != 0 {
+                            self.ipa_released[i - 5] = u64::MAX;
+                        }
+                    }
+                    self.phases[i] = Self::startup_time(clock);
+                }
+                return;
+            }
+            if tx || local != 0x4002 || body[0] != 0 || bytes != 2260 {
+                return;
+            }
+            self.large = self.large.saturating_add(1);
+            if self.large != 1 {
+                if self.ipa.times[2] == 0 {
+                    self.bad |= 128;
+                    self.ipa.ambiguous = true;
+                }
+                return;
+            }
+            key |= u32::from(msg);
+        }
+        let f = if local == 0x5000 {
+            &mut self.files[(self.count - 1) as usize]
+        } else {
+            &mut self.ipa
+        };
+        f.times[0] = Self::startup_time(clock);
+        f.peer = peer;
+        f.id = id;
+        f.bytes = bytes;
+        f.key = key;
+        if self.bad & 32 != 0 && local == 0x5000 && confirm != 0 {
+            f.ambiguous = true;
+        }
+    }
+}
+
+// After registration is frozen, the old cursor history slot is idle. Fill
+// it with a fresh history only for the first complete driver reply. No
+// additional device access or independent parsing of unvalidated RX bytes.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Default)]
+pub struct DriverReceipt {
+    pub flags: u32,
+    pub rx_at_tx: u32,
+    pub tx_at_tx: u32,
+    pub left: u32,
+    pub peer_tail: u64,
+    pub last_absent: u64,
+    pub first_visible: u64,
+    pub ahead: Option<u32>,
+    pub counts: [u32; 6],
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl<I: Io> Ring<I> {
+    #[inline(never)]
+    fn arm_driver_window(&mut self) {
+        let a = &self.wrq_work.startup;
+        let w = &mut self.wrq_work.driver;
+        if w.flags != 0 || a.phases[5] == 0 {
+            return;
+        }
+        if a.ipa_released[0] != 0
+            || a.phases[5] == u64::MAX
+            || self.registration_reply_rx.is_some()
+            || !self.registration_reply.as_ref().is_some_and(|r| r.finished)
+        {
+            w.flags = 0x10;
+            return;
+        }
+        let Some(len) = self.rx_bytes else {
+            w.flags = 0x20;
+            return;
+        };
+        let [tail, head, rt, rh, ..] = self.words;
+        let unread = ring_distance(rt, rh, len);
+        w.flags = 1;
+        w.rx_at_tx = unread as u32;
+        w.left = distance(tail, head) as u32;
+        w.tx_at_tx = w.left;
+        if w.left == 0 {
+            w.peer_tail = a.phases[5];
+        }
+        self.registration_reply_rx = Some(ServerCheckRxWindow::new(unread, Some(a.phases[5])));
+    }
+
+    // Only count validated records processed ahead of the matching return.
+    // The cursor history separately measures bytes ahead at first visibility.
+    #[inline(never)]
+    fn observe_driver_return(&mut self, ev: &Receive, size: usize, remote: u16) {
+        let w = &mut self.wrq_work.driver;
+        if w.flags != 1 {
+            return;
+        }
+        let a = &self.wrq_work.startup;
+        if a.ipa_released[0] != 0 || a.bad & 0x100 != 0 {
+            w.flags |= 0x40;
+            self.registration_reply_rx = None;
+            return;
+        }
+        let header = word(&self.record, 0);
+        let cmd = header as u16;
+        if size == 8
+            && matches!(cmd, 6 | 14)
+            && (header >> 16) as u16 == remote
+            && word(&self.record, 4) == a.ipa_sent_ids[0]
+            && matches!(ev, Receive::Session(Event::TransmitDone))
+        {
+            w.flags |= 2;
+            if let (Some(len), Some(history)) = (self.rx_bytes, self.registration_reply_rx.as_ref())
+                && let Some(b) =
+                    history.bounds(ring_distance(self.words[2], self.words[3], len), size)
+            {
+                w.last_absent = b.last_absent.unwrap_or(0);
+                w.first_visible = b.first_visible.unwrap_or(0);
+                w.ahead = b.bytes_ahead;
+                if b.first_visible.is_some() && b.bytes_ahead.is_some() {
+                    w.flags |= 4;
+                }
+            }
+            self.registration_reply_rx = None;
+            return;
+        }
+        use crate::qcom_qrtr_control::Event as Control;
+        let i = match ev {
+            Receive::Session(Event::QrtrControl(Control::Server { added: true, .. })) => 2,
+            Receive::Session(Event::QrtrControl(Control::ClientRemoved(_))) => 3,
+            _ => match cmd {
+                6 | 14 => 0,
+                5 | 7 | 8 => 1,
+                9 => 4,
+                _ => 5,
+            },
+        };
+        w.counts[i] = w.counts[i].saturating_add(1);
+    }
+}

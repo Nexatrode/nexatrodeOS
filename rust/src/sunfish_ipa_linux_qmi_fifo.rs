@@ -108,6 +108,24 @@ impl<I: Io> Adapter<I> {
         self.gate(generation)?;
         Ok(self.session.linux_ipa_response(h)?)
     }
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub(crate) fn arm_post_ipa_burst(&mut self, generation: u64) -> Result<bool, Error> {
+        self.gate(generation)?;
+        Ok(self.session.arm_post_ipa_burst(generation)?)
+    }
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub(crate) fn arm_post_ipa_burst_for(
+        &mut self,
+        generation: u64,
+        p: &Prepared,
+    ) -> Result<bool, Error> {
+        self.gate(generation)?;
+        Ok(self.session.arm_post_ipa_burst_for_published_server(generation, p)?)
+    }
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub(crate) fn post_ipa_burst_trace(&self) -> Option<core::PostIpaBurstTrace> {
+        self.session.post_ipa_burst_trace()
+    }
     pub(crate) fn finish_linux_ipa_response(
         &mut self,
         generation: u64,

@@ -21,7 +21,11 @@ impl<I:Io> Adapter<I>{
   let mut m=Matches{peers,firmware,previous,p:0,f:0};
   for handle in held.iter().flatten(){
    let(route,packet)=self.session.tftp_datagram(handle)?;
-   let is_firmware=(route.source.port==crate::qcom_tftp_server_check::SERVICE_PORT&&crate::qcom_tftp::decode_read_request(packet).is_ok())||(0x5100..=0x51ff).contains(&route.source.port);
+   #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+   let fw_rrq=crate::qcom_tftp::decode_firmware_read_request(packet).is_ok();
+   #[cfg(not(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment")))]
+   let fw_rrq=crate::qcom_tftp::decode_read_request(packet).is_ok();
+   let is_firmware=(route.source.port==crate::qcom_tftp_server_check::SERVICE_PORT&&fw_rrq)||(0x5100..=0x51ff).contains(&route.source.port);
    if !m.add(route.destination,1,is_firmware){return Ok(false);}
   }
   for &(peer,kind,firmware) in retained{if let Some(peer)=peer{if !m.add(peer,kind,firmware){return Ok(false);}}}

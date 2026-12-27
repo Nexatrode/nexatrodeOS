@@ -202,6 +202,8 @@ impl<I: BootIo> BootTransport<I> {
     pub fn new(io: I, session: Session, generation: u64, hz: u64) -> Self {
         let mut s = Self {
             ring: ManuallyDrop::new(Ring {
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                credit_check_phase: 0,
 /* ORDINARY_RX_BEGIN */
                 #[cfg(feature="sunfish-ordinary-rx-return")]
                 ordinary_rx:crate::qcom_glink_fifo::OrdinaryRx::default(),
@@ -239,6 +241,8 @@ return_sample_sites:crate::qcom_glink_fifo::ReturnSampleSites::default(),
                 registration_reply_rx: None,
                 #[cfg(feature = "sunfish-registry-post-reply-trace")]
                 registry_reply: None,
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                elf_credit_rx: None,
 /* RULESET_FIFO_BEGIN */
                 #[cfg(feature="sunfish-ruleset-reply-fifo")]
                 ruleset_reply: [None,None],

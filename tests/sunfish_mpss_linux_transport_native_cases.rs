@@ -596,6 +596,29 @@ fn elf_operation_phases_partition_native_calls_without_extra_clocks_or_writes(){
    io.elf_domain_begin();io.observe().unwrap();io.elf_domain_finish();let rows=io.elf_category_costs().unwrap();
    assert_eq!(rows.map(|v|v.operations),[1,0,0,0]);assert!(rows[1..].iter().all(|v|v.seen&&v.finished&&!v.bad&&!v.faults&&v.phases==[0;6]&&v.spans==[0;3]));
    io.elf_domain_reset();io.owner_timing_enable(false);let before=C.get();io.observe().unwrap();assert_eq!(C.get(),before);assert!(io.elf_category_costs().is_none());
+    #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+   {
+       use crate::qcom_glink_qmi::wlan_receipt as wr;
+       let head=tick();
+       wr::started(0x51fa,0x77,&[0,3,0,23],head,0);
+       let before=C.get(); io.observe().unwrap(); assert_eq!(C.get(),before);
+       io.enable_wlan_stage_costs();
+       let before=C.get(); io.observe().unwrap(); assert_eq!(C.get(),before);
+       let prev=wr::costs::row(0);
+       wr::started(0x51fa,0x77,&[0,3,0,24],tick(),0);
+       let before=C.get(); io.observe().unwrap(); assert_eq!(C.get()-before,4);
+       wr::observed(0x51fa,0x77,&[0,4,0,24],wr::ACK_RX,Some(tick));
+       io.cursor_snapshot().unwrap();
+       wr::observed(0x51fa,0x77,&[0,4,0,24],wr::ACK_APPLIED,Some(tick));
+       io.read_rx(0,&mut bytes).unwrap();
+       wr::started(0x51fa,0x77,&[0,3,0,25],tick(),0);
+       assert_eq!(wr::costs::row(0)[1],prev[1]+1);
+       assert_eq!(wr::costs::row(0)[2],prev[2]+1);
+       assert_eq!(wr::costs::row(0)[3],prev[3]+1);
+       assert_eq!(wr::costs::row(0)[4],prev[4]+1);
+       wr::costs::stop();
+       let before=C.get(); io.observe().unwrap(); assert_eq!(C.get(),before);
+   }
   });
   assert_eq!(peer.read(0x11d000,0x7c000),memory);assert_eq!(unsafe{apcs.read()},door);assert_eq!(peer.free_lock(),0);
  });

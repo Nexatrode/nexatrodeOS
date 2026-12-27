@@ -259,6 +259,11 @@ impl<'image, S: ReadSource + ?Sized> Server<'image, S> {
         core::array::from_fn(|index| self.transfers[index].as_ref().map(|t| t.key.peer))
     }
 
+    pub(crate) fn expects_data_ack(&self, local: u32, port: u32, peer: Peer, packet: &[u8]) -> bool {
+        local == self.local_node && self.transfers.iter().flatten().any(|t|
+            t.key.peer == peer && t.key.local_port == port && t.session.expects_data_ack(packet))
+    }
+
     pub fn owns_transfer(&self, peer: Peer, local_port: u32) -> bool {
         self.transfers.iter().flatten().any(|t| t.key.peer == peer && t.key.local_port == local_port)
     }
@@ -280,10 +285,37 @@ impl<'image, S: ReadSource + ?Sized> Server<'image, S> {
         self.next_transfer_port
     }
 
+    /// Resend the pending DATA block for a repeated ACK. The caller must know
+    /// that no earlier copy of that block is still queued for this peer.
+    pub fn repeat_pending_data(
+        &self,
+        local_port: u32,
+        peer: Peer,
+        packet: &[u8],
+        output: &mut [u8],
+    ) -> Option<(ReplyRoute, usize)> {
+        let transfer = self
+            .transfers
+            .iter()
+            .flatten()
+            .find(|t| t.key.local_port == local_port && t.key.peer == peer)?;
+        let bytes = transfer.session.repeat_pending_data(packet, output).ok()??;
+        Some((
+            ReplyRoute { source_node: self.local_node, source_port: local_port, destination: peer },
+            bytes,
+        ))
+    }
+
     /// Route one TFTP payload using its already-decoded QRTR source and
     /// destination addresses. Responses are written to caller-owned storage;
     /// this method never allocates or retains a packet buffer.
     pub fn receive(&mut self, route: IncomingRoute, packet: &[u8], output: &mut [u8]) -> Dispatch {
+        self.receive_with_ack_observer(route, packet, output, || {})
+    }
+
+    pub(crate) fn receive_with_ack_observer(
+        &mut self, route: IncomingRoute, packet: &[u8], output: &mut [u8], on_accept: impl FnOnce(),
+    ) -> Dispatch {
         if output.len() < tftp::MAX_REQUEST_BYTES {
             return Dispatch::Ignored(IgnoreReason::OutputTooSmall);
         }
@@ -300,7 +332,7 @@ impl<'image, S: ReadSource + ?Sized> Server<'image, S> {
         if route.destination_port == self.service_port {
             return self.receive_service_request(route.source, packet, output);
         }
-        self.receive_transfer_packet(route.destination_port, route.source, packet, output)
+        self.receive_transfer_packet(route.destination_port, route.source, packet, output, on_accept)
     }
 
     fn receive_service_request(
@@ -312,7 +344,11 @@ impl<'image, S: ReadSource + ?Sized> Server<'image, S> {
         if packet.len() < 2 || u16::from_be_bytes([packet[0], packet[1]]) != OP_RRQ {
             return Dispatch::Ignored(IgnoreReason::UnsupportedServicePacket);
         }
-        let mut request = match tftp::decode_read_request(packet) {
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        let decoded = tftp::decode_firmware_read_request(packet);
+        #[cfg(not(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment")))]
+        let decoded = tftp::decode_read_request(packet);
+        let mut request = match decoded {
             Ok(request) => request,
             Err(_) => return Dispatch::Ignored(IgnoreReason::InvalidReadRequest),
         };
@@ -375,6 +411,7 @@ impl<'image, S: ReadSource + ?Sized> Server<'image, S> {
         peer: Peer,
         packet: &[u8],
         output: &mut [u8],
+        on_accept: impl FnOnce(),
     ) -> Dispatch {
         let Some(index) = self.transfers.iter().position(|transfer| {
             transfer
@@ -393,7 +430,9 @@ impl<'image, S: ReadSource + ?Sized> Server<'image, S> {
             .map(|value| u16::from_be_bytes([value[0], value[1]]));
         match opcode {
             Some(OP_ACK) => match transfer.session.receive_ack(packet) {
-                Ok(AckOutcome::Accepted) => match transfer.session.next_packet(output) {
+                Ok(AckOutcome::Accepted) => {
+                    on_accept();
+                    match transfer.session.next_packet(output) {
                     Ok(TransferProgress::Packet { bytes, .. }) => Dispatch::Send {
                         route: ReplyRoute {
                             source_node: self.local_node,
@@ -425,6 +464,7 @@ impl<'image, S: ReadSource + ?Sized> Server<'image, S> {
                         }
                     }
                     Err(_) => Dispatch::Ignored(IgnoreReason::InvalidTransferPacket),
+                    }
                 },
                 Ok(AckOutcome::Duplicate | AckOutcome::Unexpected) => {
                     Dispatch::Ignored(IgnoreReason::DuplicateOrUnexpectedAck)

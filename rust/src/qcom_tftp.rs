@@ -428,6 +428,51 @@ impl<'a, S: ReadSource + ?Sized> ReadSession<'a, S> {
         })
     }
 
+    /// Rebuild the unacknowledged window-one DATA block when the peer repeats
+    /// the ACK before it. The session does not advance.
+    pub fn repeat_pending_data(&self, packet: &[u8], out: &mut [u8]) -> Result<Option<usize>, Error> {
+        let block = decode_ack(packet)?;
+        let (Some(pending), Some(last)) = (self.pending_ack, self.last_ack) else {
+            return Ok(None);
+        };
+        if self.source_faulted
+            || self.complete
+            || self.awaiting_oack_ack
+            || self.plan.window_size != 1
+            || self.next_block < 2
+            || block != last
+            || pending != last.wrapping_add(1)
+            || pending != (self.next_block - 1) as u16
+        {
+            return Ok(None);
+        }
+        let start = (self.next_block - 2)
+            .checked_mul(u64::from(self.plan.block_size))
+            .and_then(|skip| self.plan.start_offset.checked_add(skip))
+            .ok_or(Error::InvalidTransferRange)?;
+        let payload_len = self
+            .offset
+            .checked_sub(start)
+            .and_then(|len| usize::try_from(len).ok())
+            .filter(|len| *len <= usize::from(self.plan.block_size))
+            .ok_or(Error::InvalidTransferRange)?;
+        let len = payload_len + 4;
+        if out.len() < len {
+            return Err(Error::BufferTooSmall);
+        }
+        self.source
+            .read_exact_at(start, &mut out[4..len])
+            .map_err(|_| Error::SourceRead)?;
+        out[..2].copy_from_slice(&OP_DATA.to_be_bytes());
+        out[2..4].copy_from_slice(&pending.to_be_bytes());
+        Ok(Some(len))
+    }
+
+    pub(crate) fn expects_data_ack(&self, packet: &[u8]) -> bool {
+        !self.source_faulted && !self.complete && !self.awaiting_oack_ack
+            && self.pending_ack.is_some_and(|n| decode_ack(packet) == Ok(n))
+    }
+
     /// Accept only the ACK needed to advance this session. The caller must
     /// first verify that the datagram arrived from this session's QRTR peer.
     pub fn receive_ack(&mut self, packet: &[u8]) -> Result<AckOutcome, Error> {
@@ -890,4 +935,132 @@ pub fn encode_error(code: u16, message: &[u8], out: &mut [u8]) -> Result<usize, 
     packet[4..4 + message.len()].copy_from_slice(message);
     packet[len - 1] = 0;
     Ok(len)
+}
+
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+#[inline(never)]
+pub fn is_wlan_firmware_rrq_path(bytes: &[u8]) -> bool {
+    if bytes.len() < 2 || bytes.len() > MAX_REQUEST_BYTES {
+        return false;
+    }
+    if u16::from_be_bytes([bytes[0], bytes[1]]) != OP_RRQ {
+        return false;
+    }
+    let mut at = 2;
+    let Ok(path) = read_cstring(bytes, &mut at) else {
+        return false;
+    };
+    matches!(
+        path,
+        b"/readonly/firmware/image/wlanmdsp.mbn"
+            | b"/readonly/vendor/firmware_mnt/image/wlanmdsp.mbn"
+            | b"/readonly/vendor/firmware/wlanmdsp.mbn"
+    )
+}
+
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+#[inline(never)]
+pub fn decode_firmware_read_request(bytes: &[u8]) -> Result<ReadRequest, Error> {
+    if bytes.len() < 2 {
+        return Err(Error::ShortPacket);
+    }
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(Error::PacketTooLarge);
+    }
+    let opcode = u16::from_be_bytes([bytes[0], bytes[1]]);
+    if opcode == OP_WRQ {
+        return Err(Error::WriteDenied);
+    }
+    if opcode != OP_RRQ {
+        return Err(Error::UnsupportedOpcode);
+    }
+
+    let mut at = 2;
+    let path = read_cstring(bytes, &mut at)?;
+    let resource = match path {
+        b"/readonly/firmware/image/wlanmdsp.mbn"
+        | b"/readonly/vendor/firmware_mnt/image/wlanmdsp.mbn"
+        | b"/readonly/vendor/firmware/wlanmdsp.mbn" => Resource::WlanMdspMbn,
+        _ => return Err(Error::UnavailablePath),
+    };
+    let mode = read_cstring(bytes, &mut at)?;
+    if !ascii_eq_ignore_case(mode, b"octet") {
+        return Err(Error::UnsupportedMode);
+    }
+
+    let mut options = Options::defaults();
+    let mut seen: u8 = 0;
+    let mut any_option = false;
+    let mark_once = |seen: &mut u8, bit: u8| -> Result<(), Error> {
+        if *seen & bit != 0 {
+            return Err(Error::DuplicateOption);
+        }
+        *seen |= bit;
+        Ok(())
+    };
+    while at < bytes.len() {
+        if bytes[at..].iter().all(|&b| b == 0) {
+            break;
+        }
+        let name = read_cstring(bytes, &mut at).map_err(|_| Error::MalformedOptions)?;
+        let value = read_cstring(bytes, &mut at).map_err(|_| Error::MalformedOptions)?;
+        any_option = true;
+        if ascii_eq_ignore_case(name, b"blksize") {
+            mark_once(&mut seen, OPT_BLKSIZE)?;
+            let value = decimal(value)?;
+            if !(u64::from(MIN_BLOCK_SIZE)..=u64::from(MAX_TFTP_BLOCK_SIZE)).contains(&value) {
+                return Err(Error::InvalidOptionValue);
+            }
+            options.block_size = value as u16;
+            options.offered |= OPT_BLKSIZE;
+        } else if ascii_eq_ignore_case(name, b"timeoutms") {
+            mark_once(&mut seen, OPT_TIMEOUTMS)?;
+            let value = decimal(value)?;
+            if value > u64::from(MAX_TIMEOUT_MS) {
+                return Err(Error::InvalidOptionValue);
+            }
+            options.timeout_ms = if value == 0 { 1000 } else { value as u32 };
+            options.offered |= OPT_TIMEOUTMS;
+        } else if ascii_eq_ignore_case(name, b"tsize") {
+            mark_once(&mut seen, OPT_TSIZE)?;
+            let _ = decimal(value)?;
+            options.request_file_size = true;
+            options.offered |= OPT_TSIZE;
+        } else if ascii_eq_ignore_case(name, b"rsize") {
+            mark_once(&mut seen, OPT_RSIZE)?;
+            let value = decimal(value)?;
+            if value > u64::from(MAX_READ_SIZE) {
+                return Err(Error::InvalidOptionValue);
+            }
+            if value == 0 {
+                options.read_size = None;
+            } else {
+                options.read_size = Some(value as u32);
+                options.offered |= OPT_RSIZE;
+            }
+        } else if ascii_eq_ignore_case(name, b"wsize") {
+            mark_once(&mut seen, OPT_WSIZE)?;
+            let value = decimal(value)?;
+            if value > u64::from(u16::MAX) {
+                return Err(Error::InvalidOptionValue);
+            }
+            if value == 0 {
+                options.window_size = 1;
+            } else {
+                options.window_size = value as u16;
+                options.offered |= OPT_WSIZE;
+            }
+        } else if ascii_eq_ignore_case(name, b"seek") {
+            mark_once(&mut seen, OPT_SEEK)?;
+            let value = decimal(value)?;
+            options.seek = value;
+            if value != 0 {
+                options.offered |= OPT_SEEK;
+            }
+        }
+    }
+    if any_option && options.offered == 0 {
+        options.offered = OPT_BLKSIZE | OPT_TIMEOUTMS;
+    }
+    Ok(ReadRequest { resource, options })
 }

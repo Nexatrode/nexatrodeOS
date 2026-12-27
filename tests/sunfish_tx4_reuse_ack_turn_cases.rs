@@ -97,3 +97,18 @@ include!("sunfish_elf_normal_announcement_cases.rs");
 #[cfg(feature="sunfish-tx4-credit-ack-turn")]
 include!("sunfish_tx4_credit_ack_cases.rs");
 /* TX4_CREDIT_ACK_END */
+
+#[cfg(credit_fifo_replay)]
+include!("credit_fifo_cases.rs");
+
+#[cfg(elf_priority_replay)]
+include!("elf_priority_cases.rs");
+
+#[cfg(elf_gate_replay)]
+include!("elf_gate_cases.rs");
+
+#[cfg(elf_follow_replay)]
+include!("elf_follow_cases.rs");
+
+#[cfg(elf_receipts_replay)]
+include!("elf_receipts_cases.rs");

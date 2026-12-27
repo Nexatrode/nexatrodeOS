@@ -10,15 +10,17 @@ pub struct BufferOffer {
     pub published: Option<u64>,
     pub last_short: Option<u64>,
     pub first_read: Option<u64>,
-    remaining: usize,
+    remaining: u32,
     #[cfg(feature = "sunfish-oack-grant-outcome")]
     pub peer_read: bool,
 }
 
+const _: () = assert!(super::FIFO_BYTES <= u32::MAX as usize);
+
 impl BufferOffer {
     fn observe(&mut self, consumed: usize, start: Option<u64>, end: Option<u64>) {
         if self.remaining == 0 { return; }
-        self.remaining = self.remaining.saturating_sub(consumed);
+        self.remaining = (self.remaining as usize).saturating_sub(consumed) as u32;
         if self.remaining == 0 {
             self.first_read = end;
             #[cfg(feature = "sunfish-oack-grant-outcome")]
@@ -110,6 +112,8 @@ pub struct OackGrantTrace {
 
 #[derive(Default)]
 pub(super) struct GrantReadLedger {
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    pub(super) elf: ElfBuffers,
     pub clock_armed: bool,
     live: [Option<BufferOffer>; RX_SLOTS],
     pub request: GrantBufferReads,
@@ -196,7 +200,7 @@ impl GrantReadLedger {
         self.release(id);
         if let Some(entry) = self.live.iter_mut().find(|e| e.is_none()) {
             *entry = Some(BufferOffer { id, size, command: record[0], published: end,
-                last_short: start, remaining, first_read: None,
+                last_short: start, remaining: u32::try_from(remaining).unwrap_or(u32::MAX), first_read: None,
                 #[cfg(feature = "sunfish-oack-grant-outcome")]
                 peer_read: false,
             });
@@ -212,14 +216,14 @@ impl GrantReadLedger {
     pub fn sample(&mut self, consumed: usize, start: Option<u64>, clock: Option<fn() -> u64>) {
         let mut end = None;
         for offer in self.live.iter_mut().chain(&mut self.request.fits).flatten() {
-            if self.clock_armed && offer.remaining != 0 && consumed >= offer.remaining && end.is_none() {
+            if self.clock_armed && offer.remaining != 0 && consumed >= offer.remaining as usize && end.is_none() {
                 end = clock.map(|now| now());
             }
             offer.observe(consumed, start, end);
         }
         #[cfg(feature = "sunfish-first-oack-spare-buffer")]
         if let Some(offer) = self.outcome.primed_offer.as_mut() {
-            if self.clock_armed && offer.remaining != 0 && consumed >= offer.remaining && end.is_none() {
+            if self.clock_armed && offer.remaining != 0 && consumed >= offer.remaining as usize && end.is_none() {
                 end = clock.map(|now| now());
             }
             offer.observe(consumed, start, end);
@@ -228,7 +232,7 @@ impl GrantReadLedger {
         for offer in self.outcome.available.iter_mut().flatten()
             .chain(self.outcome.advertisement.iter_mut()).chain(self.outcome.ack.iter_mut())
         {
-            if self.clock_armed && offer.remaining != 0 && consumed >= offer.remaining && end.is_none() {
+            if self.clock_armed && offer.remaining != 0 && consumed >= offer.remaining as usize && end.is_none() {
                 end = clock.map(|now| now());
             }
             offer.observe(consumed, start, end);
@@ -290,11 +294,11 @@ impl GrantReadLedger {
         {
             self.outcome.advertisement = Some(BufferOffer {
                 id: word(record, 12), size: word(record, 8), command: 5,
-                published: at, remaining, ..Default::default()
+                published: at, remaining: u32::try_from(remaining).unwrap_or(u32::MAX), ..Default::default()
             });
         } else if record[0] == 8 && record.len() == 8 {
             self.outcome.ack = Some(BufferOffer {
-                command: 8, published: at, remaining, ..Default::default()
+                command: 8, published: at, remaining: u32::try_from(remaining).unwrap_or(u32::MAX), ..Default::default()
             });
             self.outcome.ack_granted = Some(word(record, 4) != 0);
             self.outcome.waiting = false;
@@ -540,5 +544,327 @@ mod oack_grant_tests {
         assert_eq!(ledger.outcome.initial_granted, Some(false));
         assert_eq!(ledger.outcome.ack_granted, Some(true));
         assert_eq!(ledger.outcome.intent, Some(9));
+    }
+}
+
+// Passive observations on the existing IPCRTR ledger, reset with that ledger.
+// Slot bit i always refers to the original wire intent in receive slot i.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Default, Debug)]
+pub struct ElfBuffers {
+    pub armed: bool,
+    pub ids: [u32; RX_SLOTS],
+    pub states: u32,
+    pub available: u8,
+    pub fits: u8,
+    pub reused: u8,
+    pub unknown: u8,
+    pub before: u8,
+    pub after: u8,
+    pub spent: u8,
+    pub pre_spent: u8,
+    pub post_spent: u8,
+    pub at_tail: u8,
+    pub kind: [u8; RX_SLOTS],
+    pub pre_rx: u32,
+    pub post_rx: u32,
+    pub tail_end: u32,
+    pub first136: u32,
+    pub frames: [u32; 12],
+    packets: [[u32; 4]; 3],
+    pub count: u32,
+    pub rx_done: u32,
+    pub invalid: u32,
+    position: u32,
+    staged: u8,
+    staged_rx: u32,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl GrantReadLedger {
+    // Save ledger indices immediately before a DATA head store. No receive
+    // or offer can intervene between that store and this same writer's commit.
+    #[inline(never)]
+    pub(super) fn stage_elf_offers(&mut self, unread: u32) {
+        let t = &mut self.elf;
+        if t.armed {
+            return;
+        }
+        t.staged_rx = unread;
+        t.staged = 0;
+        for (i, entry) in self.live.iter().enumerate() {
+            if entry.is_some_and(|v| v.peer_read) {
+                t.staged |= 1 << i;
+            }
+        }
+    }
+
+    // Called only after the ordinary checked writer has committed the exact
+    // first ELF publication. An unknown ledger entry never implies capacity.
+    #[inline(never)]
+    pub(super) fn bind_elf_offers(
+        &mut self,
+        ids: [Option<u32>; RX_SLOTS],
+        states: u32,
+        unread: u32,
+        crossed: bool,
+    ) {
+        let t = &mut self.elf;
+        if t.armed {
+            return;
+        }
+        t.armed = true;
+        t.states = states;
+        t.first136 = u32::MAX;
+        t.pre_rx = t.staged_rx;
+        t.post_rx = unread;
+        t.tail_end = if crossed { unread } else { u32::MAX };
+        if t.pre_rx > unread {
+            t.invalid |= 1;
+        }
+        for (i, id) in ids.iter().copied().enumerate() {
+            let Some(id) = id else {
+                continue;
+            };
+            let bit = 1u8 << i;
+            t.available |= bit;
+            t.ids[i] = id;
+            let mut found = self
+                .live
+                .iter()
+                .enumerate()
+                .filter_map(|(j, slot)| slot.as_ref().filter(|v| v.id == id).map(|v| (j, v)));
+            let Some((j, v)) = found.next() else {
+                t.unknown |= bit;
+                continue;
+            };
+            if found.next().is_some() || ids.iter().filter(|x| **x == Some(id)).count() != 1 {
+                t.unknown |= bit;
+                t.invalid |= 2;
+                continue;
+            }
+            if v.size >= 136 {
+                t.fits |= bit;
+            }
+            if v.command == 14 {
+                t.reused |= bit;
+            }
+            if t.staged & (1 << j) != 0 {
+                t.before |= bit;
+            }
+            if v.peer_read {
+                t.after |= bit;
+            }
+        }
+        if t.before & !t.after != 0 {
+            t.invalid |= 4;
+        }
+    }
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl ElfBuffers {
+    pub(super) fn crossed(&mut self, end: u64) {
+        if self.armed && self.tail_end == u32::MAX {
+            if end >= u64::from(u32::MAX) {
+                self.invalid |= 8;
+            }
+            self.tail_end = u32::try_from(end).unwrap_or(u32::MAX);
+        }
+    }
+    fn record(&mut self, code: u32, id: u32, param: u32) {
+        if let Some(out) = self.frames.get_mut(self.count as usize) {
+            *out = (code << 24) | (id.min(0xfff) << 12) | param.min(0xfff);
+        }
+        self.count = self.count.saturating_add(1);
+    }
+    // Observe successful writes only. RX_DONE is direction-specific. A
+    // later reusable return of an ID cannot refresh the frozen snapshot.
+    #[inline(never)]
+    pub(super) fn elf_supply_tx(&mut self, record: &[u8]) {
+        use super::word;
+        if !self.armed {
+            return;
+        }
+        match (record[0], record.len()) {
+            (5, 16) if word(record, 4) == 1 => self.record(0x85, word(record, 12), 0),
+            (6 | 14, 8) => self.record(0x80 + u32::from(record[0]), word(record, 4), 0),
+            (8, 8) => self.record(0x88, 0, word(record, 4)),
+            _ => {}
+        }
+    }
+    // This position includes every accepted FIFO record, including other
+    // channels. Only an IPCRTR DATA start consumes one original intent.
+    #[inline(never)]
+    pub(super) fn elf_supply_rx(&mut self, record: &[u8], channel: u16) {
+        use super::word;
+        if !self.armed {
+            return;
+        }
+        let start = self.position;
+        self.position = self.position.saturating_add(record.len() as u32);
+        if self.position == u32::MAX {
+            self.invalid |= 16;
+        }
+        if record.len() < 8 {
+            self.invalid |= 32;
+            return;
+        }
+        if u16::from_le_bytes([record[2], record[3]]) != channel {
+            return;
+        }
+        let id = word(record, 4);
+        match record[0] {
+            6 | 14 => self.rx_done = self.rx_done.saturating_add(1),
+            7 => self.record(7, 0, id),
+            12 if record.len() >= 16 => self.record(12, id, word(record, 8)),
+            9 if record.len() >= 16 => {
+                let n = word(record, 8);
+                let kind = if n >= 32 && record.len() >= 48 && word(record, 16) == 1 {
+                    word(record, 20).min(0x3e) as u8
+                } else {
+                    0x3f
+                };
+                let code = 0x40 + u32::from(kind);
+                let extra = if kind == 4 && n >= 40 && record.len() >= 56 {
+                    word(record, 52)
+                } else {
+                    n
+                };
+                self.record(code, id, extra);
+                if kind == 1 { self.elf_packet_identity(record, id, n); }
+                if kind == 1 && n == 136 && word(record, 12) == 0 && self.first136 == u32::MAX {
+                    self.first136 = id;
+                }
+                for i in 0..RX_SLOTS {
+                    let bit = 1u8 << i;
+                    if self.available & !self.spent & bit == 0 || self.ids[i] != id {
+                        continue;
+                    }
+                    self.spent |= bit;
+                    self.kind[i] = kind;
+                    // A partly visible first fragment already uses the ID.
+                    if start < self.pre_rx {
+                        self.pre_spent |= bit;
+                    }
+                    if start < self.post_rx {
+                        self.post_spent |= bit;
+                    }
+                    if start < self.tail_end {
+                        self.at_tail |= bit;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// Report only fully accounted RX prefixes. A limit halfway through a
+// packet needs that packet's ordinary decode before its intent is known.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl ElfBuffers {
+    pub fn remaining(&self) -> [u32; 3] {
+        if !self.armed || self.invalid != 0 {
+            return [u32::MAX; 3];
+        }
+        let known = self.fits & !self.unknown;
+        let bound = |end: u32, mask: u8| {
+            if end == u32::MAX || self.position < end {
+                u32::MAX
+            } else {
+                u32::from(known & mask)
+            }
+        };
+        [
+            bound(self.pre_rx, self.before & !self.pre_spent),
+            bound(self.post_rx, self.after & !self.post_spent),
+            bound(self.tail_end, !self.at_tail),
+        ]
+    }
+}
+
+// The ELF ledger observes already consumed IPCRTR records. Split its fixed
+// 96 bytes of history between the opening events and three DATA summaries.
+// No path, option value or payload is retained. Never dispatch from a tag.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl ElfBuffers {
+    // First 108-byte type 1 start, then the first two *other* type 1 starts
+    // in arrival order. Preserve a later 108 even if other records came first.
+    #[inline(never)]
+    fn elf_packet_identity(&mut self, record: &[u8], id: u32, n: u32) {
+        use super::word;
+        if record.len() < 48 || n < 32 {
+            return;
+        }
+        let mut slot = if n == 108 && self.packets[0][3] == 0 {
+            0
+        } else {
+            1
+        };
+        if slot == 1 && self.packets[1][3] != 0 {
+            slot = 2;
+        }
+        if self.packets[slot][3] != 0 {
+            return;
+        }
+        let src = word(record, 28);
+        let dst = word(record, 44);
+        let bytes = word(record, 36);
+        let confirm = word(record, 32);
+        let mut flags = u32::from(confirm == 1);
+        if word(record, 24) != 0 || word(record, 40) != 1 {
+            flags |= 2;
+        }
+        if word(record, 12) != 0 {
+            flags |= 4;
+        }
+        if bytes > 4095
+            || confirm > 1
+            || n as usize > record.len() - 16
+            || 32 + ((bytes + 3) & !3) != n
+        {
+            flags |= 8;
+        }
+        let mut op = 0;
+        let mut path = 0;
+        if flags & 14 == 0 && bytes >= 2 {
+            let body = &record[48..48 + bytes as usize];
+            let code = u16::from_be_bytes([body[0], body[1]]);
+            if dst == 0x5000 && matches!(code, 1 | 2) {
+                op = u32::from(code);
+                let name = &body[2..];
+                let end = name.iter().take(96).position(|b| *b == 0);
+                path = match end.map(|len| &name[..len]) {
+                    Some(b"/readwrite/server_check.txt") => 1,
+                    Some(b"/readwrite/mcfg.tmp") => 2,
+                    Some(b"/readwrite/ota_firewall/ruleset") => 3,
+                    Some(b"/readwrite/modem_efs") => 4,
+                    Some(b"/readonly/vendor/firmware_mnt/image/wlanmdsp.mbn")
+                    | Some(b"/readonly/vendor/firmware/wlanmdsp.mbn")
+                    | Some(b"/readonly/firmware/image/wlanmdsp.mbn") => 5,
+                    Some(b"/readonly/vendor/mbn/mcfg_hw/mbn_hw.dig") => 8,
+                    Some(p) if !p.is_empty() => 6,
+                    _ => 7,
+                };
+            } else if matches!(code, 3..=6)
+                && (crate::qcom_tftp_server_check::is_transfer_port(dst)
+                    || (0x5100..=0x51ff).contains(&dst))
+            {
+                op = u32::from(code);
+            }
+        }
+        // count includes this type 1 entry. 255 is saturated. A zero
+        // descriptor denotes an empty row even if the intent ID is zero.
+        let meta =
+            self.count.min(255) << 24 | flags << 20 | op << 16 | path << 12 | bytes.min(4095);
+        self.packets[slot] = [id, src, dst, meta];
+    }
+
+    pub fn packet_row(&self, slot: usize) -> [u32; 6] {
+        let Some(&[id, src, dst, m]) = self.packets.get(slot) else {
+            return [0; 6];
+        };
+        [m >> 24, id, src, dst, m & 4095, (m >> 12) & 4095]
     }
 }

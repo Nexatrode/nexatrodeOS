@@ -302,51 +302,213 @@ impl RuntimeDomain {
  }
 }
 /* ELF_WAIT_STARTUP_END */
-/* REGISTRY_GRANT_HEADERS_BEGIN */
 #[cfg(feature="sunfish-registry-grant-headers")]
-impl RuntimeDomain{
- #[inline(never)]
- pub(super)fn show_registry_grant_headers(&self,d:&Display,owner:&ModemOwner){
-  for n in 2..=28{d.replace_line(n,"");}d.replace_line(1,"REGISTRY GRANT HEADERS");
-  let age=|t:Option<u64>|self.time_from_us(Some(self.runtime_started),t.filter(|t|*t!=u64::MAX));
-  let span=|a:Option<u64>,b:Option<u64>|self.time_from_us(a.filter(|t|*t!=u64::MAX),b.filter(|t|*t!=u64::MAX));
-  let row=|n,label,v:&[u32]|{d.header_label(n,label);let mut f=[(0,8);6];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.header_row(n,true,&f[..v.len()]);};
-  let wire=|n,lane,v:&[u32]|{let mut f=[(0,8);9];for(i,v)in v.iter().enumerate(){f[i]=(*v,8);}d.wire_row(n,lane,&f[..v.len()]);};
-  let s=owner.service_registry_trace();let e=s.elf;let h=owner.registry_window_trace();
-  let pair=h.target.filter(|p|p.older_transaction==3&&p.newer_transaction==4&&p.peer.node==0&&p.peer.port==9&&p.publication.is_none_or(|v|v.transaction==4));
-  let prior=pair.and(h.predecessor).filter(|p|p.publication.is_none_or(|v|v.transaction==3));
-  let work=pair.and(owner.registry_control_work()).filter(|w|w.peer.node==0&&w.peer.port==9);
-  let p=pair.and_then(|p|p.publication);let old=prior.and_then(|p|p.publication);let fifo=prior.and(owner.registry_reply_fifo());let done=fifo.and_then(|f|f.completion);
-  row(2,"ERR PAIR NODE PORT WORK START END",&[self.error,u32::from(pair.is_some()),work.map_or(u32::MAX,|w|w.peer.node),work.map_or(u32::MAX,|w|w.peer.port),age(work.and_then(|w|w.start)),age(work.and_then(|w|w.end))]);
-  wire(2,3,&[work.map_or(u32::MAX,|w|u32::from(w.finished)),work.map_or(u32::MAX,|w|w.omitted),work.map_or(u32::MAX,|w|w.unparsed),work.map_or(u32::MAX,|w|w.unknown_times),work.map_or(u32::MAX,|w|w.other_commands)]);
-  row(3,"ELF RX QUEUE PUB DONE",&[age(e.and_then(|e|e.received)),age(e.and_then(|e|e.queued)),age(e.and_then(|e|e.published)),age(e.and_then(|e|e.done))]);
-  row(4,"TX3 Q PUB READ VIS CORE AHEAD",&[age(prior.and_then(|p|p.queued_at)),age(prior.and_then(|p|p.published_at)),age(fifo.and_then(|f|f.peer_tail_at)),age(done.and_then(|d|d.first_visible)),age(prior.and_then(|p|p.done_at)),done.and_then(|d|d.bytes_ahead).unwrap_or(u32::MAX)]);
-  let t=pair.and(s.txn4);row(5,"TX4 RX QUEUE PUB OWNER CALLS MASK",&[age(t.and_then(|t|t.received)),age(t.and_then(|t|t.queued)),age(t.and_then(|t|t.published)),age(t.and_then(|t|t.done)),p.map_or(u32::MAX,|p|p.calls),p.map_or(u32::MAX,|p|p.mask)]);
-  d.header_label(6,"PRIORITY 0 TO 7 TX4 THEN TX3");wire(6,2,&p.map_or([u32::MAX;8],|p|p.turn_gates));wire(6,3,&old.map_or([u32::MAX;8],|p|p.turn_gates));
-  let g=p.map_or([u32::MAX;12],|p|p.grant_gates);d.header_label(7,"TX4 GRANT GATES 0 TO 5 THEN 6 TO B");wire(7,2,&g[..6]);wire(7,3,&g[6..]);
-  let pre=pair.map(|p|p.prearm);let c=pre.and_then(|p|p.first_choice);
-  row(8,"ACK SENT BLOCK DONE AD MAX FIRST",&[p.map_or(u32::MAX,|p|p.ack.sent),p.map_or(u32::MAX,|p|p.ack.blocked),p.map_or(u32::MAX,|p|p.ack.done_ahead),p.map_or(u32::MAX,|p|p.ack.ads_ahead),span(Some(0),p.and_then(|p|p.ack.max_age)),age(pre.and_then(|p|p.first_pass_at))]);
-  wire(8,3,&[pre.map_or(u32::MAX,|p|p.passes),pre.and_then(|p|p.first_flags).unwrap_or(u32::MAX),pre.and_then(|p|p.first_gate).map_or(u32::MAX,u32::from),age(c.and_then(|c|c.at)),c.map_or(u32::MAX,|c|u32::from(c.command)),c.map_or(u32::MAX,|c|c.parameter),c.map_or(u32::MAX,|c|u32::from(c.result))]);
-  row(9,"WORK RX TX KEPT OMIT BAD NOCLK",&[work.map_or(u32::MAX,|w|w.rx),work.map_or(u32::MAX,|w|w.tx),work.map_or(u32::MAX,|w|w.headers.iter().flatten().count()as u32),work.map_or(u32::MAX,|w|w.omitted),work.map_or(u32::MAX,|w|w.unparsed),work.map_or(u32::MAX,|w|w.unknown_times)]);
-  d.header_label(10,"US D CMD CH PARAM LEN QT SRC DST TAG A B");
-  // Fixed slots preserve holes and the capture's first16/latest24 semantics.
-  // These are ordinary accepted RX / committed TX scalar headers, not new reads.
-  for i in 0..40{let h=work.and_then(|w|w.headers[i]);let[kind,source,destination]=h.and_then(|h|h.qrtr).unwrap_or([u32::MAX;3]);
-   let(tag,a,b)=if let Some([a,b])=h.and_then(|h|h.tftp){(10,a,b)}else if let Some([a,b])=h.and_then(|h|h.del_client){(13,a,b)}else if let Some((flag,txn,msg))=h.and_then(|h|h.qmi){(u32::from(flag),u32::from(txn),u32::from(msg))}else if h.is_some(){(15,u32::MAX,u32::MAX)}else{(u32::MAX,u32::MAX,u32::MAX)};
-   d.wire_row(11+i/4,i%4,&[(age(h.and_then(|h|h.at)),8),(h.map_or(u32::MAX,|h|u32::from(h.tx)),1),(h.map_or(u32::MAX,|h|u32::from(h.command)),4),(h.map_or(u32::MAX,|h|u32::from(h.channel)),4),(h.map_or(u32::MAX,|h|h.parameter),8),(h.map_or(u32::MAX,|h|u32::from(h.bytes)),4),(kind,2),(source,8),(destination,8),(tag,1),(a,8),(b,8)]);
-  }
-  row(21,"RX CMD 6 7 8 9 5 4 THEN TX",&[6,7,8,9,5,4].map(|i|work.map_or(u32::MAX,|w|w.rx_commands[i])));
-  wire(21,3,&[6,7,8,9,5,4].map(|i|work.map_or(u32::MAX,|w|w.tx_commands[i])));
-  let w=owner.elf_window_trace();for i in 0..4{let r=w.and_then(|w|w.receipts[i]);wire(22,i,&r.map_or([u32::MAX;8],|r|[r.sequence,age(r.at),u32::from(r.transaction),r.remote_intent,u32::from(r.remaining),u32::from(r.matched_last_failure),u32::from(r.target),w.map_or(u32::MAX,|w|w.receipt_omitted)]));}
-  let m=owner.post_elf_mcfg().and_then(|c|c.mcfg.as_ref());row(23,"MCFG RX PUB DONE CLOSE OP NUM",&[age(m.and_then(|m|m.received)),age(m.and_then(|m|m.published)),age(m.and_then(|m|m.done)),age(m.and_then(|m|m.close_at)),m.map_or(u32::MAX,|m|m.reply_opcode),m.map_or(u32::MAX,|m|m.reply_number)]);
-  let seq=m.and_then(|m|m.record_sequence());wire(23,3,&[m.map_or(u32::MAX,|m|m.peer.port),m.map_or(u32::MAX,|m|m.transfer_port),m.map_or(u32::MAX,|m|m.reply_bytes),m.and_then(|m|m.file_before).unwrap_or(u32::MAX),seq.map_or(u32::MAX,|v|v as u32),seq.map_or(u32::MAX,|v|(v>>32)as u32)]);
-  d.header_label(24,"MCFG REQUEST OPTIONS THEN REPLY");for(i,o)in[m.map(|m|m.options),m.map(|m|m.reply_options)].into_iter().enumerate(){let mut f=[u32::MAX;9];if let Some(o)=o{f[0]=o.present;f[1]=o.flags;f[2..].copy_from_slice(&o.values);}wire(24,2+i,&f);}
-  d.header_label(25,"ELF FIRST FAIL THEN ADMIT OWNERS");for(i,a)in[w.and_then(|w|w.first_failure),w.and_then(|w|w.admitted)].into_iter().enumerate(){let l=a.and_then(|a|a.entries[0]);let r=a.and_then(|a|a.entries[1]);
-   wire(25,2+i,&[age(a.and_then(|a|a.at)),a.map_or(u32::MAX,|a|a.sequence),a.map_or(u32::MAX,|a|u32::from(a.reason)),a.map_or(u32::MAX,|a|u32::from(a.count)),a.map_or(u32::MAX,|a|u32::from(a.gates)),l.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),l.map_or(u32::MAX,|v|v.remote_intent),r.map_or(u32::MAX,|v|(u32::from(v.transaction)<<16)|(u32::from(v.flags)<<8)|u32::from(v.kind)),r.map_or(u32::MAX,|v|v.remote_intent)]);
-  }
-  let o=owner.original_tftp_write_trace();row(26,"ORIG PEER WRQ DATA ACKPUB DONE CLOSE",&[o.map_or(u32::MAX,|o|o.peer.port),age(o.and_then(|o|o.received_at)),age(o.and_then(|o|o.data).and_then(|o|o.received_at)),age(o.and_then(|o|o.ack.published_at)),age(o.and_then(|o|o.ack.done_at)),age(o.and_then(|o|o.timing.first_close_at))]);
-  let q=self.wlan_query.snapshot(owner);let x=s.elf_exchange;let c=x.and_then(|x|x.host_credit);row(27,"IPA PD WLAN WLFW ELF HOST",&[u32::from(self.ipa_complete_seen),q[1],owner.tftp_wire_counts()[2],q[7],x.map_or(u32::MAX,|x|u32::from(x.completed)),c.map_or(u32::MAX,|c|u32::from(c.requested)|(u32::from(c.remote_intent.is_some())<<1)|(u32::from(c.completed)<<2))]);
-  let(writes,bytes,_)=self.server_check.mcfg_progress();row(28,"TRY RET FOLLOW NREQ MCFG WRITE FILE",&[self.storage_reply_turn[0],self.storage_reply_turn[1],self.storage_reply_followup[0],self.storage_reply_followup[1],writes,bytes.map_or(u32::MAX,|v|v as u32)]);
- }
+impl RuntimeDomain {
+    // Upper half is ms since the TX4 queue observation. Bit 15 indicates TX.
+    // Bits 14..8 encode GLINK, or 0x40 plus QRTR type inside a DATA frame.
+    // Keep the parameter bounded so large values cannot alias a small grant.
+    #[cfg(test)]
+    fn tx4_wire_word(us: u32, tx: bool, cmd: u16, param: u32, kind: Option<u32>) -> u32 {
+        let ms = if us == u32::MAX { 0xffff } else { (us / 1000).min(0xfffe) };
+        let code = match (cmd, kind) {
+            (9, Some(k)) if k < 0x3e => 0x40 + k,
+            (9, Some(_)) => 0x7e,
+            _ => u32::from(cmd).min(0x3f),
+        };
+        ms << 16 | u32::from(tx) << 15 | code << 8 | param.min(0xff)
+    }
+
+    #[inline(never)]
+    pub(super) fn show_registry_grant_headers(&self, d: &Display, owner: &ModemOwner) {
+        let missing = u32::MAX;
+        let age = |t: Option<u64>| self.time_from_us(Some(self.runtime_started),
+            t.filter(|t| *t != u64::MAX));
+        let row = |n, label, values: [u32; 6]| {
+            d.header_label(n, label);
+            d.header_row(n, true, &values.map(|v| (v, 8)));
+        };
+        let s = owner.service_registry_trace();
+
+        let e = s.elf;
+        let x = s.elf_exchange;
+        let c = x.and_then(|x| x.host_credit);
+        let q = self.wlan_query.snapshot(owner);
+        let (_, wlfw) = owner.wlan_discovery_times();
+        let window = owner.registry_window_trace();
+        let a=&owner.wrq_receive_work().startup;
+        let tick=|t:u64|age((t!=0).then_some(t));
+        let b=owner.elf_buffers();
+        let receipt=owner.elf_reply_fifo();
+        let raw=owner.passive_rx();
+        let qmi=&a.ipa;
+        let early=&window.early;
+        let at=|i:usize|tick(a.phases[i]);
+        let turn=owner.indication_trace();
+        let (init,transport)=owner.ipa_init_trace();
+        d.replace_line(1, "WLAN STAGE COSTS");
+        d.hex(2, "RUNTIME ERROR", self.error);
+        d.hex(3, "IPA COMPLETE", self.ipa_complete_seen.into());
+        if owner.tftp_wire_counts()[2]!=0 && owner.capacity_diagnostic().is_none() {
+            use personal_os_rust_server::qcom_glink_qmi::wlan_receipt::costs;
+            row(4, "HEAD TICKS N PRE POST BODY CUR N", costs::row(0));
+            row(5, "HEAD OBS CUR READ WRITE CTRL POLL NIO", costs::row(1));
+            row(6, "HEAD POLL IDLE PART TICKS VAL BODY", costs::row(2));
+            row(7, "ACK TICKS N PRE POST BODY CUR N", costs::row(3));
+            row(8, "ACK OBS CUR READ WRITE CTRL POLL NIO", costs::row(4));
+            row(9, "ACK POLL IDLE PART TICKS VAL BODY", costs::row(5));
+            row(10, "NEXT TICKS N PRE POST BODY CUR N", costs::row(6));
+            row(11, "NEXT OBS CUR READ WRITE CTRL POLL NIO", costs::row(7));
+            row(12, "NEXT POLL IDLE PART TICKS VAL BODY", costs::row(8));
+            row(13, "PAIRS DROP BADIO CLOCK SAT BADPOLL", costs::row(9));
+        } else {
+        row(4, "TRACE BAD BIG N TFTP N OMIT CONFIRM CREDITS", [
+            a.bad,a.large,a.count,a.count.saturating_sub(8),a.confirms,a.credits]);
+        row(5, "IPA INIT TX REG RX TX INIT RX DRIVER RX TX US", [
+            at(0),at(1),at(2),at(3),at(4),at(5)]);
+        row(6, "INIT PUB DONE TX4 RX PUB ELF RX CREDIT DONE US", [
+            age(transport.and_then(|t|t.published_at)),age(init.and_then(|t|t.committed_at)),tick(a.loc[1]),age(s.txn4.and_then(|t|t.published)),tick(a.loc[2]),age(c.and_then(|t|t.done_at))]);
+        row(7, "BIG PEER ID BYTES CONF MSG CREDIT ID PAIRS OK",[
+            qmi.peer,qmi.id,qmi.bytes,qmi.key,qmi.credit_id,
+            (u32::from(early.returns.pair_io[1])<<16)|u32::from(early.returns.pair_io[3])]);
+        row(8, "BIG RX RETURN CREDIT DONE TX3 RX TX US", [
+            tick(qmi.times[0]),tick(qmi.times[1]),tick(qmi.times[2]),tick(qmi.times[3]),
+            tick(a.loc[0]),age(window.predecessor.as_ref().and_then(|t|t.published_at))]);
+        row(9, "DRIVER ID RETURN COMMIT PREP Q TRY US TURN", [
+            a.ipa_sent_ids[0],tick(a.ipa_released[0]),tick(turn[1]),tick(turn[2]),tick(turn[3]),turn[0] as u32]);
+        row(10, "IND ID TX RETURN RX US TX3 RX ELF PUB US", [
+            a.ipa_sent_ids[1],at(6),tick(a.ipa_released[1]),at(7),tick(a.loc[0]),age(e.and_then(|e|e.published))]);
+        let drv=&owner.wrq_receive_work().driver;
+        let edge=owner.ipa_driver_turn();
+        row(11, "DRV WATCH TX RX LEFT TAIL US EDGE", [
+            drv.flags,drv.tx_at_tx,drv.rx_at_tx,drv.left,tick(drv.peer_tail),edge[0] as u32]);
+        row(12, "DRV ABS VIS AHEAD RETURN ENTRY COMMIT US", [
+            tick(drv.last_absent),tick(drv.first_visible),drv.ahead.unwrap_or(missing),
+            tick(a.ipa_released[0]),tick(edge[1]),tick(turn[1])]);
+        if owner.tftp_wire_counts()[2] != 0 && owner.capacity_diagnostic().is_none() {
+            row(13, "WR IN OUT LOOP WORK OWN DISP TICKS",
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::router_work());
+        } else {
+            row(13, "PRE RETURN DONE GRANT ADD CLOSE DATA OTHER", drv.counts);
+        }
+        }
+        let iw = transport.as_ref().filter(|t| t.tx.flags & (1u32<<30) != 0).map(|t| &t.tx);
+        if owner.tftp_wire_counts()[2] != 0 && owner.capacity_diagnostic().is_none() {
+            row(14, "ACK TRY BUSY MISS RX RUN QUEUE",
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::handoffs());
+            row(15, "N SUM HEADACK APPLY NEXT MAX TICKS",
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::rates());
+        } else {
+        row(14, "IND QUEUE PASS FIT READY SELECT US", iw.map_or([missing;6],|t|
+            [age(t.router_at),age(t.first_pass_at),age(t.first_fit_at),age(t.first_writer_at),age(t.selected_at),u32::from(t.flags & (1u32<<31)!=0)]));
+        row(15, "IND FIRST SLOT LEN FLAGS FIT AD DONE", iw.map_or([missing;6],|t|{
+            let f=t.data_kinds[6]; let r=t.data_kinds[7]; [(f>>8)&255,f>>16,f&255,r&255,(r>>8)&255,(r>>16)&255]
+        }));
+        }
+        if owner.tftp_wire_counts()[2] != 0 && owner.capacity_diagnostic().is_none() {
+            row(16, "DATA TFTP REG STORE SVC NEXT TICKS",
+                personal_os_rust_server::qcom_glink_qmi::wlan_receipt::dispatch_gap());
+        } else {
+            row(16, "IND PASS NOFIT NOTREADY FLOW WAIT FOLLOW", iw.map_or([missing;6],|t|
+                [t.gates[0],t.gates[1],t.gates[2],t.gates[3],t.gates[4],t.gates[5]]));
+        }
+        row(17, "IND AHEAD AD ACK DONE CREDIT DATA REQ", if self.error != 0 {
+            let sf = owner.session_failure_diagnostic();
+            [self.error, owner.transport_diagnostic(), sf.map_or(missing, |f| f.stage),
+             sf.map_or(missing, |f| f.command), sf.map_or(missing, |f| f.parameter), owner.queue_full_kind()]
+        } else {
+            iw.map_or([missing; 6], |t| t.commands)
+        });
+        if owner.tftp_wire_counts()[2] != 0 && owner.capacity_diagnostic().is_none() {
+            row(18, "RECENT BLK ACK TO APPLY TICKS", personal_os_rust_server::qcom_glink_qmi::wlan_receipt::recent_work());
+        } else {
+        row(18, "IND OUT OK BLOCK OTHER ERROR FLAGS", if self.error != 0 {
+            owner.capacity_diagnostic().map_or_else(
+                || {
+                    let tx = owner.tftp_tx_progress();
+                    let id = owner.outbound_intent_diagnostic();
+                    [tx[0], tx[1], tx[2], id.0, id.1, owner.outbound_intent_attempt_diagnostic().0]
+                },
+                |k| [k.phase, k.command, k.parameter, k.rx_free, k.tx_free, k.remote_free],
+            )
+        } else {
+            iw.map_or([missing; 6], |t| [t.gates[6],t.control_ahead,t.data_ahead,t.target_blocked,t.gates[7],t.flags])
+        });
+        }
+        let burst = owner.post_ipa_burst_trace().filter(|b| b.state != 0);
+        if owner.tftp_wire_counts()[2] != 0 {
+            row(19, "BLK HELD ROUTER SVC HAND ACCEPT", personal_os_rust_server::qcom_glink_qmi::wlan_receipt::phases());
+        } else {
+        row(19, "BURST STATE BASE AVAIL PEND RX REUSE", burst.map_or([missing;6],|b|
+            [(u32::from(b.blocks)<<8)|u32::from(b.state),b.base,b.available,
+             (u32::from(b.attached_count)<<16)|u32::from(b.pending_count),
+             b.rx_packets,b.reuse_returns]));
+        }
+        let w=owner.original_tftp_write_trace();
+        if owner.tftp_wire_counts()[2] != 0 {
+            let snapshot = owner.wlan_tftp_stall();
+            let label = if snapshot[4] == missing { "NO STALL SNAPSHOT" } else { "SNAP PROG REQ WHY FIFO TX RI" };
+            row(20, label, snapshot);
+        } else {
+        row(20, "WRQ OACK DATA ACK PUB DONE CLOSE US",[
+            age(w.and_then(|r|r.received_at)),age(w.and_then(|r|r.oack.published_at)),
+            age(w.and_then(|r|r.data).and_then(|t|t.received_at)),age(w.and_then(|r|r.ack.published_at)),
+            age(w.and_then(|r|r.ack.done_at)),age(w.and_then(|r|r.timing.first_close_at))]);
+        }
+        if owner.tftp_wire_counts()[2] != 0 {
+            row(21, "BLK TAIL DONE ACK RX APPLY QBYTES", personal_os_rust_server::qcom_glink_qmi::wlan_receipt::latest());
+        } else {
+        row(21, "ELF Q PUB READ DONE US FREE AT TAIL BAD", [
+            age(e.and_then(|e|e.queued)),age(e.and_then(|e|e.published)),
+            age(receipt.and_then(|r|r.fifo.peer_tail_at)),age(e.and_then(|e|e.done)),
+            b.remaining()[2],b.invalid]);
+        }
+        let tftp_rrq = owner.tftp_wire_counts()[2];
+        if tftp_rrq != 0 {
+            row(22, "TFTP RPT/HOLD ACK/BLK TX0 RI0 TX RI", owner.wlan_tftp_repeat());
+        } else {
+        row(22, "ELF TXN MATCH DONE HOST PRE PEER", [
+            x.map_or(missing, |x| x.transaction.into()), x.map_or(missing, |x| x.qmi_matches_reference.into()),
+            x.map_or(missing, |x| x.completed.into()), c.map_or(missing, |c| u32::from(c.requested)
+            | (u32::from(c.remote_intent.is_some()) << 1) | (u32::from(c.completed) << 2)),
+            c.and_then(|c| c.before_reply).map_or(missing, |[p,d]| u32::from(p) | (u32::from(d) << 1)),
+            x.map_or(missing, |x| x.credit.applied)]);
+        }
+        let row23_error = if tftp_rrq != 0 { owner.wlan_tftp_error() } else { None };
+        let row23 = if let Some(error) = row23_error {
+            error
+        } else if tftp_rrq != 0 {
+            owner.wlan_tftp_diag()
+        } else {
+            b.packet_row(0)
+        };
+        if row23_error.is_some() {
+            row(23, "OWNER ERR OWN FIFO SESS IO PROG", row23);
+        } else {
+        row(23, "FIRST108 ORD ID SRC DST BYTES FLAGS OP PATH", row23);
+        }
+        d.hex(24, "WLAN NAME RX", raw[1]);
+        d.hex(25, "WLAN RRQ RX", tftp_rrq);
+        d.hex(26, "WLFW FIRST US", age(wlfw));
+        d.hex(27, "WLFW LIVE", q[7]);
+        d.hex(28, "WLFW PORT", q[9]);
+        // NoCapacity faults record eleven fields; the stock panel shows six.
+        // Replace the idle WLAN/WLFW rows with the rest (observational only).
+        if let Some(info) = owner.capacity_diagnostic() {
+            d.hex(24, "REMOTE BUSY", info.remote_busy);
+            d.hex(25, "QMI REQUESTS", info.requests);
+            d.hex(26, "FLOWS USED", info.flow_used);
+            d.hex(27, "ACTIVE RETIRED ACK", (info.flow_active << 16) | (info.retired_peers << 8) | u32::from(info.intent_ack_pending));
+            d.hex(28, "NOCAP LINE", personal_os_rust_server::qcom_glink_qmi::no_capacity_fault());
+        }
+        // A peer-fatal fault (smp2p slave-kernel bit 0) captured the modem's SMEM
+        // crash-reason item; show it over the four lines above WLFW PORT.
+        #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
+        if let Some(Ok(snapshot)) = owner.crash_evidence().and_then(|evidence| evidence.after) {
+            use personal_os_rust_server::qcom_modem_crash as crash;
+            for index in 0..4 {
+                let text = crash::text_row(&snapshot, index);
+                d.replace_line(24 + index, core::str::from_utf8(&text).unwrap_or("REASON ENCODING ERROR"));
+            }
+        }
+    }
 }
-/* REGISTRY_GRANT_HEADERS_END */

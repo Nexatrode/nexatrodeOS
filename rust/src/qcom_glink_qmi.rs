@@ -137,6 +137,8 @@ pub use startup_prerequisites::RulesetSchedule;
 mod linux_ipa_link;
 #[cfg(feature = "sunfish-linux-ipa-qmi")]
 pub use linux_ipa_link::{LinuxIpaHandle, LinuxIpaReceipt, LinuxIpaTxDiagnostic};
+#[cfg(feature = "sunfish-linux-ipa-qmi")]
+pub use linux_ipa_link::PostIpaBurstTrace;
 #[cfg(feature = "sunfish-ipa-init-continuation")]
 pub use linux_ipa_link::IpaInitTransportTrace;
 #[cfg(feature = "sunfish-ipa-registration-trace")]
@@ -271,6 +273,29 @@ pub const REMOTE_INTENTS: usize = 32;
 pub const MAX_FRAGMENTS: usize = 64;
 pub const TX_CHUNK_BYTES: usize = 256;
 pub const MAX_TX_RECORD_BYTES: usize = 16 + TX_CHUNK_BYTES;
+/// A TFTP reply (at most one 4096-byte QRTR datagram) can be written as one
+/// GLINK data record. Every write costs tens of milliseconds of domain
+/// validation, so sixteen 256-byte fragments per firmware block took over
+/// 0.7 s. The native runtime switches this on; host tests keep 256 unless a
+/// test asks for wide records.
+/// Source line (link module lines are offset by 100000) of the most recent
+/// `NoCapacity` return, and the value latched when the fault was recorded.
+static NO_CAPACITY_LAST: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static NO_CAPACITY_FAULT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+#[inline(never)]
+pub(crate) fn no_capacity(site: u32) -> Error {
+    NO_CAPACITY_LAST.store(site, core::sync::atomic::Ordering::Relaxed);
+    Error::NoCapacity
+}
+/// Line of the `NoCapacity` that was recorded as the capacity fault.
+pub fn no_capacity_fault() -> u32 { NO_CAPACITY_FAULT.load(core::sync::atomic::Ordering::Relaxed) }
+pub const TFTP_CHUNK_BYTES: usize = 4096;
+pub const MAX_PUBLISH_RECORD_BYTES: usize = 16 + TFTP_CHUNK_BYTES;
+static TFTP_CHUNK_LIMIT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(TX_CHUNK_BYTES);
+/// Select one-record (`true`) or 256-byte-fragment (`false`) TFTP replies.
+pub fn set_wide_tftp_records(wide: bool) {
+    TFTP_CHUNK_LIMIT.store(if wide { TFTP_CHUNK_BYTES } else { TX_CHUNK_BYTES }, core::sync::atomic::Ordering::Relaxed);
+}
 /// First rejected peer intent request, retained without reading hardware.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IntentDenialDiagnostic {
@@ -612,6 +637,8 @@ enum RxState {
     Control,
     Tftp,
     Held,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    LocatorSpare,
 }
 impl RxState {
     fn diagnostic_code(self) -> u32 {
@@ -621,6 +648,8 @@ impl RxState {
             Self::Control => 6, Self::Tftp => 7, Self::Held => 8,
             #[cfg(feature = "sunfish-linux-ipa-qmi")]
             Self::LinuxIpa => 9,
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            Self::LocatorSpare => 11,
             #[cfg(feature = "sunfish-qrtr-deferred-requests")]
             Self::Deferred => 10,
         }
@@ -632,6 +661,8 @@ struct Receive {
     id: u32,
     #[cfg(feature = "sunfish-glink-announcement-reuse")]
     announcement_reuse: bool,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    locator_ad: u8,
     #[cfg(feature = "sunfish-wlan-first-wrq-reuse")]
     reused_datagram_id: Option<u32>,
     bytes: [u8; MAX_DATAGRAM_BYTES],
@@ -656,6 +687,8 @@ impl Receive {
             id: 0,
             #[cfg(feature = "sunfish-glink-announcement-reuse")]
             announcement_reuse: false,
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            locator_ad: 0,
             #[cfg(feature = "sunfish-wlan-first-wrq-reuse")]
             reused_datagram_id: None,
             bytes: [0; MAX_DATAGRAM_BYTES],
@@ -855,7 +888,138 @@ enum PublishChoice {
     Data(usize),
 }
 
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum FollowPhase { Advertise, Ack, Ready }
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy)]
+struct ElfFollow {
+    first: u32,
+    tx3: u32,
+    slot: usize,
+    elf: u32,
+    phase: FollowPhase,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+// Operational state belongs to the routed, confirmed request's RESUME_TX.
+// It is discarded when that transmit slot is released or the session resets.
+#[derive(Clone, Copy)]
+struct ElfTurn {
+    intent: u32,
+    used: u8,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy)]
+enum ElfSelection {
+    Return(usize),
+    Resume(usize, usize),
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    // One bounded attempt for the request return, a preceding credit, and the
+    // exact credit. Nothing here creates a credit or reserves a modem buffer.
+    #[inline(never)]
+    fn prequeue_elf_turn(&self) -> Option<(usize, u8, ElfSelection)> {
+        let (slot, tx) = self.transmit.iter().enumerate().find(|(_,tx)|
+            tx.elf_turn.is_some() && tx.sent == 0 && tx.len == 52
+            && matches!(tx.kind, TxKind::Resume) && tx.remote_slot.is_none())?;
+        let turn = tx.elf_turn?;
+        if self.quarantined || self.registry_converted_grant.is_some()
+            || self.retry_full_intent { return None; }
+        match (self.intent_request_ack, self.intent_ack_backing) {
+            (None, None) => {}
+            // At most the ordinary turn after a successful ACK. Once an AD
+            // has committed, the outstanding ACK always retains its turn.
+            (Some(true), Some(id)) if self.intent_ack_yield
+                && self.receive[..RX_SLOTS].iter().any(|r|
+                    r.id == id && r.state == RxState::Advertising) => {}
+            _ => return None,
+        }
+        self.ordered_elf_selection(slot, tx, turn)
+    }
+
+    // A successful predecessor loan may sponsor a single, separate ELF
+    // attempt. The first grant must have finished and this must be another
+    // converted grant for the very same still-queued transaction 3.
+    #[inline(never)]
+    fn allow_elf_follow(&self, selected: (usize, u8, ElfSelection)) -> bool {
+        let Some(follow) = self.elf_follow else { return false };
+        let Some((backing, request)) = self.registry_converted_grant else { return false };
+        let (slot, 4, ElfSelection::Resume(credit, _)) = selected else { return false };
+        // Local receive identifiers increase monotonically within a session.
+        // The usual converted candidate has already validated the generation,
+        // request handle, positive ACK, and live advertising slot.
+        follow.phase == FollowPhase::Ready && backing > follow.first
+            && request.intent == follow.tx3 && slot == follow.slot && credit == slot
+            && self.transmit[slot].elf_turn.is_some_and(|turn|
+                turn.intent == follow.elf && turn.used & (2 | 4) == 2)
+    }
+
+    // Only the current converted grant's live TX3 owner may lend this turn.
+    // A successful publication does not retire either GLINK intent.
+    #[inline(never)]
+    fn tx3_conversion_credit(&self, registry: Option<(usize, usize)>, converted: Option<(usize, usize)>)
+        -> Option<(usize, u8, ElfSelection)>
+    {
+        let (target, _) = converted?;
+        if registry != converted || self.quarantined || self.retry_full_intent { return None; }
+        let reply = &self.transmit[target];
+        if reply.registry_credit_turn_used && self.elf_follow.is_none() { return None; }
+        if reply.registry_grant_turn_used
+            || reply.sent != 0 || reply.len != 88 || reply.remote_slot.is_some()
+            || !matches!(reply.kind, TxKind::Reply { receive, route, .. }
+                if route.service == Service::ServiceRegistry && route.transaction == 3
+                && route.source == (Address { node: self.config.local_node, port: crate::qcom_servreg::LOCAL_PORT })
+                && route.destination == (Address { node: 0, port: 9 })
+                && !self.receive[receive].done_pending) { return None; }
+        let (slot, tx) = self.transmit.iter().enumerate().find(|(_, tx)|
+            tx.elf_turn.is_some() && tx.sent == 0 && tx.len == 52
+            && matches!(tx.kind, TxKind::Resume) && tx.remote_slot.is_none())?;
+        if word(&tx.bytes,24)!=0 || word(&tx.bytes,28)!=9 { return None; }
+        let selected = self.ordered_elf_selection(slot, tx, tx.elf_turn?)?;
+        if reply.registry_credit_turn_used && !self.allow_elf_follow(selected) { return None; }
+        // Never borrow to do a return or to pass a pending return.
+        matches!(selected.2, ElfSelection::Resume(..)).then_some(selected)
+    }
+
+    // The ordinary and converted cases share the ticket, flow, ownership,
+    // capacity and single-attempt checks. Only grant admission differs.
+    #[inline(always)]
+    fn ordered_elf_selection(&self, slot: usize, tx: &Transmit, turn: ElfTurn)
+        -> Option<(usize, u8, ElfSelection)>
+    {
+        let (index, rx) = self.receive.iter().enumerate().find(|(_,r)|
+            r.id == turn.intent && r.state == RxState::Request && r.ticket.is_some())?;
+        let c = rx.context?;
+        if !c.confirm_rx || c.generation != self.generation || c.service != Service::ServiceRegistry
+            || c.message_id != 0x21 || c.local.port != crate::qcom_servreg::LOCAL_PORT
+            || c.local.node != self.config.local_node
+            || word(&tx.bytes,8) != c.local.node || word(&tx.bytes,12) != c.local.port
+            || word(&tx.bytes,24) != c.peer.node || word(&tx.bytes,28) != c.peer.port {
+            return None;
+        }
+        self.ready_remote_for_transmit(tx)?;
+        let (credit, remote) = self.next_transmit_in_order([1])?;
+        let next = &self.transmit[credit];
+        if self.next_transmit() != Some((credit,remote)) || next.sent != 0 || next.len != 52
+            || next.remote_slot.is_some() || !matches!(next.kind,TxKind::Resume) { return None; }
+        let (bit, selection) = if rx.done_pending {
+            if index >= RX_SLOTS { return None; }
+            (1, ElfSelection::Return(index))
+        } else {
+            (if credit == slot { 4 } else { 2 }, ElfSelection::Resume(credit,remote))
+        };
+        (turn.used & bit == 0).then_some((slot,bit,selection))
+    }
+}
+
 struct Transmit {
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    elf_turn: Option<ElfTurn>,
 /* ELF_SECOND_BEGIN */
     #[cfg(feature="sunfish-elf-second-grant-return")]
     elf_second_grant:elf_second_grant::State,
@@ -898,6 +1062,11 @@ struct Transmit {
     elf_ready_credit_target:bool,
     #[cfg(feature="sunfish-elf-credit-pair-turn")]
     elf_ready_credit_committed:bool,
+    // 0 fresh, 1 waiting for the grant ACK, 2/3 return budget, 4 spent.
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    elf_rx_reserve: u8,
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    elf_refills: u8,
 /* ELF_CREDIT_END */
     #[cfg(feature = "sunfish-wlan-elf-publish-trace")]
     registry_publication: RegistryPublication,
@@ -911,6 +1080,8 @@ struct Transmit {
     traced_oack_request: Option<TftpHandle>,
     glink_done: bool,
     qrtr_done: bool,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    firmware_closed: bool,
     #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
     reference_flow: Option<crate::qcom_qrtr_flow::Reservation>,
 }
@@ -940,6 +1111,8 @@ impl Transmit {
             tx4_ordinary_credit_state:0,
 /* TX4_ORDINARY_CREDIT_END */
 /* TX4_RETURN_BURST_END */
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            elf_turn: None,
             kind: TxKind::Resume,
             remote_slot: None,
             bytes: [0; MAX_DATAGRAM_BYTES],
@@ -966,6 +1139,10 @@ impl Transmit {
             elf_ready_credit_target:false,
             #[cfg(feature="sunfish-elf-credit-pair-turn")]
             elf_ready_credit_committed:false,
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            elf_rx_reserve: 0,
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            elf_refills: 0,
 /* ELF_CREDIT_END */
             #[cfg(feature = "sunfish-wlan-elf-publish-trace")]
             registry_publication: RegistryPublication {
@@ -991,9 +1168,746 @@ impl Transmit {
             traced_oack_request: None,
             glink_done: false,
             qrtr_done: true,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            firmware_closed: false,
             #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
             reference_flow: None,
         }
+    }
+}
+
+// One ordinary TFTP credit before ELF. The grant token belongs to the
+// original TX3, the predecessor was picked by the existing data arbiter,
+// and a separate free remote intent must still fit the TX3 reply.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn locator_precredit(
+        &mut self,
+        registry: Option<(usize, usize)>,
+        converted: Option<(usize, usize)>,
+        protected: bool,
+    ) -> Option<(usize, usize)> {
+        let (id, handle) = self.registry_converted_grant?;
+        let early = &self.registry_window.early;
+        if early.tx3 != Some(handle) || self.elf_host_credit.is_some() {
+            return None;
+        }
+        let credit = self.next_transmit_in_order([1]);
+        let mut gate = 0u8;
+        let grant = self.grant_backing;
+        if protected || self.quarantined || self.registry_turn_used || self.intent_ack_yield {
+            gate |= 1;
+        }
+        if converted.is_none()
+            || registry != converted
+            || self.retry_full_intent
+            || self.intent_request_ack != Some(true)
+            || self.intent_ack_backing != Some(id)
+            || self.intent_ack_reused.is_some()
+            || self.locator_pending.is_some()
+            || self.full_locator_pending.is_some()
+            || grant.intent != Some(id)
+            || grant.writer.is_some()
+            || grant.advertised_at.is_some()
+            || !matches!(grant.requested, 52 | 56 | 60)
+        {
+            gate |= 2;
+        }
+        if !matches!(early.returns.flags, 3 | 15) || !self.control.started()
+            || !self.control.accepts_tftp() || !self.tftp_server
+            || self.control.tftp_port() != Some(0x5000)
+            || converted.is_none_or(|(i,_)| {
+                let t = &self.transmit[i];
+                t.registry_credit_turn_used || t.registry_grant_turn_used || t.sent != 0
+                    || t.len != 88 || t.remote_slot.is_some()
+                    || !matches!(t.kind, TxKind::Reply {receive,route,..}
+                        if route.transaction == 3 && route.service == Service::ServiceRegistry
+                        && route.destination == (Address{node:0,port:9})
+                        && route.source == (Address{node: self.config.local_node, port: crate::qcom_servreg::LOCAL_PORT})
+                        && self.receive[receive].id == handle.intent
+                        && !self.receive[receive].done_pending)
+            })
+        {
+            gate |= 4;
+        }
+        if self.locator_precredit_spent {
+            gate |= 8;
+        }
+        let mut pending_return = false;
+        let mut ports = [u32::MAX; 2];
+        if let Some((i, remote)) = credit {
+            let c = &self.transmit[i];
+            ports = [word(&c.bytes, 12), word(&c.bytes, 28)];
+            if self.next_transmit() != credit {
+                gate |= 32;
+            }
+            if !matches!(c.kind, TxKind::Resume)
+                || c.sent != 0
+                || c.len != 52
+                || c.remote_slot.is_some()
+                || c.elf_turn.is_some()
+                || c.server_check_wrq.is_some()
+                || word(&c.bytes, 8) != self.config.local_node
+                || word(&c.bytes, 24) != 0
+                // Only the two observed modem peers can use the same single turn.
+                || !matches!(ports, [0x5000, 0x21 | 0x22])
+            {
+                gate |= 64;
+            } else if self.receive.iter().any(|rx| {
+                (rx.done_pending || rx.state == RxState::Tftp)
+                    && rx.used >= 32
+                    && word(&rx.bytes, 4) == 1
+                    && word(&rx.bytes, 8) == 0
+                    && word(&rx.bytes, 12) == ports[1]
+                    && word(&rx.bytes, 28) == ports[0]
+            }) {
+                pending_return = true;
+                gate |= 64;
+            }
+            if !self
+                .remote
+                .iter()
+                .enumerate()
+                .any(|(k, r)| k != remote && r.is_some_and(|v| !v.busy && v.capacity >= 88))
+            {
+                gate |= 128;
+            }
+        } else {
+            gate |= 16;
+        }
+        let trace = &mut self.registry_window.early.returns;
+        if credit.is_some() {
+            let bucket = match ports {
+                [0x5000, 0x21] => 0,
+                [0x5000, 0x22] => 1,
+                _ => 2,
+            };
+            trace.peer_checks[bucket] = trace.peer_checks[bucket].saturating_add(1);
+            trace.peer_checks[3] = trace.peer_checks[3].saturating_add(u8::from(pending_return));
+        }
+        if self.locator_precredit_spent && trace.next_credit == 0 {
+            trace.next_credit = ports[1];
+        }
+        if trace.pilot[0] == 0 {
+            trace.first_credit = [id, grant.requested, ports[0], ports[1], u32::from(gate)];
+        }
+        trace.pilot[0] = trace.pilot[0].saturating_add(1);
+        trace.pilot[1] = trace.pilot[1].saturating_add(u8::from(credit.is_some()));
+        trace.pilot[5] |= gate;
+        credit.filter(|_| gate == 0)
+    }
+}
+
+// A denied request can use a returned wire ID exactly once. No spare slot is
+// held in this case. The ordinary receive path revokes it on the first fragment.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy)]
+struct FullLocatorGrant {
+    returned: u32,
+    datagram: u32,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn full_locator_offer(
+        &mut self,
+        index: usize,
+        ordinary: bool,
+        protected: bool,
+    ) -> Option<FullLocatorGrant> {
+        let rx = self.receive.get(index)?;
+        if index >= RX_SLOTS
+            || rx.locator_ad == 0
+            || rx.announcement_reuse
+            || self.elf_host_credit.is_some()
+            || self.intent_request_ack.is_none()
+        {
+            return None;
+        }
+
+        let q = self.grant_backing.requested;
+        let early = &self.registry_window.early;
+        let mut refused = 0u8;
+        if self.intent_request_ack != Some(false) || !self.retry_full_intent {
+            refused |= 1;
+        }
+        if self.intent_ack_backing.is_some()
+            || self.intent_ack_reused.is_some()
+            || self.locator_pending.is_some()
+            || self.full_locator_pending.is_some()
+            || self.grant_backing.intent.is_some()
+            || self.grant_backing.writer.is_some()
+            || self.grant_backing.advertised_at.is_some()
+        {
+            refused |= 2;
+        }
+        if !ordinary
+            || protected
+            || !self.intent_ack_yield
+            || self.registry_turn_used
+            || self.registry_converted_grant.is_some()
+        {
+            refused |= 4;
+        }
+        if !matches!(q, 52 | 56 | 60) || q as usize > MAX_DATAGRAM_BYTES {
+            refused |= 8;
+        }
+        if !matches!(early.returns.flags, 3 | 15)
+            || !self.control.started()
+            || !early
+                .tx3
+                .is_some_and(|h| h.owner == self.owner && h.generation == self.generation)
+            || rx.locator_ad != 2
+            || rx.state != RxState::Control
+            || !rx.done_pending
+            || rx.context.is_some()
+            || rx.ticket.is_some()
+            || rx.fragments != 1
+            || rx.remaining != 0
+            || rx.used != 52
+            || self.next_local_intent.checked_add(1).is_none()
+        {
+            refused |= 16;
+        }
+        let mut active = 0u8;
+        let mut states = 0u32;
+        for (i, b) in self.receive[..RX_SLOTS].iter().enumerate() {
+            states |= b.state.diagnostic_code() << (4 * i);
+            if matches!(
+                b.state,
+                RxState::Free | RxState::Advertising | RxState::LocatorSpare
+            ) {
+                refused |= 32;
+            }
+            if b.state == RxState::Available {
+                active += 1;
+                if b.announcement_reuse {
+                    refused |= 64;
+                }
+            }
+        }
+
+        // A fresh conversion arms this exact registry candidate and can
+        // lend its turn to an older credit. Do not consume that opportunity.
+        if self
+            .next_transmit_in_order([3])
+            .is_some_and(|(slot, _)| !self.transmit[slot].registry_grant_turn_used)
+        {
+            refused |= 128;
+        }
+
+        let trace = &mut self.registry_window.early.returns;
+        if trace.full[0] == 0 {
+            trace.first_pool = [states, rx.id, q, u32::from(active), u32::from(refused)];
+        }
+        trace.full[0] = trace.full[0].saturating_add(1);
+        trace.full[5] |= refused;
+        if refused != 0 {
+            return None;
+        }
+        Some(FullLocatorGrant {
+            returned: rx.id,
+            datagram: self.next_local_intent,
+        })
+    }
+
+    // Only the committed return changes the grant outcome. The generic ACK
+    // writer will recheck the FIFO and this exact backing on every attempt.
+    #[inline(never)]
+    fn commit_full_locator_return(&mut self, grant: FullLocatorGrant) {
+        self.intent_request_ack = Some(true);
+        self.retry_full_intent = false;
+        self.intent_ack_reused = Some(grant.returned);
+        self.full_locator_pending = Some(grant);
+        let t = &mut self.registry_window.early.returns.full;
+        t[1] = t[1].saturating_add(1);
+    }
+
+    #[inline(never)]
+    fn check_full_locator_grant(&self, grant: FullLocatorGrant) -> Result<(), Error> {
+        if self.intent_request_ack != Some(true)
+            || self.retry_full_intent
+            || self.intent_ack_backing.is_some()
+            || self.intent_ack_reused != Some(grant.returned)
+            || self.locator_pending.is_some()
+            || !self.receive[..RX_SLOTS].iter().any(|rx| {
+                rx.id == grant.returned
+                    && rx.reused_datagram_id == Some(grant.datagram)
+                    && rx.state == RxState::Available
+                    && !rx.announcement_reuse
+                    && !rx.done_pending
+                    && rx.context.is_none()
+                    && rx.ticket.is_none()
+            })
+        {
+            return Err(Error::InvalidIntent);
+        }
+        Ok(())
+    }
+}
+
+// One previously advertised wire buffer can cover one overlapping grant.
+// Keep the unpublished fresh reservation private until the ACK commits.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy)]
+struct LocatorGrant {
+    returned: u32,
+    datagram: u32,
+    spare: u32,
+    slot: u8,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn locator_grant_offer(
+        &mut self,
+        index: usize,
+        ordinary: bool,
+        protected: bool,
+    ) -> Option<LocatorGrant> {
+        let rx = self.receive.get(index)?;
+        if index >= RX_SLOTS
+            || rx.locator_ad == 0
+            || rx.announcement_reuse
+            || self.elf_host_credit.is_some()
+            || self.intent_request_ack.is_none()
+        {
+            return None;
+        }
+        let q = self.grant_backing.requested;
+        let size = match q {
+            52 => 0,
+            56 => 1,
+            60 => 2,
+            _ => 3,
+        };
+        let trace = &mut self.registry_window.early.returns;
+        trace.sizes[size] = trace.sizes[size].saturating_add(1);
+        if trace.first_request == 0 {
+            trace.first_request = q;
+        }
+        let mut denied = 0u16;
+        if self.intent_request_ack != Some(true) || self.retry_full_intent {
+            denied |= 1;
+        }
+        if self.intent_ack_backing.is_none()
+            || self.intent_ack_reused.is_some()
+            || self.locator_pending.is_some()
+        {
+            denied |= 2;
+        }
+        if !ordinary
+            || protected
+            || !self.intent_ack_yield
+            || self.registry_turn_used
+            || self.registry_converted_grant.is_some()
+        {
+            denied |= 4;
+        }
+        if size == 3 || q as usize > MAX_DATAGRAM_BYTES {
+            denied |= 8;
+        }
+        if !matches!(trace.flags, 3 | 15)
+            || !self.control.started()
+            || !self
+                .registry_window
+                .early
+                .tx3
+                .is_some_and(|h| h.owner == self.owner && h.generation == self.generation)
+            || rx.locator_ad != 2
+            || rx.state != RxState::Control
+            || !rx.done_pending
+            || rx.context.is_some()
+            || rx.ticket.is_some()
+            || rx.fragments != 1
+            || rx.remaining != 0
+            || rx.used != 52
+            || self.next_local_intent.checked_add(1).is_none()
+        {
+            denied |= 16;
+        }
+        let slots = &self.receive[..RX_SLOTS];
+        let spare = self.intent_ack_backing.unwrap_or(0);
+        let candidate = slots.iter().position(|b| {
+            b.state == RxState::Advertising
+                && b.id == spare
+                && !b.done_pending
+                && !b.announcement_reuse
+                && b.reused_datagram_id.is_none()
+                && b.context.is_none()
+                && b.ticket.is_none()
+                && b.used == 0
+                && b.fragments == 0
+                && b.remaining == 0
+        });
+        if candidate.is_none()
+            || self.grant_backing.intent != Some(spare)
+            || spare == 0
+            || self.grant_backing.writer.is_some()
+            || self.grant_backing.advertised_at.is_some()
+            || slots
+                .iter()
+                .filter(|b| b.state == RxState::Advertising)
+                .count()
+                != 1
+        {
+            denied |= 32;
+        }
+        if !slots.iter().any(|b| b.state == RxState::Free) {
+            denied |= 64;
+        }
+        let active = slots
+            .iter()
+            .filter(|b| matches!(b.state, RxState::Available | RxState::Assembling))
+            .count();
+        if active > self.receive_target() || active + 1 < self.receive_target() {
+            denied |= 128;
+        }
+        if denied != 0 {
+            self.registry_window.early.returns.refused |= denied;
+            return None;
+        }
+        Some(LocatorGrant {
+            returned: rx.id,
+            datagram: self.next_local_intent,
+            spare,
+            slot: candidate? as u8,
+        })
+    }
+
+    // Only called after the standard RX_DONE_W_REUSE publication has committed.
+    // Never set announcement_reuse: no future request can claim this loan.
+    #[inline(never)]
+    fn bind_locator_grant(&mut self, grant: LocatorGrant) {
+        self.receive[grant.slot as usize].state = RxState::LocatorSpare;
+        self.intent_ack_backing = None;
+        self.intent_ack_reused = Some(grant.returned);
+        self.locator_pending = Some(grant);
+        let trace = &mut self.registry_window.early.returns;
+        trace.swaps = trace.swaps.saturating_add(1);
+    }
+
+    #[inline(never)]
+    fn check_locator_grant(&self, grant: LocatorGrant) -> Result<(), Error> {
+        let slot = &self.receive[grant.slot as usize];
+        if slot.state != RxState::LocatorSpare
+            || slot.id != grant.spare
+            || self.intent_request_ack != Some(true)
+            || self.retry_full_intent
+            || self.intent_ack_backing.is_some()
+            || self.intent_ack_reused != Some(grant.returned)
+            || !self.receive[..RX_SLOTS].iter().any(|r| {
+                r.id == grant.returned
+                    && r.state == RxState::Available
+                    && !r.done_pending
+                    && !r.announcement_reuse
+                    && r.reused_datagram_id == Some(grant.datagram)
+            })
+        {
+            return Err(Error::InvalidIntent);
+        }
+        Ok(())
+    }
+
+    // Reuse was revoked by the normal first-fragment path. Reinstating the
+    // still-private reservation forces its advertisement before a positive ACK.
+    #[inline(never)]
+    fn restore_locator_grant(&mut self, grant: LocatorGrant) -> Result<(), Error> {
+        let slot = &mut self.receive[grant.slot as usize];
+        if self.intent_request_ack != Some(false)
+            || !self.retry_full_intent
+            || self.intent_ack_reused.is_some()
+            || self.intent_ack_backing.is_some()
+            || slot.state != RxState::LocatorSpare
+            || slot.id != grant.spare
+        {
+            self.quarantined = true;
+            return Err(Error::InvalidIntent);
+        }
+        slot.state = RxState::Advertising;
+        self.intent_ack_backing = Some(grant.spare);
+        self.intent_request_ack = Some(true);
+        self.retry_full_intent = false;
+        self.locator_pending = None;
+        let trace = &mut self.registry_window.early.returns;
+        trace.restores = trace.restores.saturating_add(1);
+        Ok(())
+    }
+}
+
+// One generation-local interval, from the first routed locator transaction 3
+// through acceptance of ELF. Only fully processed NEW_SERVER frames can enter
+// the trial. A fresh grant still has its own independent reservation.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LocatorReturns {
+    // Advertisement attempts, commits, positive ACKs, return attempts, commits.
+    pub reserve: [u8;5],
+    // Passive first-use observations, frozen at the original ELF TX head.
+    pub refill: [u32;4],
+    pub refill_end: u32,
+    pub refill_masks: u32,
+    pub pair_io: [u8;4],
+    pub pair_old: [u16;2],
+    pub pair_new: [u32;2],
+    // Matched grants, ready credit, attempts, commits, blocks, OR of gate bits.
+    pub pilot: [u8;6],
+    pub first_credit: [u32;5],
+    pub pilot_at: Option<u64>,
+    // Credit candidates by peer, held returns, actual callback peer and
+    // the credit seen on the first subsequent pre-ELF conversion.
+    pub peer_checks: [u8; 5],
+    pub next_credit: u32,
+    // Attempts, commits, ACKs, revocations, blocked ACKs, OR of refusal bits.
+    pub full: [u8; 6],
+    pub first_pool: [u32; 5],
+    pub sizes: [u8;4],
+    pub first_request: u32,
+    pub refused: u16,
+    pub swaps: u8,
+    pub acks: u8,
+    pub restores: u8,
+    pub waits: u8,
+    pub flags: u8,
+    // Arrivals before TX3 publication, while outstanding, after completion,
+    // and from the first TX4 request onward (regardless of TX3 state).
+    pub phases: [u8; 4],
+    pub announcements: u8,
+    pub first_us: u32,
+    pub last_us: u32,
+    // Successful AD, ACK, other DONE, plain NEW, original reuse, extra reuse.
+    pub writes: [u8; 6],
+    pub blocked: u8,
+    pub skip: u8,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn note_locator_ad(&mut self, index: usize, changed: bool) {
+        let early = &self.registry_window.early;
+        if early.tx3.is_none() || self.elf_host_credit.is_some() {
+            return;
+        }
+        let at = early.tx3_rx.zip(self.intent_ack_clock)
+            .and_then(|(origin, now)| now().checked_sub(origin))
+            .and_then(|v| u32::try_from(v).ok()).unwrap_or(u32::MAX);
+        let phase = if early.returns.flags & 4 != 0 {
+            3
+        } else if self.receive[index].announcement_reuse {
+            1
+        } else if self.registry_window.predecessor.as_ref().is_some_and(|p| p.publication_frozen) {
+            2
+        } else {
+            0
+        };
+        let trace = &mut self.registry_window.early.returns;
+        if trace.announcements == 0 {
+            trace.first_us = at;
+        }
+        trace.last_us = at;
+        trace.announcements = trace.announcements.saturating_add(1);
+        trace.phases[phase] = trace.phases[phase].saturating_add(1);
+        // This tag describes the consumed datagram, never an available buffer.
+        self.receive[index].locator_ad = if changed && trace.announcements <= 16 { 2 } else { 1 };
+    }
+
+    #[inline(never)]
+    fn locator_return_allowed(&mut self, index: usize, ordinary: bool) -> bool {
+        let rx = &self.receive[index];
+        if rx.locator_ad == 0 || rx.announcement_reuse || self.elf_host_credit.is_some() {
+            return false;
+        }
+        let early = &self.registry_window.early;
+        let refused = if !matches!(early.returns.flags, 3 | 15) || !self.control.started()
+            || !early.tx3.is_some_and(|h| h.owner == self.owner && h.generation == self.generation)
+        {
+            1
+        } else if rx.locator_ad != 2 {
+            2
+        } else if rx.state != RxState::Control || !rx.done_pending || rx.context.is_some()
+            || rx.ticket.is_some() || rx.fragments != 1 || rx.remaining != 0 || rx.used != 52
+        {
+            4
+        } else if !ordinary || self.intent_request_ack.is_some() || self.intent_ack_backing.is_some()
+            || self.intent_ack_reused.is_some() || self.retry_full_intent
+        {
+            8
+        } else if self.next_local_intent.checked_add(1).is_none() {
+            16
+        } else if !self.receive[..RX_SLOTS].iter().any(|r| r.state == RxState::Free) {
+            32
+        } else if self.receive[..RX_SLOTS].iter().filter(|r| matches!(r.state,
+            RxState::Advertising | RxState::Available | RxState::Assembling)).count() > self.receive_target()
+        {
+            64
+        } else {
+            0
+        };
+        self.registry_window.early.returns.skip |= refused;
+        refused == 0
+    }
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct EarlyCreditWindow {
+    pub returns: LocatorReturns,
+    pub follow: [u32; 5],
+    pub follow_pass: Option<u64>,
+    pub tx3_loan: [u32; 2],
+    pub tx3_loan_pass: Option<u64>,
+    pub first_other: Option<[u32; 3]>,
+    pub grant_passes: [[u32; 6]; 2],
+    pub priority_attempts: u8,
+    pub priority_commits: u8,
+    pub priority_blocks: u8,
+    pub priority_first: Option<u64>,
+    pub request_return: Option<u64>,
+    pub fifo: CreditFifoBlocks,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub(super) burst_attached: u32,
+    tx3: Option<RequestHandle>,
+    pub tx3_rx: Option<u64>,
+    pub tx3_first: Option<u64>,
+    pub first: Option<u64>,
+    pub fit: Option<u64>,
+    pub ready: Option<u64>,
+    pub last: Option<u64>,
+    pub max_gap: u64,
+    pub gap_end: Option<u64>,
+    pub passes: u32,
+    pub no_fit: u32,
+    pub behind: u32,
+    pub head: u32,
+    pub positive: u32,
+    pub negative: u32,
+    pub blocked: u32,
+    pub sent: u32,
+    pub bad_clock: bool,
+    // Successful writes only, observed before applying the existing commit.
+    // Advertisement, ACK, return, other credit, other data, intent request.
+    pub writes: [u32; 6],
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn sample_early_writer(&mut self) {
+        if let Some(prior) = self.registry_window.predecessor.as_ref()
+            && !prior.publication_frozen && Some(prior.request) == self.registry_window.early.tx3
+            && self.registry_window.early.tx3_first.is_none()
+        {
+            self.registry_window.early.tx3_first = Some(self.intent_ack_clock.map_or(u64::MAX, |now| now()));
+        }
+        let Some(slot) = self.pending_elf_credit() else { return };
+        let now = self.intent_ack_clock.map(|read| read()).filter(|v| *v != u64::MAX);
+        // Read-only queries of local slots. The selection below is never passed to the writer.
+        let fit = self.ready_remote_for_transmit(&self.transmit[slot]).is_some();
+        let first = fit && self.next_transmit_in_order([1]).is_some_and(|(i,_)| i == slot);
+        // Mutually exclusive grant states at entry. Do not infer that a
+        // snapshot of a token implies that a credit was actually selected.
+        if fit {
+            let bucket = match (self.intent_request_ack, self.intent_ack_backing) {
+                (Some(false), _) => 0,
+                (Some(true), None) => 1,
+                (Some(true), Some(_)) if self.registry_converted_grant.is_none() => 2,
+                (Some(true), Some(id)) => {
+                    let tx3 = self.registry_converted_grant.is_some_and(|(backing,h)|
+                        backing == id && self.transmit.iter().any(|tx| tx.len != 0
+                            && matches!(tx.kind, TxKind::Reply { receive,route,.. }
+                                if self.receive[receive].id == h.intent
+                                && route.service == Service::ServiceRegistry && route.transaction == 3)));
+                    if tx3 { 3 } else { 4 }
+                }
+                (None, _) => 5,
+            };
+            let n = &mut self.registry_window.early.grant_passes[usize::from(first)][bucket];
+            *n = n.saturating_add(1);
+        }
+        let w = &mut self.registry_window.early;
+        if w.passes == 0 { w.first = now; }
+        if let Some((a,b)) = w.last.zip(now) {
+            if let Some(dt) = b.checked_sub(a) {
+                if dt > w.max_gap { w.max_gap = dt; w.gap_end = now; }
+            } else { w.bad_clock = true; }
+        }
+        w.bad_clock |= now.is_none();
+        w.last = now;
+        if fit && w.head == 0 && w.behind == 0 { w.fit = now; }
+        if first && w.head == 0 { w.ready = now; }
+        w.passes = w.passes.saturating_add(1);
+        let bin = if first { &mut w.head } else if fit { &mut w.behind } else { &mut w.no_fit };
+        *bin = bin.saturating_add(1);
+        match self.intent_request_ack {
+            Some(true) => w.positive = w.positive.saturating_add(1),
+            Some(false) => w.negative = w.negative.saturating_add(1),
+            None => {}
+        }
+    }
+
+    fn pending_elf_credit(&self) -> Option<usize> {
+        let c = self.elf_host_credit.as_ref()?;
+        let i = c.resume_slot?;
+        let tx = self.transmit.get(i)?;
+        (c.requested && !c.completed && c.remote_intent.is_none()
+            && matches!(tx.kind, TxKind::Resume) && tx.sent == 0 && tx.len == 52).then_some(i)
+    }
+
+    fn early_write(&mut self, kind: usize, result: Result<(), WriteError>) {
+        let w = &mut self.registry_window.early;
+        if matches!(result, Err(WriteError::WouldBlock)) {
+            let n = &mut w.fifo.kinds[kind];
+            *n = n.saturating_add(1);
+        }
+        match result {
+            Ok(()) if kind == 6 => w.sent = 1,
+            Ok(()) => w.writes[kind] = w.writes[kind].saturating_add(1),
+            Err(WriteError::WouldBlock) => w.blocked = w.blocked.saturating_add(1),
+            Err(WriteError::Uncertain) => {}
+        }
+    }
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
+pub struct CreditFifoBlocks {
+    // Cached RX, checked RX before staging, RX after readback, TX space.
+    pub causes: [u32;4],
+    // Advertisement, grant ACK, return, another credit, data, request, exact credit.
+    pub kinds: [u32;7],
+    pub reuse: u32,
+    pub rx_max: u32,
+    pub rx_unknown: u32,
+    pub rx_short: u32,
+    pub tx_min: Option<u32>,
+    pub max_shortfall: u32,
+    pub first: Option<[u32;4]>,
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    // The adapter calls this once, after the ordinary callback has returned.
+    // Only the uncommitted tracked slot counts. Never authorizes a retry.
+    pub(crate) fn credit_fifo_block(&mut self, cause: usize, rx: Option<u32>,
+        space: u32, len: u32, reused_ack: bool) {
+        if self.pending_elf_credit().is_none() { return; }
+        let b = &mut self.registry_window.early.fifo;
+        let Some(count) = b.causes.get_mut(cause) else { return };
+        *count = count.saturating_add(1);
+        b.reuse = b.reuse.saturating_add(u32::from(reused_ack));
+        b.tx_min = Some(b.tx_min.map_or(space, |n| n.min(space)));
+        if cause != 3 {
+            b.rx_max = b.rx_max.max(rx.unwrap_or(0));
+            b.rx_unknown = b.rx_unknown.saturating_add(u32::from(rx.is_none_or(|v| v == 0)));
+            b.rx_short = b.rx_short.saturating_add(u32::from(space < len));
+        } else {
+            b.max_shortfall = b.max_shortfall.max(len.saturating_sub(space));
+        }
+        b.first.get_or_insert([cause as u32,rx.unwrap_or(u32::MAX),space,len]);
     }
 }
 
@@ -1003,7 +1917,11 @@ impl Transmit {
 #[cfg(feature = "sunfish-registry-window-trace")]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RegistryWindowTrace {
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub early: EarlyCreditWindow,
     pub admissions: u32,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub(super) burst_base: u32,
     pub target: Option<RegistryWindowPair>,
     #[cfg(feature = "sunfish-registry-handoff-turn")]
     pub predecessor: Option<RegistryPredecessorTrace>,
@@ -1191,6 +2109,8 @@ pub struct Session {
     first_tftp_unheld: bool,
     #[cfg(feature = "sunfish-wlan-elf-exchange-trace")]
     elf_exchange: Option<ElfExchangeTrace>,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    passive_rx: [u32; 3],
     #[cfg(feature="sunfish-post-elf-mcfg-trace")]
     post_elf_mcfg: Option<PostElfMcfgTrace>,
 /* STARTUP_PREREQ_BEGIN */
@@ -1225,6 +2145,8 @@ pub struct Session {
     completed_server_check: Option<usize>,
     #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
     elf_host_credit: Option<ElfHostCredit>,
+    #[cfg(feature="sunfish-registry-grant-headers")]
+    elf_plain: ElfPairBudget,
     #[cfg(feature = "sunfish-linux-ipa-qmi")]
     linux_ipa: Option<linux_ipa_link::LinuxIpa>,
     owner: u64,
@@ -1258,6 +2180,14 @@ pub struct Session {
     intent_ack_backing: Option<u32>,
     #[cfg(feature = "sunfish-glink-announcement-reuse")]
     intent_ack_reused: Option<u32>,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    locator_pending: Option<LocatorGrant>,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    full_locator_pending: Option<FullLocatorGrant>,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    locator_precredit_spent: bool,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    elf_follow: Option<ElfFollow>,
     #[cfg(feature = "sunfish-registry-converted-grant-turn")]
     registry_converted_grant: Option<(u32, RequestHandle)>,
     #[cfg(feature = "sunfish-grant-ad-writer-trace")]
@@ -1607,6 +2537,11 @@ pub struct ElfHostCredit {
     pub completed: bool,
     /// Publication and completion observed when the ELF reply was published.
     pub before_reply: Option<[bool; 2]>,
+    // Only the tracked ELF resume slot can set these. A missing clock is unknown.
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub published_at: Option<u64>,
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub done_at: Option<u64>,
 }
 
 #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
@@ -1901,6 +2836,8 @@ pub struct PostRegOackTurns {
     turns: [PostRegOackTurn; 12],
     len: usize,
     pub omitted: u32,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub(super) burst_available: u32,
 }
 
 #[cfg(feature = "sunfish-post-reg-oack-turn")]
@@ -1973,6 +2910,8 @@ pub struct FirstWrqWindow {
     pub tx_after: Option<WrqNeighbor>,
     pub rx_after_count: u16,
     pub tx_after_count: u16,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub(super) burst_pending: u32,
 }
 
 #[cfg(feature = "sunfish-wlan-first-wrq-window")]
@@ -2103,6 +3042,8 @@ fn header(
     }
 }
 fn stage_resume_tx(tx: &mut Transmit, local: Address, peer: Address) {
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    { tx.elf_turn = None; }
     header(&mut tx.bytes, 7, local, peer, 20, false);
     put(&mut tx.bytes, 32, 7);
     put(&mut tx.bytes, 36, local.node);
@@ -2167,6 +3108,14 @@ impl Session {
             intent_ack_backing: None,
             #[cfg(feature = "sunfish-glink-announcement-reuse")]
             intent_ack_reused: None,
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            locator_pending: None,
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            full_locator_pending: None,
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            locator_precredit_spent: false,
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            elf_follow: None,
             #[cfg(feature = "sunfish-registry-converted-grant-turn")]
             registry_converted_grant: None,
             #[cfg(feature = "sunfish-grant-ad-writer-trace")]
@@ -2213,6 +3162,8 @@ impl Session {
 /* ELF_READY_END */
             #[cfg(feature = "sunfish-wlan-elf-exchange-trace")]
             elf_exchange: None,
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            passive_rx: [0; 3],
             #[cfg(feature="sunfish-post-elf-mcfg-trace")]
             post_elf_mcfg: None,
 /* STARTUP_PREREQ_BEGIN */
@@ -2263,6 +3214,8 @@ impl Session {
             first_tftp_unheld: false,
             #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
             elf_host_credit: None,
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            elf_plain: ElfPairBudget { phase:0, slot:0, next_id:0 },
             #[cfg(feature = "sunfish-tftp-endpoint-observer")]
             first_tftp_endpoint: None,
             #[cfg(feature = "sunfish-tftp-endpoint-observer")]
@@ -2752,7 +3705,7 @@ impl Session {
             return Err(control::Error::PeerNotReady.into());
         }
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3708))?;
         let request = self
             .ipa_client
             .as_mut()
@@ -2830,7 +3783,7 @@ impl Session {
     pub fn begin_servreg_notif_query(&mut self, generation: u64) -> Result<(), Error> {
         self.check(generation)?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3786))?;
         let request = self
             .servreg_notif_client
             .as_mut()
@@ -2844,7 +3797,7 @@ impl Session {
     pub fn begin_servreg_notif_restart_pd(&mut self, generation: u64) -> Result<(), Error> {
         self.check(generation)?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3800))?;
         let request = self
             .servreg_notif_client
             .as_mut()
@@ -2858,7 +3811,7 @@ impl Session {
     pub fn begin_servreg_notif_listener(&mut self, generation: u64) -> Result<(), Error> {
         self.check(generation)?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3814))?;
         let request = self
             .servreg_notif_client
             .as_mut()
@@ -2916,7 +3869,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3872))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -2936,7 +3889,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3892))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -2951,7 +3904,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3907))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -2967,7 +3920,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3923))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -3006,7 +3959,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3962))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -3024,7 +3977,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3980))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -3040,7 +3993,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(3996))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -3060,7 +4013,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(4016))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -3075,7 +4028,7 @@ impl Session {
         self.check(generation)?;
         self.check_wlfw_power()?;
         let slot = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(4031))?;
         let request = self
             .wlfw_client
             .as_mut()
@@ -3194,6 +4147,8 @@ impl Session {
         { self.first_wrq_window = FirstWrqWindow::default(); }
         #[cfg(feature = "sunfish-wlan-elf-exchange-trace")]
         { self.elf_exchange = None; }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.passive_rx = [0; 3]; }
         #[cfg(feature="sunfish-post-elf-mcfg-trace")]
         { self.post_elf_mcfg = None; }
 /* STARTUP_PREREQ_BEGIN */
@@ -3231,6 +4186,8 @@ impl Session {
         }
         #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
         { self.elf_host_credit = None; }
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        { self.elf_plain = ElfPairBudget::default(); }
         #[cfg(feature = "sunfish-wlan-elf-queue-trace")]
         { self.registry_pressure = None; }
         #[cfg(feature = "sunfish-registry-window-trace")]
@@ -3243,6 +4200,14 @@ impl Session {
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
         { self.rmtfs_reference_flows = new_reference_flows; self.rmtfs_flow_destinations = [None; 64]; }
         self.retired_rmtfs_peers = [None; 64];
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.locator_pending = None; }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.full_locator_pending = None; }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.locator_precredit_spent = false; }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        { self.elf_follow = None; }
         self.remote = [None; REMOTE_INTENTS];
         self.intent_request_ack = None;
         #[cfg(feature = "sunfish-glink-announcement-reuse")]
@@ -3480,6 +4445,89 @@ impl Session {
     /// Completion is a transport receipt, not proof of TFTP acceptance.
     #[cfg(feature = "sunfish-native-tftp-server-check")]
     pub fn tftp_tx_progress(&self) -> [u32; 3] { self.tftp_tx_progress }
+    /// Whether any transmit to `destination` is still held, its slot flags
+    /// (count<<8 | started | written | glink done | qrtr done | intent bound),
+    /// and peer intents as free<<24 | busy<<16 | largest free capacity.
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    pub fn wlan_tftp_transport(&self, destination: Address) -> (bool, u32, u32) {
+        let mut flags = 0u32;
+        for tx in self.transmit.iter().filter(|tx| tx.len != 0
+            && tx.kind.qrtr_addresses().is_some_and(|(_, to)| to == destination))
+        {
+            flags = flags.saturating_add(1 << 8) | u32::from(tx.sent != 0) | (u32::from(tx.sent == tx.len) << 1)
+                | (u32::from(tx.glink_done) << 2) | (u32::from(tx.qrtr_done) << 3)
+                | (u32::from(tx.remote_slot.is_some()) << 4);
+        }
+        let (mut free, mut busy, mut largest) = (0u32, 0u32, 0u32);
+        for intent in self.remote.iter().flatten() {
+            if intent.busy { busy += 1; } else { free += 1; largest = largest.max(intent.capacity); }
+        }
+        let request = match self.intent_request_ack { None => 0, Some(false) => 1 << 6, Some(true) => 1 << 7 };
+        (flags >> 8 != 0, flags | request, (free.min(0xff) << 24) | (busy.min(0xff) << 16) | largest.min(0xffff))
+    }
+    /// Use normal transmit selection. A firmware DATA packet that is blocked
+    /// behind another packet or has no usable intent cannot request this turn.
+    #[cfg(feature = "sunfish-tftp-wlan-mux")]
+    pub fn wlan_data_writer_ready(&self) -> bool {
+        let Some((index, _)) = self.next_transmit() else { return false; };
+        let tx = &self.transmit[index];
+        let header = routing::QRTR_HEADER_BYTES;
+        tx.sent == 0 && tx.len >= header + 4
+            && matches!(tx.kind, TxKind::TftpReply { source, .. } if (0x5100..=0x51ff).contains(&source.port))
+            && tx.bytes[header..header + 2] == [0, 3]
+    }
+
+    /// The first unfinished transmit to `destination` as sent<<16 | len, the
+    /// outbound intent request as state<<28 | attempts<<16 | size, and the
+    /// writer view: next<<24 (kind<<4 | slot, 0xff none) | unfinished<<16 |
+    /// ready bits for that transmit.
+    #[cfg(feature = "sunfish-wlan-elf-timing")]
+    pub fn wlan_tftp_stall(&self, destination: Address) -> [u32; 3] {
+        let next = self.next_transmit();
+        #[cfg(feature = "sunfish-glink-intent-request-experiment")]
+        let (request, waiting) = (match self.outbound_intent_request {
+            OutboundIntentRequest::Idle => 0,
+            OutboundIntentRequest::Waiting { size, granted } => ((1 + u32::from(granted)) << 28) | size.min(0xffff),
+            OutboundIntentRequest::Done { size, granted } => ((3 + u32::from(!granted)) << 28) | size.min(0xffff),
+        } | (self.outbound_intent_attempts.min(0xfff) << 16),
+            matches!(self.outbound_intent_request, OutboundIntentRequest::Waiting { .. }));
+        #[cfg(not(feature = "sunfish-glink-intent-request-experiment"))]
+        let (request, waiting) = (u32::MAX, false);
+        let mut why = (u32::from(waiting) << 3) | (u32::from(next.is_some()) << 6)
+            | (u32::from(self.quarantined) << 10) | (u32::from(self.intent_request_ack.is_some()) << 11)
+            | (u32::from(self.receive.iter().any(|rx| rx.state == RxState::Advertising)) << 12);
+        #[cfg(feature = "sunfish-glink-tftp-control-fairness-experiment")]
+        { why |= u32::from(self.tftp_control_turn_due) << 7; }
+        #[cfg(feature = "sunfish-glink-credit-fairness-experiment")]
+        { why |= u32::from(self.credit_sent_since_data) << 8; }
+        #[cfg(feature = "sunfish-glink-tftp-fairness-experiment")]
+        { why |= u32::from(self.other_sent_since_tftp) << 9; }
+        let found = self.transmit.iter().enumerate().find(|(_, tx)| tx.len != 0 && tx.sent < tx.len
+            && tx.kind.qrtr_addresses().is_some_and(|(_, to)| to == destination));
+        let progress = found.map_or(0, |(index, tx)| {
+            why |= u32::from(self.ready_remote_for_transmit(tx).is_some())
+                | (u32::from(self.remote_for_transmit(tx).is_some()) << 1)
+                | (u32::from(next.is_some_and(|(chosen, _)| chosen == index)) << 5);
+            #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
+            { why |= u32::from(self.unsent_flow_predecessor(tx)) << 2; }
+            #[cfg(feature = "sunfish-ipa-before-first-oack")]
+            { why |= u32::from(self.holds_first_oack(tx)) << 4; }
+            ((tx.sent as u32).min(0xffff) << 16) | (tx.len as u32).min(0xffff)
+        });
+        let unfinished = self.transmit.iter().filter(|tx| tx.len != 0 && tx.sent < tx.len).count() as u32;
+        let chosen = next.map_or(0xff, |(index, _)| {
+            let kind = match self.transmit[index].kind {
+                TxKind::Resume => 2,
+                TxKind::Control(_) => 3,
+                TxKind::Reply { .. } => 4,
+                TxKind::TftpReply { .. } => 5,
+                TxKind::IpaIndication { .. } => 6,
+                _ => 15,
+            };
+            (kind << 4) | (index as u32).min(15)
+        });
+        [progress, request, why | (unfinished.min(0xff) << 16) | (chosen << 24)]
+    }
     #[cfg(feature = "sunfish-tftp-endpoint-observer")]
     pub fn tftp_endpoint_trace(&self) -> Option<TftpEndpointTrace> { self.first_tftp_endpoint }
     #[cfg(feature = "sunfish-tftp-final-ack-observer")]
@@ -3553,6 +4601,7 @@ impl Session {
     #[allow(dead_code)] // Standalone session tests omit the FIFO adapter.
     pub(crate) fn record_capacity(&mut self, phase: u32, record: Option<&[u8]>) {
         if self.capacity_diagnostic.is_some() { return; }
+        NO_CAPACITY_FAULT.store(NO_CAPACITY_LAST.load(core::sync::atomic::Ordering::Relaxed), core::sync::atomic::Ordering::Relaxed);
         let (command, parameter) = match record {
             Some(bytes) if bytes.len() >= 8 => (u32::from(u16::from_le_bytes([bytes[0], bytes[1]])), word(bytes, 4)),
             _ => (u32::MAX, u32::MAX),
@@ -3573,6 +4622,9 @@ impl Session {
             retired_peers: self.retired_rmtfs_peers.iter().flatten().count() as u32,
         });
     }
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub(crate) fn passive_rx(&self) -> [u32; 3] { self.passive_rx }
+
     #[cfg(feature = "sunfish-wlan-elf-exchange-trace")]
     pub(crate) fn elf_exchange(&self) -> Option<ElfExchangeTrace> {
         #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
@@ -3582,6 +4634,12 @@ impl Session {
         });
         #[cfg(not(feature = "sunfish-wlan-elf-host-credit-trace"))]
         self.elf_exchange
+    }
+
+    #[cfg(feature = "sunfish-registry-grant-headers")]
+    pub(crate) fn elf_credit_stamp(&self) -> Option<(RequestHandle, u32, bool)> {
+        let c = self.elf_host_credit.as_ref()?;
+        Some((c.request, c.remote_intent?, c.completed))
     }
 
 /* RECEIPT_FIFO_BEGIN */
@@ -4411,7 +5469,7 @@ impl Session {
             if len > close_rx.used || self.control.decode(&close_rx.bytes[..len])? != control::Command::DelClient(peer.port) {
                 return Err(Error::InvalidHandle);
             }
-            let tombstone = self.retired_rmtfs_peers.iter().position(Option::is_none).ok_or(Error::NoCapacity)?;
+            let tombstone = self.retired_rmtfs_peers.iter().position(Option::is_none).ok_or_else(|| no_capacity(5460))?;
             let key = crate::qcom_qrtr_flow::Destination { node: peer.node, port: peer.port };
             if self.rmtfs_reference_flows.contains(key) {
                 self.rmtfs_reference_flows.close(key).map_err(|_| Error::FlowBusy)?;
@@ -4428,6 +5486,11 @@ impl Session {
             self.receive[deferred].done_pending = true;
             self.receive[closing].state = RxState::Control;
             self.receive[closing].done_pending = true;
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            {
+                self.detach_post_ipa_burst_control(deferred);
+                self.detach_post_ipa_burst_control(closing);
+            }
             self.pending_tftp_close = None;
             self.deferred_close_diagnostic = None;
             Ok(event)
@@ -4462,6 +5525,8 @@ impl Session {
     #[cfg(feature = "sunfish-tftp-close-owner-fence")]
     pub fn set_tftp_firmware_peers(&mut self, generation: u64, peers: [Option<Address>; TFTP_OWNER_PEER_SLOTS]) -> Result<(), Error> {
         self.check(generation)?;
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        self.reconcile_closed_firmware_peers(&peers);
         self.tftp_firmware_peers = peers;
         Ok(())
     }
@@ -4478,6 +5543,8 @@ impl Session {
             if len > rx.used || self.control.decode(&rx.bytes[..len])? != control::Command::DelClient(peer.port) {
                 return Err(Error::InvalidHandle);
             }
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            self.retire_held_firmware_peer_receives(peer, index)?;
             let mut published = false;
             for tx in self.transmit.iter().filter(|tx| tx.len != 0 && tx.kind.qrtr_addresses().is_some_and(|(_, to)| to == peer)) {
                 if !matches!(tx.kind, TxKind::TftpReply { source, .. } if (0x5100..=0x51ff).contains(&source.port))
@@ -4487,7 +5554,7 @@ impl Session {
                 published |= tx.sent == tx.len;
             }
             if self.retired_rmtfs_peers.contains(&Some(peer)) { return Err(Error::FlowBusy); }
-            let tombstone = self.retired_rmtfs_peers.iter().position(Option::is_none).ok_or(Error::NoCapacity)?;
+            let tombstone = self.retired_rmtfs_peers.iter().position(Option::is_none).ok_or_else(|| no_capacity(5545))?;
             let key = crate::qcom_qrtr_flow::Destination { node: peer.node, port: peer.port };
             for index in 0..self.transmit.len() {
                 let tx = &self.transmit[index];
@@ -4507,6 +5574,8 @@ impl Session {
             self.retired_rmtfs_peers[tombstone] = Some(peer);
             self.receive[index].state = RxState::Control;
             self.receive[index].done_pending = true;
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            self.detach_post_ipa_burst_control(index);
             self.pending_firmware_close = None;
             Ok(())
         })();
@@ -4644,7 +5713,7 @@ impl Session {
         let Some(index) = slot else {
             #[cfg(feature = "sunfish-ipa-tftp-queue-block")]
             { self.tftp_queue_block.check = 2; }
-            return Err(Error::NoCapacity);
+            return Err(no_capacity(5704));
         };
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
         let reference_tftp = {
@@ -4698,6 +5767,8 @@ impl Session {
         tx.sent = 0;
         tx.glink_done = false;
         tx.qrtr_done = false;
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        { tx.firmware_closed = false; }
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
         { tx.qrtr_done = reference_tftp; }
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
@@ -4831,7 +5902,7 @@ impl Session {
             return Err(Error::FlowBusy);
         }
         let index = self.free_tx_slot()
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(5893))?;
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
         let reference_flow = self.remember_and_reserve_reference(source, destination, true)?;
         #[cfg(not(feature = "sunfish-qrtr-rmtfs-flow-experiment"))]
@@ -4900,15 +5971,39 @@ impl Session {
                         && route.destination == pair.peer))
     }
 /* TX4_REUSE_ACK_END */
+    fn live_burst_owns_last_free_slot(&self) -> bool {
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        if self.post_ipa_burst_trace().is_some_and(|burst| {
+            // A returned intent can become available again without a fresh grant.
+            burst.state == 2
+                && (burst.available != 0 || burst.pending_count != 0 || burst.attached_count != 0)
+        }) {
+            return self.receive[..RX_SLOTS]
+                .iter()
+                .filter(|rx| rx.state == RxState::Free)
+                .take(2)
+                .count() == 1;
+        }
+        false
+    }
+
+    fn can_offer_fresh_receive(&self) -> bool {
+        self.receive[..RX_SLOTS].iter().any(|rx| rx.state == RxState::Free)
+            && !self.live_burst_owns_last_free_slot()
+    }
+
     /// Queue a one-shot receive intent backed by a private 4096-byte slot.
     /// The peer cannot use it until publish_next successfully advertises it.
     pub fn offer_receive(&mut self, generation: u64) -> Result<u32, Error> {
         self.check(generation)?;
+        if self.live_burst_owns_last_free_slot() {
+            return Err(Error::WouldBlock);
+        }
         let slot = self
             .receive[..RX_SLOTS]
             .iter()
             .position(|rx| rx.state == RxState::Free)
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(5970))?;
         let id = self.next_local_intent;
         let next = id.checked_add(1).ok_or(Error::IdExhausted)?;
         self.receive[slot].state = RxState::Advertising;
@@ -4930,6 +6025,14 @@ impl Session {
             return Err(Error::WrongChannel);
         }
         let parameter = word(record, 4);
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        if matches!(command, 9 | 12) {
+            let burst_borrowed = self.prepare_post_ipa_burst_rx_capacity(command, parameter, record)?;
+            let result = self.receive_data(command, parameter, record);
+            self.finish_post_ipa_burst_rx(parameter, &result);
+            let result = self.complete_post_ipa_burst_rx_capacity(result, burst_borrowed);
+            return result;
+        }
         match command {
             5 => self.receive_intents(parameter, record),
             7 => {
@@ -4937,7 +6040,7 @@ impl Session {
                     return Err(Error::RecordLength);
                 }
                 if self.intent_request_ack.is_some() {
-                    return Err(Error::NoCapacity);
+                    return Err(no_capacity(6007));
                 }
                 #[cfg(feature = "sunfish-glink-announcement-reuse")]
                 let reusable = if parameter != 0 && parameter as usize <= MAX_DATAGRAM_BYTES {
@@ -4948,7 +6051,7 @@ impl Session {
                 let reusable: Option<u32> = None;
                 let granted = parameter != 0
                     && parameter as usize <= MAX_DATAGRAM_BYTES
-                    && (reusable.is_some() || self.receive[..RX_SLOTS].iter().any(|rx| rx.state == RxState::Free));
+                    && (reusable.is_some() || self.can_offer_fresh_receive());
                 #[cfg(feature = "sunfish-glink-intent-denial-snapshot")]
                 if !granted && self.ipa_registration_trace().is_some_and(|trace|
                     trace.published_at.is_some() && trace.completed_at.is_none())
@@ -5022,7 +6125,7 @@ impl Session {
             return Err(Error::RecordLength);
         }
         if self.remote.iter().filter(|entry| entry.is_none()).count() < count {
-            return Err(Error::NoCapacity);
+            return Err(no_capacity(6092));
         }
         // GLINK intent IDs are opaque per-channel IDs. The pinned Linux peer
         // allocates them cyclically, so an ID may reappear after RX_DONE has
@@ -5068,6 +6171,8 @@ impl Session {
         if record.len() != align(16 + chunk, 8) {
             return Err(Error::RecordLength);
         }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        self.admit_post_ipa_burst_rx(command, intent, chunk, remaining)?;
         let index = self
             .receive[..RX_SLOTS]
             .iter()
@@ -5109,7 +6214,37 @@ impl Session {
         rx.used += chunk;
         rx.remaining = remaining;
         rx.fragments += 1;
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if command==9 && intent!=0 && intent<0xffff {
+            let t=&mut self.registry_window.early.returns;
+            if t.refill_end==0 && t.refill[0]!=0
+                && let Some((idx,w))=t.refill.iter_mut().enumerate().find(|(_,w)|**w==intent)
+            {
+                // First GLINK use only. The QRTR type is a header hint, never authorization.
+                let kind=if chunk>=8 && word(&rx.bytes,0)==1 {word(&rx.bytes,4).min(15)} else {15};
+                *w |= ((chunk+remaining).min(0x7ff) as u32)<<16 | kind<<27
+                    | u32::from(usize::from(t.reserve[2])<=idx)<<31;
+            }
+            if t.refill_end==0 && t.pair_new[0]!=0
+                && let Some(w)=t.pair_new.iter_mut().find(|w|**w==intent)
+            {
+                let kind=if chunk>=8 && word(&rx.bytes,0)==1 {word(&rx.bytes,4).min(15)} else {15};
+                *w |= 0x80000000 | ((chunk+remaining).min(0x7ff) as u32)<<16 | kind<<27;
+            }
+        }
         rx.state = RxState::Assembling;
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if command == 9 && self.full_locator_pending.is_some_and(|g| g.returned == intent) {
+            // The normal first-fragment code above has revoked the reused ACK.
+            // Preserve its retry or denial. There is no private spare to restore.
+            self.full_locator_pending = None;
+            let t = &mut self.registry_window.early.returns.full;
+            t[3] = t[3].saturating_add(1);
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if command==9 && let Some(grant)=self.locator_pending && grant.returned==intent {
+            self.restore_locator_grant(grant)?;
+        }
         #[cfg(feature = "sunfish-tftp-oack-resources")]
         if command == 9 {
             self.observe_oack_intent_consumed(intent);
@@ -5233,6 +6368,14 @@ impl Session {
             return Err(qmi::Error::LengthMismatch.into());
         }
         let len = 32 + body;
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if word(&rx.bytes, 0) == 1 && word(&rx.bytes, 4) == 1
+            && word(&rx.bytes, 8) == self.config.peer_node
+            && word(&rx.bytes, 24) == self.config.local_node
+        {
+            ingress::observe(&mut self.passive_rx, &rx.bytes[32..len],
+                self.control.tftp_port() == Some(word(&rx.bytes, 28)));
+        }
         if word(&rx.bytes, 4) == 7 {
             return self.receive_credit(index, len);
         }
@@ -5427,7 +6570,7 @@ impl Session {
                         #[cfg(feature = "sunfish-qrtr-deferred-requests")]
                         return self.defer_request(index);
                         #[cfg(not(feature = "sunfish-qrtr-deferred-requests"))]
-                        return Err(Error::NoCapacity);
+                        return Err(no_capacity(6537));
                     }
                 };
                 stage_resume_tx(&mut self.transmit[resume_slot], destination, source);
@@ -5465,6 +6608,11 @@ impl Session {
 #[cfg(feature="sunfish-efs-reply-overlap")]
                 self.capture_efs_overlap_request(index,handle);
 /* EFS_REPLY_OVERLAP_END */
+                #[cfg(all(feature = "sunfish-wlan-elf-timing", feature = "sunfish-wlan-registry-ack-trace"))]
+                if body == 4 {
+                    wlan_receipt::observed(destination.port, source.port,
+                        &self.receive[index].bytes[32..len], wlan_receipt::ACK_RX, self.intent_ack_clock);
+                }
                 return Ok(Event::TftpRequest(handle));
             }
             let observation =
@@ -5488,7 +6636,7 @@ impl Session {
             let resume_slot = if confirm_rx == 1 {
                 Some(
                     self.free_tx_slot()
-                        .ok_or(Error::NoCapacity)?,
+                        .ok_or_else(|| no_capacity(6598))?,
                 )
             } else {
                 None
@@ -5531,11 +6679,11 @@ impl Session {
                     .filter(|(_, tx)| tx.len == 0)
                     .map(|(slot, _)| slot);
                 let resume_slot = if confirm_rx == 1 {
-                    Some(free_slots.next().ok_or(Error::NoCapacity)?)
+                    Some(free_slots.next().ok_or_else(|| no_capacity(6641))?)
                 } else {
                     None
                 };
-                let ack_slot = free_slots.next().ok_or(Error::NoCapacity)?;
+                let ack_slot = free_slots.next().ok_or_else(|| no_capacity(6645))?;
                 let (request, outcome, local, peer) = {
                     let client = self.servreg_notif_client.as_mut().unwrap();
                     let peer = client.endpoint().ok_or(servreg_notif::Error::NoEndpoint)?;
@@ -5562,7 +6710,7 @@ impl Session {
             let resume_slot = if confirm_rx == 1 {
                 Some(
                     self.free_tx_slot()
-                        .ok_or(Error::NoCapacity)?,
+                        .ok_or_else(|| no_capacity(6672))?,
                 )
             } else {
                 None
@@ -5594,7 +6742,7 @@ impl Session {
             let resume_slot = if confirm_rx == 1 {
                 Some(
                     self.free_tx_slot()
-                        .ok_or(Error::NoCapacity)?,
+                        .ok_or_else(|| no_capacity(6704))?,
                 )
             } else {
                 None
@@ -5709,7 +6857,7 @@ impl Session {
                         #[cfg(feature = "sunfish-qrtr-deferred-requests")]
                         return self.defer_request(index);
                         #[cfg(not(feature = "sunfish-qrtr-deferred-requests"))]
-                        return Err(Error::NoCapacity);
+                        return Err(no_capacity(6819));
                     }
                 }
             } else { None };
@@ -5734,9 +6882,9 @@ impl Session {
             #[cfg(feature = "sunfish-qrtr-deferred-requests")]
             return self.defer_request(index);
             #[cfg(not(feature = "sunfish-qrtr-deferred-requests"))]
-            return Err(Error::NoCapacity);
+            return Err(no_capacity(6844));
         }
-        let spare = self.free_tx_slot().ok_or(Error::NoCapacity)?;
+        let spare = self.free_tx_slot().ok_or_else(|| no_capacity(6846))?;
         // A failed route leaves the complete packet held. Retain only its
         // slot index so the failure screen can inspect bounded header metadata.
         self.routing_attempt = Some(index);
@@ -5757,6 +6905,19 @@ impl Session {
         let first_elf = self.elf_host_credit.is_none()
             && matches!(routed.request, Request::ServiceRegistry(query)
                 if query.service_name == b"kernel/elf_loader");
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let early_tx3 = context.transaction == 3 && context.peer == (Address {node: 0, port: 9})
+            && matches!(routed.request, Request::ServiceRegistry(_));
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let lookup = match &routed.request {
+            Request::ServiceRegistry(q) if context.peer == (Address {node:0, port:9}) => {
+                let exact = q.domain_offset == 0 && !context.confirm_rx
+                    && context.local == (Address {node:1, port:crate::qcom_servreg::LOCAL_PORT});
+                Some((context.transaction, exact && q.service_name == b"avs/audio",
+                    exact && q.service_name == b"tms/servreg"))
+            }
+            _ => None,
+        };
         self.routing_attempt = None;
         self.receive[index].context = Some(context);
         self.receive[index].ticket = Some(routed.ticket);
@@ -5765,6 +6926,12 @@ impl Session {
         if context.confirm_rx {
             let tx = &mut self.transmit[spare];
             stage_resume_tx(tx, context.local, context.peer);
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            if matches!(routed.request, Request::ServiceRegistry(query)
+                if query.service_name == b"kernel/elf_loader" && query.domain_offset == 0)
+            {
+                tx.elf_turn = Some(ElfTurn { intent: self.receive[index].id, used: 0 });
+            }
         }
         let handle = RequestHandle {
             owner: self.owner,
@@ -5774,6 +6941,24 @@ impl Session {
         #[cfg(feature = "sunfish-ipa-registration-trace")]
         self.note_ipa_registration_routed(handle);
         #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if early_tx3 && self.registry_window.early.tx3.is_none()
+        {
+            self.registry_window.early.tx3 = Some(handle);
+            self.registry_window.early.tx3_rx = self.intent_ack_clock.map(|now| now());
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if self.registry_window.early.tx3.is_some() && self.elf_host_credit.is_none() {
+            let flags = &mut self.registry_window.early.returns.flags;
+            match lookup {
+                Some((3, audio, _)) if *flags == 0 => *flags = 1 | ((audio as u8) << 1),
+                Some((4, _, registry)) if *flags & 4 == 0 => *flags |= 4 | ((registry as u8) << 3),
+                _ if first_elf => *flags |= 32,
+                Some(_) => *flags |= 16,
+                None => (),
+            }
+        }
+        #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
         if first_elf {
             self.elf_host_credit = Some(ElfHostCredit {
                 request: handle,
@@ -5782,6 +6967,10 @@ impl Session {
                 remote_intent: None,
                 completed: false,
                 before_reply: None,
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                published_at: None,
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                done_at: None,
             });
         }
         #[cfg(feature="sunfish-post-elf-mcfg-trace")]
@@ -5881,6 +7070,10 @@ impl Session {
             if matches!(command, control::Command::DelClient(_)) && self.hold_mcfg_close(Address{node:self.config.peer_node,port},index) {
                 return Ok(Event::McfgClosePending{peer:Address{node:self.config.peer_node,port}});
             }
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            if matches!(command, control::Command::DelClient(_)) && self.hold_deferred_firmware_close(Address{node:self.config.peer_node,port},index) {
+                return Ok(Event::FirmwareClosePending{peer:Address{node:self.config.peer_node,port}});
+            }
             #[cfg(feature = "sunfish-qrtr-deferred-requests")]
             if let Some(first) = self.receive.iter().position(|rx| rx.state == RxState::Deferred && rx.used >= 32 &&
                 word(&rx.bytes, 8) == self.config.peer_node && word(&rx.bytes, 12) == port) {
@@ -5961,6 +7154,12 @@ impl Session {
                 {
                     self.quarantined = true;
                     return Err(control::Error::ClientGone.into());
+                }
+            }
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            if matches!(command, control::Command::DelClient(_)) {
+                if let Some(event) = self.try_firmware_del_client_handoff(Address { node: self.config.peer_node, port }, index, len)? {
+                    return Ok(event);
                 }
             }
             #[cfg(feature = "sunfish-tftp-close-owner-fence")]
@@ -6055,6 +7254,8 @@ impl Session {
                     RxState::Control => 6,
                     RxState::Tftp => 7,
                     RxState::Held => 8,
+                    #[cfg(feature = "sunfish-registry-grant-headers")]
+                    RxState::LocatorSpare => 11,
                     #[cfg(feature = "sunfish-qrtr-deferred-requests")]
                     RxState::Deferred => 10,
                     #[cfg(feature = "sunfish-linux-ipa-qmi")]
@@ -6109,7 +7310,7 @@ impl Session {
             if self.rmtfs_flow_destinations.contains(&Some(peer)) && !self.retired_rmtfs_peers.contains(&Some(peer)) {
                 let Some(slot) = self.retired_rmtfs_peers.iter().position(Option::is_none) else {
                     self.quarantined = true;
-                    return Err(Error::NoCapacity);
+                    return Err(no_capacity(7272));
                 };
                 if self.rmtfs_reference_flows.close(key).is_err() {
                     self.quarantined = true;
@@ -6135,6 +7336,14 @@ impl Session {
                     if route.service == Service::ServiceRegistry && route.transaction == 3)); }
         self.receive[index].state = RxState::Control;
         self.receive[index].done_pending = true;
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let control::Event::Server { added: true, changed, .. } = event {
+            self.note_locator_ad(index, changed);
+        } else if matches!(event, control::Event::ClientRemoved(9))
+            && self.registry_window.early.tx3.is_some() && self.elf_host_credit.is_none()
+        {
+            self.registry_window.early.returns.flags |= 16;
+        }
         Ok(Event::QrtrControl(event))
     }
 
@@ -6254,9 +7463,7 @@ impl Session {
                 )
             })
             .count();
-        if available < self.receive_target()
-            && self.receive[..RX_SLOTS].iter().any(|rx| rx.state == RxState::Free)
-        {
+        if available < self.receive_target() && self.can_offer_fresh_receive() {
             self.offer_receive(generation)?;
         }
         Ok(())
@@ -6736,7 +7943,7 @@ impl Session {
             .qrtr_flows[..limit]
             .iter_mut()
             .find(|flow| flow.is_none())
-            .ok_or(Error::NoCapacity)?;
+            .ok_or_else(|| no_capacity(7907))?;
         *slot = Some(QrtrFlow {
             source,
             destination,
@@ -6872,6 +8079,14 @@ impl Session {
 #[cfg(feature="sunfish-startup-prerequisites")]
         self.observe_startup_done(index,id);
 /* STARTUP_PREREQ_END */
+        #[cfg(all(feature = "sunfish-wlan-elf-timing", feature = "sunfish-wlan-registry-ack-trace"))]
+        if let TxKind::TftpReply { source, destination } = self.transmit[index].kind {
+            let tx = &self.transmit[index];
+            if tx.len >= routing::QRTR_HEADER_BYTES + 4 {
+                wlan_receipt::observed(source.port, destination.port,
+                    &tx.bytes[routing::QRTR_HEADER_BYTES..tx.len], wlan_receipt::DONE, self.intent_ack_clock);
+            }
+        }
         self.transmit[index].remote_slot = None;
         self.transmit[index].glink_done = true;
         #[cfg(feature = "sunfish-tftp-oack-reserve")]
@@ -6932,6 +8147,8 @@ impl Session {
         if let Some(credit) = self.elf_host_credit.as_mut()
             && credit.resume_slot == Some(index)
         {
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            { credit.done_at = self.intent_ack_clock.map(|now| now()); }
             credit.completed = true;
             credit.resume_slot = None;
         }
@@ -7096,6 +8313,8 @@ impl Session {
         let index = self.tftp_index(handle)?;
         self.receive[index].state = RxState::Control;
         self.receive[index].done_pending = true;
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        self.detach_post_ipa_burst_control(index);
         Ok(())
     }
 
@@ -7506,7 +8725,7 @@ impl Session {
         let Some(index) = self.free_tx_slot() else {
             #[cfg(feature = "sunfish-wlan-elf-queue-trace")]
             self.record_registry_pressure(handle, route, 2);
-            return Err(Error::NoCapacity);
+            return Err(no_capacity(8681));
         };
 /* ELF_BOUNDED_RESERVE_BEGIN */
         #[cfg(feature="sunfish-elf-bounded-reserve")]
@@ -7514,7 +8733,7 @@ impl Session {
             && self.transmit[ELF_BOUNDED_SLOT].len==0).then_some(ELF_BOUNDED_SLOT))else{
             #[cfg(feature="sunfish-wlan-elf-queue-trace")]
             self.record_registry_pressure(handle,route,2);
-            return Err(Error::NoCapacity);
+            return Err(no_capacity(8689));
         };
 /* ELF_BOUNDED_RESERVE_END */
         let optional = match reply {
@@ -7567,7 +8786,7 @@ impl Session {
             && route.service == Service::ServiceRegistry);
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
         let rmtfs_slot = if is_rmtfs && !self.rmtfs_flow_destinations.contains(&Some(route.destination)) {
-            Some(self.rmtfs_flow_destinations.iter().position(Option::is_none).ok_or(Error::NoCapacity)?)
+            Some(self.rmtfs_flow_destinations.iter().position(Option::is_none).ok_or_else(|| no_capacity(8742))?)
         } else { None };
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
         if !reference_reply {
@@ -8310,6 +9529,12 @@ impl Session {
         let ordinary = true;
         #[cfg(feature = "sunfish-registry-conversion-lifetime-trace")]
         let conversion_entry = self.observe_conversion_entry(ordinary);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some(grant)=self.locator_pending { self.check_locator_grant(grant)?; }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some(grant) = self.full_locator_pending {
+            self.check_full_locator_grant(grant)?;
+        }
         #[cfg(feature = "sunfish-registry-prearm-io-trace")]
         let prearm_entry = self.observe_prearm_entry();
         #[cfg(feature = "sunfish-ipa-registration-tx-trace")]
@@ -8322,6 +9547,8 @@ impl Session {
                 self.outbound_intent_request = OutboundIntentRequest::Done { size, granted: true };
             }
         }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        self.clear_orphaned_granted_intent_wait();
         if self.control.started() {
             self.maintain_receives(generation)?;
             self.stage_control();
@@ -8445,8 +9672,29 @@ impl Session {
         #[cfg(feature="sunfish-tx3-credit-return-turn")]
         let converted_credit=converted_credit.or(tx3_own_credit);
 /* TX3_CREDIT_END */
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let tx3_loan = if ordinary && !conversion_wrq_return && !conversion_tftp
+            && !self.registry_turn_used && converted_credit.is_none()
+            && priority_wrq_done.is_none() && priority_tftp.is_none()
+        {
+            self.tx3_conversion_credit(registry_candidate, converted_registry)
+        } else { None };
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let loan_grant = tx3_loan.and(self.registry_converted_grant);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let is_follow = tx3_loan.is_some() && converted_registry
+            .is_some_and(|(target, _)| self.transmit[target].registry_credit_turn_used);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let converted_credit = converted_credit.or_else(|| match (converted_registry, tx3_loan) {
+            (Some((target,_)), Some((_,_,ElfSelection::Resume(credit,remote)))) =>
+                Some((target,credit,remote)),
+            _ => None,
+        });
         #[cfg(feature = "sunfish-registry-converted-credit-turn")]
         let prefer_ack = prefer_ack && converted_credit.is_none();
+        #[cfg(feature = "sunfish-wlan-registry-turn-gates")]
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        self.sample_early_writer();
         #[cfg(feature = "sunfish-wlan-registry-turn-gates")]
         self.observe_registry_turn_gates(
             priority_tftp.is_some(),
@@ -8667,9 +9915,11 @@ impl Session {
                 self.intent_gate_last = gates;
             }
         }
-        let mut record = [0u8; MAX_TX_RECORD_BYTES];
+        let mut record = [0u8; MAX_PUBLISH_RECORD_BYTES];
         #[cfg(feature = "sunfish-ipa-init-tx-trace")]
         let init_target = self.observe_ipa_init_publish_pass();
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment"))]
+        let indication_target = self.observe_indication_pass(ordinary);
         #[cfg(feature = "sunfish-ipa-registration-tx-trace")]
         let registration_target = self.observe_registration_pass(registration_started);
 /* RULESET_SCHEDULE_BEGIN */
@@ -8679,15 +9929,20 @@ impl Session {
         // A single bounded request must not wait behind an unending stream
         // of receive-control records. If any queued data can use an existing
         // intent, preserve the regular completion/control priorities instead.
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        self.rearm_firmware_tftp_intent_request(
+            ordinary && priority_wrq_done.is_none() && priority_registration_done.is_none(),
+        );
         #[cfg(feature = "sunfish-glink-intent-request-experiment")]
         if ordinary && priority_wrq_done.is_none() && priority_registration_done.is_none()
             && self.outbound_intent_request == OutboundIntentRequest::Idle && self.next_transmit().is_none()
             && self.intent_request_ack.is_none()
+            && !self.post_ipa_burst_ready_priority()
             && !self.receive.iter().any(|rx| rx.state == RxState::Advertising) {
             if let Some(tx) = self.transmit.iter().find(|tx| {
                 #[cfg(feature = "sunfish-ipa-before-first-oack")]
                 if self.holds_first_oack(tx) { return false; }
-                tx.len != 0 && tx.sent < tx.len
+                tx.len != 0 && tx.sent < tx.len && tx.remote_slot.is_none()
             }) {
                 let size = tx.len as u32;
                 glink_header(&mut record, 7, self.config.local_channel, size);
@@ -8697,6 +9952,8 @@ impl Session {
                 let elf_oack_writer = self.oack_publish_clock();
                 #[cfg(feature = "sunfish-ipa-init-tx-trace")]
                 let init_writer = init_target.and(self.intent_ack_clock).map(|clock| clock());
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment"))]
+                let indication_writer = indication_target.and(self.intent_ack_clock).map(|clock| clock());
                 #[cfg(feature = "sunfish-ipa-registration-tx-trace")]
                 let registration_writer = registration_target.and(self.intent_ack_clock).map(|clock| clock());
                 #[cfg(feature = "sunfish-registry-conversion-lifetime-trace")]
@@ -8737,6 +9994,13 @@ impl Session {
                 if let Some(target) = init_target {
                     self.observe_ipa_init_writer(target, &PublishSelection::IntentRequest, init_writer, result);
                 }
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment"))]
+                if let Some(target) = indication_target {
+                    self.observe_indication_write(target, &PublishSelection::IntentRequest, indication_writer, result);
+                }
+                #[cfg(feature = "sunfish-wlan-elf-publish-trace")]
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                if self.pending_elf_credit().is_some() { self.early_write(5, result); }
                 #[cfg(feature = "sunfish-wlan-elf-publish-trace")]
                 self.observe_registry_publication(PublishChoice::IntentRequest, false);
                 match result {
@@ -8756,6 +10020,10 @@ impl Session {
         }
         enum Commit {
             Advertise(usize),
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            BurstAdvertise(u32),
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            BurstDone(u8),
             IntentAck,
             Done(usize),
             Data(usize, usize, usize),
@@ -8780,6 +10048,14 @@ impl Session {
         #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
         let priority_data=priority_data.or(ordinary_credit.map(|(_,credit,remote)|(credit,remote)));
 /* TX4_ORDINARY_CREDIT_END */
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let locator_credit = self.locator_precredit(registry_candidate, converted_registry,
+            !ordinary || !prefer_ack || priority_data.is_some() || priority_wrq_done.is_some()
+            || priority_registration_done.is_some() || conversion_wrq_return || conversion_tftp);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let priority_data = priority_data.or(locator_credit);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let prefer_ack = prefer_ack && locator_credit.is_none();
         // Give a pending grant its own advertisement followed by the ACK.
         // After a successful ACK, ordinary traffic gets the next available turn.
         #[cfg(feature = "sunfish-wlan-intent-ack-turn")]
@@ -8885,6 +10161,28 @@ impl Session {
         #[cfg(feature="sunfish-elf-own-return-turn")]
         let elf_own_return=denial_done.and_then(|_|self.elf_own_return_candidate(ordinary,
             conversion_wrq_return||conversion_tftp||priority_data.is_some()));
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let elf_turn = if ordinary && !conversion_wrq_return && !conversion_tftp
+            && priority_data.is_none() && priority_wrq_done.is_none()
+            && priority_registration_done.is_none() && denial_done.is_none()
+            && tx3_own_return.is_none() && elf_own_return.is_none()
+            && prime_target.is_none() && repeat_release.is_none() && ack.is_none()
+            && (advertisement.is_some() || self.receive.iter().any(|r| r.done_pending)) {
+            self.prequeue_elf_turn()
+        } else { None };
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let priority_data = match elf_turn {
+            Some((_,_,ElfSelection::Resume(i,remote))) => Some((i,remote)),
+            _ => priority_data,
+        };
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let advertisement = advertisement.filter(|_| elf_turn.is_none());
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let done_before_ack = match elf_turn {
+            Some((_,_,ElfSelection::Return(index))) => Some(index),
+            Some((_,_,ElfSelection::Resume(..))) => None,
+            None => done_before_ack,
+        };
 /* ELF_OWN_RETURN_END */
         #[cfg(feature = "sunfish-tftp-oack-followup-reason")]
         if followup.is_some() {
@@ -8926,6 +10224,65 @@ impl Session {
         {
             oack.credit_pass_at.get_or_insert_with(|| self.intent_ack_clock.map_or(0, |clock| clock()));
         }
+        // Use only an actual ordinary, fully eligible class-3 turn.
+        // priority_registry has already excluded competing ready credits.
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        let reserve = priority_registry.filter(|_| ordinary && priority_registry==priority_data
+            && !conversion_wrq_return && !conversion_tftp && priority_wrq_done.is_none()
+            && priority_registration_done.is_none() && tx3_own_return.is_none()
+            && elf_own_return.is_none() && denial_done.is_none() && done_before_ack.is_none()
+            && oack_release.is_none() && repeat_release.is_none() && prime_target.is_none()
+            && ack.is_none() && advertisement.is_none() && elf_turn.is_none())
+            .and_then(|(i,_)| self.elf_reserve_step(i,backing,ready_registry==priority_registry)
+                .or_else(|| self.elf_refill_step(i,backing,
+                    converted_registry==priority_registry,ready_registry==priority_registry))
+                .or_else(|| self.elf_pair_step(i,backing))
+                .map(|step|(i,step)));
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        let advertisement=match reserve {
+            Some((_,ElfRxStep::Advertise(slot)))=>Some(slot),
+            Some((_,ElfRxStep::Fresh(slot)))=>Some(slot),
+            _=>advertisement,
+        };
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        let priority_registry=priority_registry.filter(|_|reserve.is_none());
+        // At most one ordinary writer attempt for the exact queued server
+        // indication. Existing protected work, a pending grant and any ready
+        // QRTR credit keep their normal priority. No receive operation is
+        // skipped and no grant advertisement can be separated from its ACK.
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        let indication_borrow = if ordinary && !conversion_wrq_return && !conversion_tftp
+            && priority_data.is_none() && priority_wrq_done.is_none()
+            && priority_registration_done.is_none() && tx3_own_return.is_none()
+            && elf_own_return.is_none() && denial_done.is_none() && done_before_ack.is_none()
+            && oack_release.is_none() && repeat_release.is_none() && prime_target.is_none()
+            && ack.is_none() && backing.is_none() && self.intent_request_ack.is_none()
+            && reserve.is_none() && elf_turn.is_none() && self.next_transmit_in_order([1]).is_none()
+            && self.next_transmit().is_none_or(|(i, _)| !matches!(self.transmit[i].kind, TxKind::TftpReply { .. }))
+        { self.indication_borrow_candidate() } else { None };
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        let advertisement = advertisement.filter(|_| indication_borrow.is_none());
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        let priority_data = priority_data.or(indication_borrow);
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        let urgent_burst_done = if ordinary && priority_data.is_none()
+            && (!self.receive_done_since_data || self.next_transmit().is_none())
+        {
+            self.post_ipa_burst_return_slot(true)
+        } else {
+            None
+        };
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        let idle_burst_done = if ordinary {
+            self.post_ipa_burst_return_slot(false)
+        } else {
+            None
+        };
+        // Keep the same writer precedence when burst support is compiled out.
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        macro_rules! burst_choice { ($choice:block) => { $choice }; }
+        #[cfg(not(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment")))]
+        macro_rules! burst_choice { ($choice:block) => { None::<(Commit, Published, usize)> }; }
         let (commit, published, size) = if let Some(index) = priority_wrq_done
             .or(priority_registration_done)
 /* TX3_RETURN_BEGIN */
@@ -8939,10 +10296,41 @@ impl Session {
                 #[cfg(not(feature="sunfish-elf-own-return-turn"))] {None}})
 /* ELF_OWN_RETURN_END */
             .or(denial_done).or(done_before_ack).or(oack_release).or(repeat_release)
+            .or({
+                #[cfg(feature="sunfish-registry-grant-headers")]
+                { if let Some((_,ElfRxStep::Return(slot)))=reserve {Some(slot)} else {None} }
+                #[cfg(not(feature="sunfish-registry-grant-headers"))]
+                { None }
+            })
+            .or({
+                #[cfg(feature="sunfish-registry-grant-headers")]
+                { if let Some((_,ElfRxStep::Plain(slot)))=reserve {Some(slot)} else {None} }
+                #[cfg(not(feature="sunfish-registry-grant-headers"))]
+                { None }
+            })
         {
             let id = self.receive[index].id;
             glink_header(&mut record, 6, self.config.local_channel, id);
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            if self.is_post_ipa_burst_control_done(index) {
+                glink_header(&mut record, crate::wlfw_protocol::GLINK_CMD_RX_DONE_W_REUSE, self.config.local_channel, id);
+            }
             (Commit::Done(index), Published::ReceiveDone(id), 8)
+        } else if let Some(choice) = burst_choice!({
+            if ordinary && prime_target.is_none() && reserve.is_none() && self.post_ipa_burst_ready_priority() {
+                let base = self.next_local_intent;
+                let next = base.checked_add(Self::POST_IPA_BURST_COUNT).ok_or(Error::IdExhausted)?;
+                let count = Self::POST_IPA_BURST_COUNT as usize;
+                let size = 8 + count * 8;
+                glink_header(&mut record, 5, self.config.local_channel, Self::POST_IPA_BURST_COUNT);
+                for idx in 0..count {
+                    put(&mut record, 8 + idx * 8, Self::POST_IPA_BURST_BYTES as u32);
+                    put(&mut record, 12 + idx * 8, base + idx as u32);
+                }
+                Some((Commit::BurstAdvertise(next), Published::ReceiveIntent(base), size))
+            } else { None }
+        }) {
+            choice
         } else if let Some(index) = advertisement {
             let id = self.receive[index].id;
             glink_header(&mut record, 5, self.config.local_channel, 1);
@@ -8970,11 +10358,23 @@ impl Session {
         }) {
             let id = self.receive[index].id;
             glink_header(&mut record, 6, self.config.local_channel, id);
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            if self.is_post_ipa_burst_control_done(index) {
+                glink_header(&mut record, crate::wlfw_protocol::GLINK_CMD_RX_DONE_W_REUSE, self.config.local_channel, id);
+            }
             (Commit::Done(index), Published::ReceiveDone(id), 8)
+        } else if let Some(choice) = burst_choice!({
+            if let Some((slot, id)) = urgent_burst_done {
+                glink_header(&mut record, crate::wlfw_protocol::GLINK_CMD_RX_DONE_W_REUSE, self.config.local_channel, id);
+                Some((Commit::BurstDone(slot), Published::ReceiveDone(id), 8))
+            } else { None }
+        }) {
+            choice
         } else if let Some((index, remote)) = priority_data.or_else(|| self.next_transmit()) {
             let tx = &self.transmit[index];
             let id = self.remote[remote].ok_or(Error::InvalidIntent)?.id;
-            let chunk = (tx.len - tx.sent).min(TX_CHUNK_BYTES);
+            let limit = if matches!(tx.kind, TxKind::TftpReply { .. }) { TFTP_CHUNK_LIMIT.load(core::sync::atomic::Ordering::Relaxed) } else { TX_CHUNK_BYTES };
+            let chunk = (tx.len - tx.sent).min(limit);
             let remaining = tx.len - tx.sent - chunk;
             glink_header(
                 &mut record,
@@ -8993,6 +10393,24 @@ impl Session {
                 },
                 align(16 + chunk, 8),
             )
+        } else if let Some(choice) = burst_choice!({
+            if let Some((slot, id)) = idle_burst_done {
+                glink_header(&mut record, crate::wlfw_protocol::GLINK_CMD_RX_DONE_W_REUSE, self.config.local_channel, id);
+                Some((Commit::BurstDone(slot), Published::ReceiveDone(id), 8))
+            } else if ordinary && (self.post_ipa_burst_ready_early() || self.post_ipa_burst_ready_to_advertise()) {
+                let base = self.next_local_intent;
+                let next = base.checked_add(Self::POST_IPA_BURST_COUNT).ok_or(Error::IdExhausted)?;
+                let count = Self::POST_IPA_BURST_COUNT as usize;
+                let size = 8 + count * 8;
+                glink_header(&mut record, 5, self.config.local_channel, Self::POST_IPA_BURST_COUNT);
+                for idx in 0..count {
+                    put(&mut record, 8 + idx * 8, Self::POST_IPA_BURST_BYTES as u32);
+                    put(&mut record, 12 + idx * 8, base + idx as u32);
+                }
+                Some((Commit::BurstAdvertise(next), Published::ReceiveIntent(base), size))
+            } else { None }
+        }) {
+            choice
         } else {
             #[cfg(feature = "sunfish-tftp-oack-credit-retry")]
             if ordinary && let Some(oack) = self.reserved_oack.as_mut() && oack.retry_state == 2 {
@@ -9000,6 +10418,8 @@ impl Session {
             }
             #[cfg(feature = "sunfish-wlan-elf-oack-queue-trace")]
             self.observe_elf_oack_publish(elf_oack_started, None, PublishSelection::Idle, Ok(()));
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment"))]
+            if let Some(target) = indication_target { self.observe_indication_idle(target); }
             #[cfg(feature = "sunfish-ipa-registration-tx-trace")]
             self.observe_registration_write(registration_target, registration_started, None, PublishSelection::Idle, &[], Ok(()));
             #[cfg(feature = "sunfish-ipa-registration-rxdone-trace")]
@@ -9050,6 +10470,10 @@ impl Session {
             {
                 let (choice, selected) = match &commit {
                     Commit::Advertise(index) => (1, Some(self.receive[*index].id)),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstAdvertise(next) => (1, Some(next - Self::POST_IPA_BURST_COUNT)),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstDone(slot) => (3, Some(u32::from(*slot))),
                     Commit::IntentAck => (2, self.intent_request_ack.map(u32::from)),
                     Commit::Done(index) => (3, Some(self.receive[*index].id)),
                     Commit::Data(index, ..) => (4, self.transmit[*index].kind.qrtr_addresses()
@@ -9070,6 +10494,10 @@ impl Session {
             {
                 let (choice, id) = match &commit {
                     Commit::Advertise(index) => (1, self.receive[*index].id),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstAdvertise(next) => (1, next - Self::POST_IPA_BURST_COUNT),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstDone(slot) => (3, u32::from(*slot)),
                     Commit::IntentAck => (2, self.intent_request_ack.map_or(u32::MAX, u32::from)),
                     Commit::Done(index) => (3, self.receive[*index].id),
                     Commit::Data(index, remote, _) => (4,
@@ -9101,6 +10529,10 @@ impl Session {
             {
                 let (choice, id) = match &commit {
                     Commit::Advertise(index) => (1, self.receive[*index].id),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstAdvertise(next) => (1, next - Self::POST_IPA_BURST_COUNT),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstDone(slot) => (3, u32::from(*slot)),
                     Commit::IntentAck => (2, self.intent_request_ack.map_or(u32::MAX, u32::from)),
                     Commit::Done(index) => (3, self.receive[*index].id),
                     Commit::Data(index, remote, _) => (4,
@@ -9231,8 +10663,12 @@ impl Session {
                 {
                     let choice = match &commit {
                         Commit::Advertise(_) => PublishSelection::Advertisement,
+                        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                        Commit::BurstAdvertise(_) => PublishSelection::Advertisement,
                         Commit::IntentAck => PublishSelection::IntentAck,
                         Commit::Done(_) => PublishSelection::ReceiveDone,
+                        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                        Commit::BurstDone(_) => PublishSelection::ReceiveDone,
                         Commit::Data(index, ..) => PublishSelection::Data(*index),
                     };
                     self.observe_reserved_writer(elf_oack_started, None, choice, None);
@@ -9252,6 +10688,20 @@ impl Session {
             self.normal_elf_announcement_candidate(ordinary,*index,priority_wrq_done==Some(*index))
         }else{None};
 /* ELF_NORMAL_END */
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let locator_grant = match &commit {
+            Commit::Done(i) if priority_wrq_done!=Some(*i) =>
+                self.locator_grant_offer(*i,ordinary,conversion_wrq_return || conversion_tftp
+                    || priority_registration_done.is_some() || priority_wrq_done.is_some()),
+            _ => None,
+        };
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let full_grant = match &commit {
+            Commit::Done(i) if locator_grant.is_none() && priority_wrq_done != Some(*i) =>
+                self.full_locator_offer(*i, ordinary, conversion_wrq_return || conversion_tftp
+                    || priority_registration_done.is_some() || priority_wrq_done.is_some()),
+            _ => None,
+        };
         // Keep the wire intent only for the existing exact WRQ exception or
         // a fully accepted NEW_SERVER. Retained service requests never qualify.
         #[cfg(feature = "sunfish-wlan-first-wrq-reuse")]
@@ -9266,6 +10716,16 @@ impl Session {
             #[cfg(feature="sunfish-elf-normal-announcement")]
             let announcement=announcement&&normal_announcement.is_none();
 /* ELF_NORMAL_END */
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            let announcement = announcement || locator_grant.is_some();
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            let announcement = announcement || full_grant.is_some();
+            // Preserve the existing WRQ and forced ordinary-return exceptions.
+            // New returns do not set announcement_reuse, so they cannot serve
+            // as grant backing or promote a denial.
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            let announcement = announcement || (priority_wrq_done != Some(*index)
+                && self.locator_return_allowed(*index, ordinary));
             if priority_wrq_done == Some(*index) || announcement {
                 let id = self.next_local_intent;
                 let next = id.checked_add(1).ok_or(Error::IdExhausted)?;
@@ -9274,6 +10734,29 @@ impl Session {
                 Some((id, next))
             } else { None }
         } else { None };
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        let (normal_announcement, locator_grant, full_grant, reuse) = if let Commit::Done(index) = &commit
+            && self.post_ipa_burst_attached_bit(self.receive[*index].id).is_some()
+        {
+            if self.is_post_ipa_burst_control_done(*index) {
+                glink_header(
+                    &mut record,
+                    crate::wlfw_protocol::GLINK_CMD_RX_DONE_W_REUSE,
+                    self.config.local_channel,
+                    self.receive[*index].id,
+                );
+            } else {
+                glink_header(&mut record, 6, self.config.local_channel, self.receive[*index].id);
+            }
+            (None, None, None, None)
+        } else {
+            (normal_announcement, locator_grant, full_grant, reuse)
+        };
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+        if matches!(&commit, Commit::Data(slot, ..)
+            if indication_borrow.is_some_and(|(target, _)| target == *slot)) {
+            self.mark_indication_borrow_attempt();
+        }
         // An unwinding host writer is also an uncertain publication. Leave the
         // guard set unless it returns one of the explicit known outcomes.
         self.quarantined = true;
@@ -9290,6 +10773,8 @@ impl Session {
 /* TX3_RETURN_END */
         #[cfg(feature = "sunfish-ipa-init-tx-trace")]
         let init_writer = init_target.and(self.intent_ack_clock).map(|clock| clock());
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment"))]
+        let indication_writer = indication_target.and(self.intent_ack_clock).map(|clock| clock());
         #[cfg(feature = "sunfish-ipa-registration-tx-trace")]
         let registration_writer = registration_target.and(self.intent_ack_clock).map(|clock| clock());
         #[cfg(feature = "sunfish-ipa-registration-tx-turn")]
@@ -9417,7 +10902,113 @@ impl Session {
         #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
         if let Some(choice)=ordinary_credit{self.begin_tx4_ordinary_credit(choice);}
 /* TX4_ORDINARY_CREDIT_END */
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let elf_turn = elf_turn.or(tx3_loan);
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let attempted_elf = elf_turn.filter(|(_,_,selection)| match (selection,&commit) {
+            (ElfSelection::Return(i),Commit::Done(j)) => i == j,
+            (ElfSelection::Resume(i,r),Commit::Data(j,s,52)) => i == j && r == s,
+            _ => false,
+        });
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some((slot,bit,_)) = attempted_elf {
+            if is_follow { self.elf_follow = None; }
+            // Spend on the actual callback even if the FIFO refuses the write.
+            if let Some(turn) = self.transmit[slot].elf_turn.as_mut() { turn.used |= bit; }
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        let locator_attempt = locator_credit.is_some_and(|(i,r)|
+            matches!(&commit,Commit::Data(j,s,52) if i==*j && r==*s));
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if locator_attempt {
+            // Spend the separate pre-ELF attempt even if the callback blocks.
+            // A later conversion still has its own ordinary post-ELF checks.
+            self.locator_precredit_spent = true;
+            self.observe_conversion_exit(5);
+            self.registry_converted_grant = None;
+            self.registry_window.early.returns.pilot[2] = 1;
+            if let Some((i, _)) = locator_credit {
+                self.registry_window.early.returns.peer_checks[4] = word(&self.transmit[i].bytes, 28) as u8;
+            }
+        }
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        let pair=reserve.and_then(|(_,step)|match step {
+            ElfRxStep::Plain(slot)=>Some((slot,false,self.elf_plain.phase)),
+            ElfRxStep::Fresh(slot)=>Some((slot,true,self.elf_plain.phase)),
+            _=>None,
+        });
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        let reserve=reserve.filter(|_|pair.is_none());
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if let Some((_,fresh,_))=pair {
+            // An attempt spends the remaining budget until a matching success.
+            self.elf_plain.phase=4;
+            self.registry_window.early.returns.pair_io[if fresh {2}else{0}]+=1;
+        }
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        let reserve_next=reserve.map_or(4,|(i,_)| self.transmit[i].elf_rx_reserve+1);
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if let Some((i,step))=reserve {
+            // Spend before calling the existing checked writer, even if it
+            // blocks or unwinds. Only the success path can restore a turn.
+            if self.transmit[i].elf_rx_reserve==2 && matches!(step,ElfRxStep::Advertise(_)) {
+                self.transmit[i].elf_refills+=1;
+            }
+            self.transmit[i].elf_rx_reserve=4;
+            let n=if matches!(step,ElfRxStep::Advertise(_)){0}else{3};
+            self.registry_window.early.returns.reserve[n]+=1;
+        }
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        let refill_yield=self.intent_ack_yield;
         let result = writer(&record[..size]);
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if result.is_ok() && let Some((slot,fresh,phase))=pair {
+            let z=&mut self.registry_window.early.returns;
+            let budget=&mut self.elf_plain;
+            let n=usize::from(phase/2);
+            let id=self.receive[slot].id;
+            match (&commit,fresh) {
+                (Commit::Done(j),false) if *j==slot && reuse.is_none() => {
+                    budget.phase=phase+1;
+                    budget.slot=slot as u8;
+                    budget.next_id=self.next_local_intent;
+                    z.pair_io[1]+=1;
+                    z.pair_old[n]=id.min(0xffff) as u16;
+                }
+                (Commit::Advertise(j),true) if *j==slot && id==budget.next_id => {
+                    budget.phase=phase+1;
+                    z.pair_io[3]+=1;
+                    z.pair_new[n]=id.min(0xffff);
+                }
+                _=>{}
+            }
+        }
+        #[cfg(feature="sunfish-registry-grant-headers")]
+        if result.is_ok() && let Some((i,step))=reserve {
+            let count=&mut self.registry_window.early.returns.reserve;
+            match (step,&commit) {
+                (ElfRxStep::Advertise(slot),Commit::Advertise(j)) if slot==*j => {
+                    count[1]+=1;
+                    let ordinal=usize::from(count[1]-1);
+                    if let Some(w)=self.registry_window.early.returns.refill.get_mut(ordinal) {
+                        *w=self.receive[slot].id.min(0xffff);
+                    }
+                    self.transmit[i].elf_rx_reserve=1;
+                }
+                (ElfRxStep::Return(slot),Commit::Done(j)) if slot==*j && reuse.is_some() => {
+                    count[4]+=1;
+                    self.transmit[i].elf_rx_reserve=reserve_next;
+                }
+                _=>{}
+            }
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if locator_attempt {
+            let trace = &mut self.registry_window.early.returns;
+            trace.pilot[3] = u8::from(result.is_ok());
+            trace.pilot[4] = u8::from(matches!(result, Err(WriteError::WouldBlock)));
+            trace.pilot_at = self.intent_ack_clock.map(|now| now());
+        }
 /* TX4_ORDINARY_CREDIT_BEGIN */
         #[cfg(feature="sunfish-tx4-ordinary-credit-turn")]
         if let Some((target,_,_))=ordinary_credit{self.finish_tx4_ordinary_credit(target,result);}
@@ -9488,8 +11079,12 @@ impl Session {
         if ordinary && let Some(oack) = self.reserved_oack.as_mut() && oack.retry_state == 2 {
             let category = match &commit {
                 Commit::Advertise(_) => 0,
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                Commit::BurstAdvertise(_) => 0,
                 Commit::IntentAck => 1,
                 Commit::Done(_) => 2,
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                Commit::BurstDone(_) => 2,
                 Commit::Data(index, _, _) if matches!(self.transmit[*index].kind, TxKind::Resume) => 3,
                 Commit::Data(..) => 4,
             };
@@ -9509,6 +11104,10 @@ impl Session {
         {
             let turn = match commit {
                 Commit::Advertise(_) => 1,
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                Commit::BurstAdvertise(_) => 1,
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                Commit::BurstDone(_) => 3,
                 Commit::IntentAck => 2,
                 Commit::Done(index) => {
                     if self.ipa_registration_trace().is_some_and(|trace|
@@ -9534,8 +11133,12 @@ impl Session {
         #[cfg(any(feature = "sunfish-wlan-elf-oack-queue-trace", feature = "sunfish-ipa-init-tx-trace"))]
         let choice = match &commit {
             Commit::Advertise(_) => PublishSelection::Advertisement,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            Commit::BurstAdvertise(_) => PublishSelection::Advertisement,
             Commit::IntentAck => PublishSelection::IntentAck,
             Commit::Done(_) => PublishSelection::ReceiveDone,
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            Commit::BurstDone(_) => PublishSelection::ReceiveDone,
             Commit::Data(index, ..) => PublishSelection::Data(*index),
         };
         #[cfg(feature = "sunfish-ipa-registration-tx-trace")]
@@ -9546,6 +11149,58 @@ impl Session {
         #[cfg(feature = "sunfish-ipa-init-tx-trace")]
         if let Some(target) = init_target {
             self.observe_ipa_init_writer(target, &choice, init_writer, result);
+        }
+        #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment"))]
+        if let Some(target) = indication_target {
+            self.observe_indication_write(target, &choice, indication_writer, result);
+        }
+        #[cfg(feature = "sunfish-wlan-elf-publish-trace")]
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some(slot) = self.pending_elf_credit() {
+            let kind = match &commit {
+                Commit::Advertise(_) => 0,
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                Commit::BurstAdvertise(_) => 0,
+                Commit::IntentAck => 1,
+                Commit::Done(_) => 2,
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                Commit::BurstDone(_) => 2,
+                Commit::Data(i, ..) if *i == slot => 6,
+                Commit::Data(i, ..) if matches!(self.transmit[*i].kind, TxKind::Resume) => 3,
+                Commit::Data(..) => 4,
+            };
+            let w = &mut self.registry_window.early;
+            if kind == 3 && result.is_ok() && w.first_other.is_none()
+                && let Commit::Data(i,_,_) = &commit {
+                let tx = &self.transmit[*i];
+                w.first_other = Some([word(&tx.bytes,12),word(&tx.bytes,28),*i as u32]);
+            }
+            if is_follow && let Some((backing, _)) = loan_grant
+                && let Some((target,4,_)) = attempted_elf && target == slot {
+                w.follow[3] = backing;
+                w.follow[4] = match result { Ok(())=>1, Err(WriteError::WouldBlock)=>2,
+                    Err(WriteError::Uncertain)=>3 };
+                w.follow_pass = w.last;
+            } else if let Some((target,bit,_)) = attempted_elf && target == slot && tx3_loan.is_some() {
+                w.tx3_loan = [bit.into(), match result { Ok(())=>1, Err(WriteError::WouldBlock)=>2,
+                    Err(WriteError::Uncertain)=>3 }];
+                w.tx3_loan_pass = w.last;
+            }
+            if let Some((target,bit,_)) = attempted_elf && target == slot {
+                w.priority_attempts |= bit;
+                if w.priority_first.is_none() { w.priority_first = w.last; }
+                match result {
+                    Ok(()) => w.priority_commits |= bit,
+                    Err(WriteError::WouldBlock) => w.priority_blocks |= bit,
+                    Err(WriteError::Uncertain) => {}
+                }
+            }
+            if result.is_ok() && matches!(&commit, Commit::Done(i)
+                if self.transmit[slot].elf_turn.is_some_and(|t| t.intent == self.receive[*i].id))
+            {
+                w.request_return = self.intent_ack_clock.map(|now| now());
+            }
+            self.early_write(kind, result);
         }
         #[cfg(feature = "sunfish-wlan-elf-publish-trace")]
         if !matches!(result, Err(WriteError::Uncertain)) {
@@ -9568,8 +11223,47 @@ impl Session {
                 self.observe_pending_ack(event);
             }
         }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if self.registry_window.early.tx3.is_some() && self.elf_host_credit.is_none() {
+            let trace = &mut self.registry_window.early.returns;
+            if matches!(result, Err(WriteError::WouldBlock)) {
+                trace.blocked = trace.blocked.saturating_add(1);
+            }
+            if result.is_ok() {
+                let kind = match &commit {
+                    Commit::Advertise(_) => Some(0),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstAdvertise(_) => Some(0),
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    Commit::BurstDone(_) => Some(5),
+                    Commit::IntentAck => Some(1),
+                    Commit::Done(i) if self.receive[*i].locator_ad == 0 => Some(2),
+                    Commit::Done(_) if reuse.is_none() => Some(3),
+                    Commit::Done(i) if self.receive[*i].announcement_reuse => Some(4),
+                    Commit::Done(_) => Some(5),
+                    _ => None,
+                };
+                if let Some(k) = kind { trace.writes[k] = trace.writes[k].saturating_add(1); }
+            }
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if self.locator_pending.is_some() && matches!(commit,Commit::IntentAck)
+            && matches!(result, Err(WriteError::WouldBlock)) {
+            let t=&mut self.registry_window.early.returns;
+            t.waits=t.waits.saturating_add(1);
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if self.full_locator_pending.is_some() && matches!(commit, Commit::IntentAck)
+            && matches!(result, Err(WriteError::WouldBlock)) {
+            let t = &mut self.registry_window.early.returns.full;
+            t[4] = t[4].saturating_add(1);
+        }
         match result {
             Err(WriteError::WouldBlock) => {
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                if matches!(&commit, Commit::BurstAdvertise(_)) {
+                    self.note_post_ipa_burst_block();
+                }
                 #[cfg(feature = "sunfish-glink-tftp-fairness-experiment")]
                 self.note_tftp_writer_blocked();
                 self.quarantined = false;
@@ -9579,6 +11273,52 @@ impl Session {
                 return Err(Error::PublicationUncertain);
             }
             Ok(()) => self.quarantined = false,
+        }
+        // Written only after success. An entry veto cannot reach here and a
+        // failed predecessor never arms a continuation, even on normal retry.
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let (Some((first, request)), Some((slot, 2, ElfSelection::Resume(other, _)))) =
+            (loan_grant, attempted_elf)
+            && !is_follow && self.elf_follow.is_none()
+            && let Some(turn) = self.transmit[slot].elf_turn
+        {
+            let bytes = &self.transmit[other].bytes;
+            // Controlled trial for the TFTP credit seen on IMG_0157.
+            if word(bytes, 8) == self.config.local_node && word(bytes, 12) == 0x5000
+                && word(bytes, 24) == 0 && word(bytes, 28) == 0x22
+            {
+                self.elf_follow = Some(ElfFollow { first, tx3: request.intent,
+                    slot, elf: turn.intent, phase: FollowPhase::Advertise });
+                self.registry_window.early.follow[0] = first;
+            }
+        }
+        #[cfg(feature = "sunfish-registry-grant-headers")]
+        if let Some(follow) = self.elf_follow.as_mut() {
+            match &commit {
+                Commit::Advertise(index) if follow.phase == FollowPhase::Advertise
+                    && self.receive[*index].id == follow.first
+                    && self.intent_ack_backing == Some(follow.first)
+                    && self.intent_request_ack == Some(true) => {
+                    follow.phase = FollowPhase::Ack;
+                    self.registry_window.early.follow[1] = 1;
+                }
+                Commit::IntentAck if follow.phase != FollowPhase::Ready => {
+                    if follow.phase == FollowPhase::Ack && self.intent_ack_backing.is_none()
+                        && self.intent_request_ack == Some(true) {
+                        follow.phase = FollowPhase::Ready;
+                        self.registry_window.early.follow[2] = 1;
+                    } else {
+                        self.elf_follow = None;
+                    }
+                }
+                // Ordinary progress cancels the special opportunity too.
+                Commit::Data(index, _, _) if *index == follow.slot
+                    || matches!(self.transmit[*index].kind, TxKind::Reply { receive, .. }
+                        if self.receive[receive].id == follow.tx3) => {
+                    self.elf_follow = None;
+                }
+                _ => {}
+            }
         }
         #[cfg(feature = "sunfish-tftp-oack-credit-retry")]
         if let Some(oack) = self.reserved_oack.as_mut() {
@@ -9621,6 +11361,11 @@ impl Session {
         #[cfg(feature = "sunfish-wlan-registry-tx-turn")]
         {
             self.registry_turn_used = priority_registry.is_some();
+            #[cfg(feature = "sunfish-registry-grant-headers")]
+            if locator_attempt {
+                // The next turn remains the backing advertisement.
+                self.registry_turn_used = true;
+            }
             if let Some((slot, _)) = priority_registry {
                 self.transmit[slot].registry_publication.mask |= 1 << 7;
             }
@@ -9628,6 +11373,25 @@ impl Session {
         #[cfg(feature = "sunfish-wlan-intent-ack-turn")]
         { self.intent_ack_yield = matches!(&commit, Commit::IntentAck); }
         match commit {
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            Commit::BurstAdvertise(next) => {
+                let base = next - Self::POST_IPA_BURST_COUNT;
+                self.commit_post_ipa_burst_advertise(base, next);
+                if self.transmit.iter().any(|tx| matches!(tx.kind, TxKind::TftpReply { .. }) && tx.len != 0 && tx.sent < tx.len) {
+                    self.tftp_control_turn_due = true;
+                }
+            }
+            #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+            Commit::BurstDone(slot) => {
+                self.commit_post_ipa_burst_return(slot);
+                #[cfg(feature = "sunfish-glink-tx-fairness-experiment")]
+                {
+                    self.receive_done_since_data = true;
+                }
+                if self.transmit.iter().any(|tx| matches!(tx.kind, TxKind::TftpReply { .. }) && tx.len != 0 && tx.sent < tx.len) {
+                    self.tftp_control_turn_due = true;
+                }
+            }
             Commit::Advertise(index) => {
                 #[cfg(feature = "sunfish-registry-converted-grant-turn")]
                 if self.registry_converted_grant.is_some_and(|(backing, _)| backing == self.receive[index].id) {
@@ -9669,6 +11433,29 @@ impl Session {
                 self.follow_oack_slot_available(index, 1);
             },
             Commit::IntentAck => {
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                if self.intent_request_ack==Some(true) && self.intent_ack_backing.is_none()
+                    && self.intent_ack_reused.is_none()
+                    && let Some(tx)=self.transmit.iter_mut().find(|t|
+                        t.elf_rx_reserve==1 && t.elf_ready_credit_target && t.sent==0 && t.len==88)
+                {
+                    tx.elf_rx_reserve=2;
+                    self.registry_window.early.returns.reserve[2]+=1;
+                }
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                if self.full_locator_pending.take().is_some() {
+                    let t = &mut self.registry_window.early.returns.full;
+                    t[2] = t[2].saturating_add(1);
+                }
+                #[cfg(feature = "sunfish-registry-grant-headers")]
+                if let Some(grant)=self.locator_pending.take() {
+                    // The untouched reservation was never visible. Its ID is retired.
+                    let slot=&mut self.receive[grant.slot as usize];
+                    slot.state=RxState::Free;
+                    slot.id=0;
+                    let t=&mut self.registry_window.early.returns;
+                    t.acks=t.acks.saturating_add(1);
+                }
 /* ELF_SECOND_BEGIN */
                 #[cfg(feature="sunfish-elf-second-grant-return")]
                 self.commit_second_grant_ack();
@@ -9712,6 +11499,12 @@ impl Session {
                 { self.intent_ack_started = None; }
             },
             Commit::Done(index) => {
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                {
+                    let burst_reuse = self.is_post_ipa_burst_control_done(index);
+                    let burst_id = self.receive[index].id;
+                    self.complete_post_ipa_burst_attached_done(burst_id, burst_reuse);
+                }
 /* READY_HANDOFF_BEGIN */
                 #[cfg(feature="sunfish-registry-ready-handoffs")]
                 for tx in &mut self.transmit {
@@ -9773,6 +11566,8 @@ impl Session {
                 self.note_normal_elf_receive_done(index);
 /* ELF_NORMAL_END */
                 self.receive[index].done_pending = false;
+                #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                self.reclaim_non_registry_spare_before_early_release(index);
                 #[cfg(feature = "sunfish-glink-registry-early-release")]
                 if matches!(self.receive[index].state, RxState::Request | RxState::ReplyQueued)
                     && self.receive[index].context.is_some_and(|context| context.service == Service::ServiceRegistry)
@@ -9807,6 +11602,14 @@ impl Session {
                         receive
                     };
                     self.receive[index] = receive;
+                    #[cfg(feature = "sunfish-registry-grant-headers")]
+                    if let Some(grant) = full_grant {
+                        self.commit_full_locator_return(grant);
+                    }
+                    #[cfg(feature = "sunfish-registry-grant-headers")]
+                    if let Some(grant)=locator_grant {
+                        self.bind_locator_grant(grant);
+                    }
 /* ELF_DENIED_RETURN_BEGIN */
                     #[cfg(feature="sunfish-elf-denied-return-path")]
                     self.returned_elf_denied(&mut elf_denied_pending);
@@ -9840,6 +11643,7 @@ impl Session {
                     #[cfg(feature = "sunfish-glink-retry-full-intent")]
                     if self.retry_full_intent && self.intent_request_ack == Some(false)
                         && self.receive[index].state == RxState::Free
+                        && self.can_offer_fresh_receive()
                         && self.next_local_intent.checked_add(1).is_some()
                     {
                         let id = self.offer_receive(generation)?;
@@ -10068,11 +11872,32 @@ impl Session {
                     #[cfg(feature = "sunfish-wlan-elf-host-credit-trace")]
                     if let Some(credit) = self.elf_host_credit.as_mut() {
                         if credit.resume_slot == Some(index) {
+                            #[cfg(feature = "sunfish-registry-grant-headers")]
+                            { credit.published_at = self.intent_ack_clock.map(|now| now()); }
                             credit.remote_intent = Some(self.remote[remote].unwrap().id);
                         }
                         if let TxKind::Reply { receive, .. } = self.transmit[index].kind
                             && self.receive[receive].id == credit.request.intent
                         {
+                            #[cfg(feature="sunfish-registry-grant-headers")]
+                            if credit.before_reply.is_none() && self.transmit[index].elf_rx_reserve!=0 {
+                                let z=&mut self.registry_window.early.returns;
+                                let tx=&self.transmit[index];
+                                z.refill_end=0x80000000 | self.intent_ack_backing.unwrap_or(0).min(0xffff)
+                                    | u32::from(self.intent_request_ack.is_some())<<16
+                                    | u32::from(self.intent_request_ack==Some(true))<<17
+                                    | u32::from(refill_yield)<<18
+                                    | u32::from(converted_slot==Some(index))<<19
+                                    | u32::from(tx.elf_rx_reserve)<<20 | u32::from(tx.elf_refills)<<24;
+                                for (slot,r) in self.receive[..RX_SLOTS].iter().enumerate() {
+                                    let control=r.state==RxState::Control && r.done_pending;
+                                    let reusable=control && r.announcement_reuse && r.context.is_none()
+                                        && r.ticket.is_none() && r.fragments==1 && r.remaining==0 && r.used==52;
+                                    z.refill_masks |= (u32::from(control) | u32::from(reusable)<<8
+                                        | u32::from(r.state==RxState::Advertising)<<16
+                                        | u32::from(r.done_pending)<<24)<<slot;
+                                }
+                            }
                             credit.before_reply = Some([credit.remote_intent.is_some(), credit.completed]);
                         }
                     }
@@ -10085,6 +11910,8 @@ impl Session {
                     }
                     #[cfg(feature = "sunfish-ipa-ignore-init-response-reference")]
                     self.note_linux_ipa_indication_published(index);
+                    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+                    self.note_post_ipa_burst_driver_commit(index);
                     if let TxKind::Control(token) = self.transmit[index].kind {
                         self.control.published(token);
                         #[cfg(feature = "sunfish-ipa-wrq-ready-fifo")]
@@ -10197,8 +12024,15 @@ impl Session {
     }
 
     fn next_transmit_in_order<const N: usize>(&self, order: [u8; N]) -> Option<(usize, usize)> {
+        // The modem's GLINK core tracks one current read intent per channel
+        // (glink_core_intent.c asserts on a continuation after another packet
+        // started). Once a TFTP reply has begun, no other DATA packet may start
+        // until its last fragment is written.
+        let started_tftp = self.transmit.iter().position(|tx| tx.len != 0 && tx.sent != 0 && tx.sent < tx.len
+            && matches!(tx.kind, TxKind::TftpReply { .. }));
         for class in order {
             for (index, tx) in self.transmit.iter().enumerate() {
+                if started_tftp.is_some_and(|started| started != index) { continue; }
                 let credit = matches!(tx.kind, TxKind::Resume);
                 if tx.len == 0 || tx.sent == tx.len || match class {
                     1 => !credit,
@@ -10470,7 +12304,7 @@ impl Session {
         }
         #[cfg(feature = "sunfish-glink-intent-request-experiment")]
         if matches!(self.outbound_intent_request, OutboundIntentRequest::Waiting { .. })
-            && !matches!(tx.kind, TxKind::Resume) {
+            && !matches!(tx.kind, TxKind::Resume) && tx.sent == 0 {
             return None;
         }
         #[cfg(feature = "sunfish-qrtr-rmtfs-flow-experiment")]
@@ -10513,3 +12347,446 @@ impl Session {
 #[cfg(feature="sunfish-elf-second-grant-return")]
 #[path="qcom_elf_second_grant.rs"]pub(crate) mod elf_second_grant;
 /* ELF_SECOND_END */
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[path = "passive_ingress.rs"]
+mod ingress;
+
+// A live routing check for the service boundary. The normal reply queue
+// independently validates the route, ownership, flow and available space.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    pub(crate) fn locator_tx4_after_three(&self, waiting: &RequestHandle) -> bool {
+        if self.quarantined {
+            return false;
+        }
+        let peer = Address { node: 0, port: 9 };
+        let local = Address {
+            node: 1,
+            port: crate::qcom_servreg::LOCAL_PORT,
+        };
+        self.transmit.iter().any(|tx| {
+            let TxKind::Reply { receive, route, .. } = tx.kind else {
+                return false;
+            };
+            if tx.len == 0
+                || route.transaction != 3
+                || route.service != Service::ServiceRegistry
+                || route.source != local
+                || route.destination != peer
+            {
+                return false;
+            }
+            let Some(rx) = self.receive.get(receive) else {
+                return false;
+            };
+            if rx.state != RxState::ReplyQueued || rx.done_pending {
+                return false;
+            }
+            let older = RequestHandle {
+                owner: self.owner,
+                generation: self.generation,
+                intent: rx.id,
+            };
+            self.registry_handoff_pair(&older, waiting) == Some((3, 4, peer, true))
+        })
+    }
+}
+
+// A bounded deferral of the original ELF response. The only records that
+// can replace it are a checked, already reserved advertisement and ordinary
+// RX_DONE_W_REUSE records. Never manufacture a receive intent or a receipt.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy)]
+enum ElfRxStep {
+    Plain(usize),
+    Fresh(usize),
+    Advertise(usize),
+    Return(usize),
+}
+
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn elf_reserve_step(&self, i: usize, backing: Option<usize>, ready: bool) -> Option<ElfRxStep> {
+        let tx = &self.transmit[i];
+        if !tx.elf_ready_credit_target
+            || !tx.elf_ready_credit_committed
+            || !tx.registry_return_turn_due
+            || !tx.registry_credit_turn_used
+            || tx.registry_grant_turn_used
+            || tx.sent != 0
+            || tx.len != 88
+            || tx.remote_slot.is_some()
+            || self.quarantined
+            || !self.control.started()
+            || self.intent_ack_reused.is_some()
+            || self.retry_full_intent
+            || self.locator_pending.is_some()
+            || self.full_locator_pending.is_some()
+            || self.registry_converted_grant.is_some()
+        {
+            return None;
+        }
+        let TxKind::Reply { receive, route, .. } = tx.kind else {
+            return None;
+        };
+        let own = &self.receive[receive];
+        if route.service != Service::ServiceRegistry
+            || route.transaction != 5
+            || route.source.port != crate::qcom_servreg::LOCAL_PORT
+            || route.destination != (Address { node: 0, port: 9 })
+            || own.state != RxState::ReplyQueued
+            || own.done_pending
+            || own.ticket.is_none()
+        {
+            return None;
+        }
+        let pool = &self.receive[..RX_SLOTS];
+        match tx.elf_rx_reserve {
+            0 => {
+                // The credit has committed, and the very next normal grant
+                // would otherwise be displaced by an ELF priority turn.
+                let slot = backing?;
+                if !ready
+                    || self.intent_request_ack != Some(true)
+                    || self.intent_ack_yield
+                    || slot >= RX_SLOTS
+                    || pool[slot].state != RxState::Advertising
+                    || self.intent_ack_backing != Some(pool[slot].id)
+                    || pool
+                        .iter()
+                        .any(|r| matches!(r.state, RxState::Available | RxState::Free))
+                    || !pool
+                        .iter()
+                        .any(|r| r.state == RxState::Control && r.done_pending)
+                {
+                    return None;
+                }
+                Some(ElfRxStep::Advertise(slot))
+            }
+            2 | 3 => {
+                // Only after the positive ACK committed. Never search past
+                // the first pending return or promote a non-reusable record.
+                if self.intent_request_ack.is_some()
+                    || backing.is_some()
+                    || pool
+                        .iter()
+                        .filter(|r| r.state == RxState::Available)
+                        .count()
+                        >= 2
+                {
+                    return None;
+                }
+                let slot = pool.iter().position(|r| r.done_pending)?;
+                let r = &pool[slot];
+                (r.state == RxState::Control
+                    && r.announcement_reuse
+                    && r.context.is_none()
+                    && r.ticket.is_none()
+                    && r.fragments == 1
+                    && r.remaining == 0
+                    && r.used == 52
+                    && self.next_local_intent.checked_add(1).is_some())
+                .then_some(ElfRxStep::Return(slot))
+            }
+            _ => None,
+        }
+    }
+}
+
+// Spend at most three additional already-backed grants on this precise ELF
+// turn. Every attempt uses the normal checked writer and spends its budget
+// before the callback. Only a committed positive ACK can reopen this path.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn elf_refill_step(
+        &self,
+        i: usize,
+        backing: Option<usize>,
+        converted: bool,
+        ready: bool,
+    ) -> Option<ElfRxStep> {
+        let tx = &self.transmit[i];
+        if !tx.elf_ready_credit_target
+            || !tx.elf_ready_credit_committed
+            || !tx.registry_return_turn_due
+            || !tx.registry_credit_turn_used
+            || tx.registry_grant_turn_used
+            || tx.sent != 0
+            || tx.len != 88
+            || tx.remote_slot.is_some()
+            || self.quarantined
+            || !self.control.started()
+            || self.intent_ack_reused.is_some()
+            || self.retry_full_intent
+            || self.locator_pending.is_some()
+            || self.full_locator_pending.is_some()
+            || tx.elf_rx_reserve != 2
+            || tx.elf_refills >= 3
+        {
+            return None;
+        }
+        let TxKind::Reply { receive, route, .. } = tx.kind else {
+            return None;
+        };
+        let own = &self.receive[receive];
+        if route.service != Service::ServiceRegistry
+            || route.transaction != 5
+            || route.source.port != crate::qcom_servreg::LOCAL_PORT
+            || route.destination != (Address { node: 0, port: 9 })
+            || own.state != RxState::ReplyQueued
+            || own.done_pending
+            || own.ticket.is_none()
+        {
+            return None;
+        }
+        let pool = &self.receive[..RX_SLOTS];
+        let slot = backing?;
+        if self.intent_request_ack != Some(true)
+            || self.intent_ack_yield
+            || slot >= RX_SLOTS
+            || pool[slot].state != RxState::Advertising
+            || self.intent_ack_backing != Some(pool[slot].id)
+            || pool
+                .iter()
+                .any(|r| matches!(r.state, RxState::Available | RxState::Free))
+            || !pool
+                .iter()
+                .any(|r| r.state == RxState::Control && r.done_pending)
+        {
+            return None;
+        }
+        match self.registry_converted_grant {
+            Some((id, request))
+                if converted
+                    && id == pool[slot].id
+                    && request
+                        == (RequestHandle {
+                            owner: self.owner,
+                            generation: self.generation,
+                            intent: own.id,
+                        }) => {}
+            None if ready => {}
+            _ => return None,
+        }
+        Some(ElfRxStep::Advertise(slot))
+    }
+}
+
+// Session-local, bound to the first tracked ELF request, cleared on reset.
+// Phases 0 and 2 select a return, 1 and 3 its fresh offer, 4 is terminal.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct ElfPairBudget {
+    next_id: u32,
+    slot: u8,
+    phase: u8,
+}
+
+// Lend at most two ordinary control returns and their fresh advertisements.
+// No ID is granted here. The normal receive target logic stages the next
+// advertisement, which must match the exact slot and next ID of the return.
+#[cfg(feature = "sunfish-registry-grant-headers")]
+impl Session {
+    #[inline(never)]
+    fn elf_pair_step(&self, i: usize, backing: Option<usize>) -> Option<ElfRxStep> {
+        let tx = &self.transmit[i];
+        let budget = &self.elf_plain;
+        if !tx.elf_ready_credit_target
+            || !tx.elf_ready_credit_committed
+            || !tx.registry_return_turn_due
+            || !tx.registry_credit_turn_used
+            || tx.registry_grant_turn_used
+            || tx.sent != 0
+            || tx.len != 88
+            || tx.remote_slot.is_some()
+            || tx.elf_rx_reserve != 2
+            || tx.elf_refills != 3
+            || budget.phase >= 4
+            || self.quarantined
+            || !self.control.started()
+            || self.elf_host_credit.is_none()
+            || self.intent_request_ack.is_some()
+            || self.intent_ack_backing.is_some()
+            || backing.is_some()
+            || self.intent_ack_reused.is_some()
+            || self.retry_full_intent
+            || self.registry_converted_grant.is_some()
+            || self.full_locator_pending.is_some()
+            || self.locator_pending.is_some()
+        {
+            return None;
+        }
+        let TxKind::Reply { receive, route, .. } = tx.kind else {
+            return None;
+        };
+        let own = &self.receive[receive];
+        if route.service != Service::ServiceRegistry
+            || route.transaction != 5
+            || route.source.port != crate::qcom_servreg::LOCAL_PORT
+            || route.destination != (Address { node: 0, port: 9 })
+            || own.state != RxState::ReplyQueued
+            || own.done_pending
+            || own.ticket.is_none()
+        {
+            return None;
+        }
+        let credit = self.elf_host_credit.as_ref()?;
+        if credit.request
+            != (RequestHandle {
+                owner: self.owner,
+                generation: self.generation,
+                intent: own.id,
+            })
+            || credit.before_reply.is_some()
+            || !credit.requested
+        {
+            return None;
+        }
+        let pool = &self.receive[..RX_SLOTS];
+        if pool
+            .iter()
+            .any(|r| matches!(r.state, RxState::Free | RxState::Assembling))
+        {
+            return None;
+        }
+        let available = pool
+            .iter()
+            .filter(|r| r.state == RxState::Available)
+            .count();
+        if available >= 2 || available >= self.receive_target() {
+            return None;
+        }
+        let ad = pool.iter().position(|r| r.state == RxState::Advertising);
+        if budget.phase % 2 == 1 {
+            let slot = ad?;
+            let rx = &pool[slot];
+            return (slot == usize::from(budget.slot)
+                && rx.id == budget.next_id
+                && rx.id.checked_add(1) == Some(self.next_local_intent)
+                && !rx.done_pending
+                && rx.context.is_none()
+                && rx.ticket.is_none()
+                && rx.used == 0
+                && rx.fragments == 0
+                && rx.remaining == 0)
+                .then_some(ElfRxStep::Fresh(slot));
+        }
+        if ad.is_some()
+            || (budget.phase == 0 && (available != 0 || !self.intent_ack_yield))
+            || self.next_local_intent.checked_add(1).is_none()
+        {
+            return None;
+        }
+        // Do not skip an earlier pending owner or return a retained datagram.
+        let slot = pool.iter().position(|rx| rx.done_pending)?;
+        let rx = &pool[slot];
+        (rx.state == RxState::Control
+            && !rx.announcement_reuse
+            && rx.context.is_none()
+            && rx.ticket.is_none()
+            && rx.fragments == 1
+            && rx.remaining == 0
+            && rx.used >= 32)
+            .then_some(ElfRxStep::Plain(slot))
+    }
+}
+
+#[cfg(test)]
+#[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+mod first_ipa_burst_reserve_tests {
+    use super::*;
+
+    const BASE: u32 = 0x31;
+
+    fn session_with_free_slots(free: usize) -> Session {
+        let config = Config {
+            local_node: 1,
+            peer_node: 0,
+            local_channel: 1,
+            remote_channel: 2,
+        };
+        let mut session = Session::new(config, 1).unwrap();
+        session.enable_linux_ipa(1, 0x4001).unwrap();
+        session.commit_post_ipa_burst_advertise(BASE, BASE + Session::POST_IPA_BURST_COUNT);
+        for (index, slot) in session.receive[..RX_SLOTS - free].iter_mut().enumerate() {
+            slot.id = index as u32 + 1;
+            slot.state = if index == 0 { RxState::ReplyQueued } else { RxState::Control };
+        }
+        session
+    }
+
+    #[test]
+    fn routine_refill_preserves_space_for_consecutive_burst_packets() {
+        let mut session = session_with_free_slots(1);
+        let next = session.next_local_intent;
+        session.maintain_receives(1).unwrap();
+        assert_eq!(session.next_local_intent, next);
+        assert!(session.receive[RX_SLOTS - 1].state == RxState::Free);
+
+        session.admit_post_ipa_burst_rx(9, BASE, 32, 0).unwrap();
+        assert_eq!(session.receive[RX_SLOTS - 1].id, BASE);
+        assert_eq!(session.post_ipa_burst_trace().unwrap().rx_packets, 1);
+
+        // Model the first control record becoming pending for RX_DONE.
+        let slot = RX_SLOTS - 1;
+        session.receive[slot].state = RxState::Control;
+        session.receive[slot].done_pending = true;
+        session.detach_post_ipa_burst_control(slot);
+        assert_eq!(session.post_ipa_burst_trace().unwrap().pending_count, 1);
+        session.maintain_receives(1).unwrap();
+        assert_eq!(session.next_local_intent, next);
+        assert!(session.receive[slot].state == RxState::Free);
+        session.admit_post_ipa_burst_rx(9, BASE + 1, 32, 0).unwrap();
+        assert_eq!(session.receive[slot].id, BASE + 1);
+        assert_eq!(session.post_ipa_burst_trace().unwrap().rx_packets, 2);
+
+        session.receive[0] = Receive::empty();
+        session.receive[1] = Receive::empty();
+        session.maintain_receives(1).unwrap();
+        assert!(session.receive[0].state == RxState::Advertising);
+        assert_eq!(session.receive[0].id, next);
+        assert!(session.receive[1].state == RxState::Free);
+    }
+
+    #[test]
+    fn fresh_peer_grant_cannot_take_first_burst_slot() {
+        let mut session = session_with_free_slots(1);
+        let next = session.next_local_intent;
+        let mut request = [0; 8];
+        glink_header(&mut request, 7, session.config.remote_channel, 108);
+        assert!(matches!(session.ingest(1, &request),
+            Ok(Event::ReceiveIntentRequest { granted: false })));
+        assert_eq!(session.intent_request_ack, Some(false));
+        assert_eq!(session.next_local_intent, next);
+        assert_eq!(session.offer_receive(1), Err(Error::WouldBlock));
+        assert!(session.receive[RX_SLOTS - 1].state == RxState::Free);
+        session.admit_post_ipa_burst_rx(9, BASE, 32, 0).unwrap();
+        assert_eq!(session.receive[RX_SLOTS - 1].id, BASE);
+        session.receive[0] = Receive::empty();
+        assert_eq!(session.offer_receive(1), Err(Error::WouldBlock));
+        session.receive[1] = Receive::empty();
+        assert_eq!(session.offer_receive(1), Ok(next));
+
+        let mut session = session_with_free_slots(2);
+        assert!(matches!(session.ingest(1, &request),
+            Ok(Event::ReceiveIntentRequest { granted: true })));
+        assert!(session.receive[RX_SLOTS - 2].state == RxState::Advertising);
+        assert!(session.receive[RX_SLOTS - 1].state == RxState::Free);
+    }
+
+    #[test]
+    fn routine_refill_can_use_extra_space_before_the_burst() {
+        let mut session = session_with_free_slots(2);
+        session.maintain_receives(1).unwrap();
+        assert!(session.receive[RX_SLOTS - 2].state == RxState::Advertising);
+        assert!(session.receive[RX_SLOTS - 1].state == RxState::Free);
+    }
+}
+
+#[cfg(feature = "sunfish-wlan-elf-timing")]
+#[path = "qcom_wlan_data_receipt.rs"]
+pub mod wlan_receipt;

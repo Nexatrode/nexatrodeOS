@@ -4,6 +4,7 @@ fn retry_owner_setup(clock:bool)->LoRig{
  retry_owner_setup_rig(LoRig::new(),clock)
 }
 fn retry_owner_setup_rig(mut r:LoRig,clock:bool)->LoRig{
+ qcom_modem_owner::test_disable_elf_first();
  use core::sync::atomic::{AtomicU64,Ordering::Relaxed};static CLOCK:AtomicU64=AtomicU64::new(1000);
  let _ipa=r.next();r.hold_host=true;if clock{r.owner.set_rmtfs_event_clock(||CLOCK.fetch_add(1,Relaxed));}
  let query=|txn,name:&[u8]|lo_packet(1,9,qcom_servreg::LOCAL_PORT,true,&lo_message(0,0x21,txn,&[(1,name),(0x10,&0u32.to_le_bytes())]));
@@ -66,3 +67,59 @@ fn elf_retry_owner_registry_clock_unwind_preserves_stopped(){
 
 #[cfg(feature="sunfish-registry-ready-handoffs")]
 mod ready_handoff_cases {use super::*;include!("sunfish_ready_handoff_owner_cases.rs");}
+
+#[test]
+fn elf_first_reply_is_published_before_older_tms_servreg(){
+ let mut r=LoRig::new();let _ipa=r.next();r.hold_host=true;
+ let query=|txn,name:&[u8]|lo_packet(1,9,qcom_servreg::LOCAL_PORT,true,&lo_message(0,0x21,txn,&[(1,name),(0x10,&0u32.to_le_bytes())]));
+ let txn=|p:&[u8]|u16::from_le_bytes([p[33],p[34]]);
+ r.input(&query(3,b"avs/audio")).unwrap();assert_eq!(r.held_host.len(),1);
+ r.enqueue(&query(4,b"tms/servreg"));r.enqueue(&query(5,b"kernel/elf_loader"));r.owner.notified(8,&mut r.irqs).unwrap();r.drain();
+ let mut order=Vec::new();
+ for _ in 0..8{
+  while let Some(reply)=(!r.held_host.is_empty()).then(||r.held_host.remove(0)){
+   order.push(txn(&reply.1));r.peer.push(&control(6,2,reply.0));r.owner.notified(8,&mut r.irqs).unwrap();r.drain();
+  }
+  if order.len()==3{break;}
+  let _=r.owner.dispatch_service_registry_step(&mut r.irqs);r.owner.notified(8,&mut r.irqs).unwrap();r.drain();
+ }
+ assert_eq!(order,[3,5,4],"ELF reply follows avs/audio ahead of the older tms/servreg");
+ assert!(r.owner.service_registry_trace().elf_exchange.unwrap().qmi_matches_reference);
+ assert!(r.owner.error().is_none());
+}
+
+
+#[cfg(feature="sunfish-wlan-registry-txn4-timing")]
+static HOLD_NOW:core::sync::atomic::AtomicU64=core::sync::atomic::AtomicU64::new(0);
+#[cfg(feature="sunfish-wlan-registry-txn4-timing")]
+#[test]
+fn tms_servreg_waits_for_a_later_elf_lookup_then_falls_back_after_the_hold(){
+ use core::sync::atomic::Ordering::Relaxed;
+ let query=|txn,name:&[u8]|lo_packet(1,9,qcom_servreg::LOCAL_PORT,true,&lo_message(0,0x21,txn,&[(1,name),(0x10,&0u32.to_le_bytes())]));
+ let txn=|p:&[u8]|u16::from_le_bytes([p[33],p[34]]);
+ let run=|elf:bool|{
+  HOLD_NOW.store(1_000,Relaxed);
+  let mut r=LoRig::new();let _ipa=r.next();r.hold_host=true;r.owner.set_rmtfs_event_clock(||HOLD_NOW.load(Relaxed));
+  r.input(&query(3,b"avs/audio")).unwrap();assert_eq!(r.held_host.len(),1);
+  r.enqueue(&query(4,b"tms/servreg"));r.owner.notified(8,&mut r.irqs).unwrap();r.drain();
+  let mut order=Vec::new();
+  let mut pump=|r:&mut LoRig,order:&mut Vec<u16>|for _ in 0..8{
+   while let Some(reply)=(!r.held_host.is_empty()).then(||r.held_host.remove(0)){
+    order.push(txn(&reply.1));r.peer.push(&control(6,2,reply.0));r.owner.notified(8,&mut r.irqs).unwrap();r.drain();
+   }
+   let _=r.owner.dispatch_service_registry_step(&mut r.irqs);r.owner.notified(8,&mut r.irqs).unwrap();r.drain();
+  };
+  pump(&mut r,&mut order);
+  assert_eq!(order,[3],"tms/servreg is held while the ELF lookup is expected");
+  if elf{
+   HOLD_NOW.store(4_000_000,Relaxed);r.enqueue(&query(5,b"kernel/elf_loader"));r.owner.notified(8,&mut r.irqs).unwrap();r.drain();
+  }else{
+   HOLD_NOW.store(15_361_001,Relaxed);
+  }
+  pump(&mut r,&mut order);
+  assert!(r.owner.error().is_none());
+  order
+ };
+ assert_eq!(run(true),[3,5,4]);
+ assert_eq!(run(false),[3,4]);
+}

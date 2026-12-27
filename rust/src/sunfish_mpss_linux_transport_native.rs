@@ -67,6 +67,8 @@ pub struct Retained<'memory, F: FnMut(usize) -> Result<(), domain::Error>> {
     #[cfg(feature="sunfish-wrq-domain-costs")]
     validation_parts:[[fifo::DomainEdges;2];3],
     auth: Option<ManuallyDrop<AuthReturned>>,
+    #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+    wlan_stage_enabled: bool,
     failed: bool,
     diagnostic: u32,
     #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
@@ -117,6 +119,8 @@ pub fn start_live<'m, F: FnMut(usize) -> Result<(), domain::Error>>(
             #[cfg(feature = "sunfish-wrq-validation-path")] validation_count:0,
             #[cfg(feature="sunfish-wrq-domain-costs")] validation_parts:[[fifo::DomainEdges::default();2];3],
             auth: Some(ManuallyDrop::new(auth)),
+    #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+            wlan_stage_enabled: false,
             failed: false,
             diagnostic: 0,
             #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
@@ -144,6 +148,11 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
 
     #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
     pub fn owner_timing_clock(&mut self, clock: fn() -> u64) { self.clock = Some(clock); }
+    #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+    pub fn enable_wlan_stage_costs(&mut self) {
+        crate::qcom_glink_qmi::wlan_receipt::costs::stop();
+        self.wlan_stage_enabled=true;
+    }
     #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
     pub fn owner_timing_enable(&mut self, enabled: bool) { self.timing.enable(enabled); }
     #[cfg(feature = "sunfish-native-startup-mpss-runtime")]
@@ -221,6 +230,8 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             &mut admission_bounds,
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
             category,
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+            (detail==Some(1)),
 /* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         );
@@ -313,6 +324,8 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         admission_bounds:&mut[Option<u64>;2],
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
         admission_category:usize,
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+        wlan_write:bool,
 /* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
     ) -> Result<T, fifo::Fault> {
@@ -343,6 +356,12 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
         let admission_phase_clock=self.clock.filter(|_|self.admission_domain.active());
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
         let validation_clock=validation_clock.or(admission_phase_clock);
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+        let wlan_active=self.wlan_stage_enabled && crate::qcom_glink_qmi::wlan_receipt::costs::active();
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+        let original_observer=validation_clock.is_some();
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+        let validation_clock=validation_clock.or(self.clock.filter(|_|wlan_active));
 /* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         #[cfg(feature = "sunfish-wrq-validation-path")]
@@ -363,6 +382,8 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             if validation_clock.is_some() {
                 #[cfg(feature="sunfish-wrq-domain-costs")]
                 let stage_capture=|which:usize,stage:domain::RetainedDomainStage,_index:usize| {
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+                    if !original_observer {return;}
                     use domain::RetainedDomainStage as S;
                     let category=match stage {
                         S::Entry|S::GlobalFaultStatus|S::ContextControl|S::ContextControlValue|S::ContextFaultStatus|S::ContextFaultStatusValue=>0,
@@ -390,6 +411,11 @@ impl<'m, F: FnMut(usize) -> Result<(), domain::Error>> Retained<'m, F> {
             }
             native.with_glink(action)
         });
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+        if wlan_active {
+            crate::qcom_glink_qmi::wlan_receipt::costs::operation(admission_category,wlan_write,
+                &validation_samples,result.is_ok() && registry_clocks_match(self.clock,validation_clock));
+        }
 /* REGISTRY_PHASES_BEGIN */
         #[cfg(feature="sunfish-registry-validation-phases")]
         if self.prearm_domain.active(){
@@ -482,6 +508,8 @@ impl<F: FnMut(usize) -> Result<(), domain::Error>> fifo::BootIo for Retained<'_,
             &mut[None;2],
 #[cfg(feature="sunfish-elf-admission-domain-phases")]
             4,
+        #[cfg(all(feature="sunfish-wlan-elf-timing",feature="sunfish-elf-admission-domain-phases"))]
+            false,
 /* ELF_ADMISSION_DOMAIN_END */
 /* ELF_DOMAIN_PHASES_END */
         )

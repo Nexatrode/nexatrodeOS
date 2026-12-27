@@ -164,6 +164,10 @@ pub(super) struct LinuxRuntime {
     registration_owner_trace: Option<IpaRegistrationOwnerTrace>,
     #[cfg(feature = "sunfish-ipa-init-continuation")]
     init_trace: IpaInitOwnerTrace,
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+    indication_turn: [u64; 4],
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+    driver_turn: [u64; 2],
     failed: bool,
 }
 impl LinuxRuntime {
@@ -212,6 +216,10 @@ impl LinuxRuntime {
             registration_owner_trace: None,
             #[cfg(feature = "sunfish-ipa-init-continuation")]
             init_trace: IpaInitOwnerTrace::default(),
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+    indication_turn: [0; 4],
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime"))]
+    driver_turn: [0; 2],
             failed: false,
         })
     }
@@ -919,6 +927,8 @@ impl<I: Io> Owner<I> {
             #[cfg(feature = "sunfish-wlan-elf-timing")]
             elf_lookup_handle: None,
 /* ELF_EARLY_SERVICE_BEGIN */
+            #[cfg(feature="sunfish-registry-grant-headers")]
+            tx4_receive_taken: false,
             #[cfg(feature="sunfish-elf-early-service")]
             elf_receive_enabled:false,
             #[cfg(feature="sunfish-elf-early-service")]
@@ -1113,5 +1123,225 @@ impl<I: Io> Owner<I> {
             self.schedule(interrupts)?;
         }
         Ok(progress)
+    }
+}
+
+// Keep the normal service step as the only owner of state transitions.
+// The outer pass may then prepare one final IPA indication and attempt
+// ordinary queue admission once. It never calls a transport writer.
+#[cfg(all(
+    feature = "sunfish-registry-grant-headers",
+    feature = "sunfish-ipa-independent-server-runtime"
+))]
+impl<I: Io> Owner<I> {
+    pub fn indication_trace(&self) -> [u64; 4] {
+        self.linux_ipa
+            .as_ref()
+            .map_or([0; 4], |r| r.indication_turn)
+    }
+
+    #[inline(never)]
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub fn post_ipa_burst_trace(&self) -> Option<crate::qcom_glink_qmi::PostIpaBurstTrace> {
+        self.adapter.post_ipa_burst_trace()
+    }
+
+    #[inline(never)]
+    #[cfg(all(feature="sunfish-registry-grant-headers",feature="sunfish-ipa-independent-server-runtime",feature="sunfish-wlan-elf-oack-queue-trace",feature="sunfish-wlan-registry-ack-trace",feature="sunfish-glink-intent-request-experiment",feature="sunfish-tftp-oack-prime-rx",feature="sunfish-tx3-own-return-turn",feature="sunfish-elf-own-return-turn",feature="sunfish-registry-converted-grant-turn",feature="sunfish-glink-tftp-control-fairness-experiment"))]
+    pub fn service_post_ipa_burst(
+        &mut self,
+        interrupts: &mut impl Interrupts,
+    ) -> Result<bool, Error> {
+        let result = {
+            let Some(runtime) = self.linux_ipa.as_ref() else {
+                return Ok(false);
+            };
+            if runtime.failed || runtime.driver_requests == 0 {
+                return Ok(false);
+            }
+            if let Some(pending) = runtime.server_pending.as_ref().filter(|p| {
+                p.queued && p.handle.is_some() && p.message_id() == Some(ipa::DRIVER_INIT_COMPLETE)
+            }) {
+                self.adapter.arm_post_ipa_burst_for(self.generation, &pending.prepared)
+            } else if runtime.core.as_ref().is_some_and(|core| {
+                let s = core.state();
+                s.modem_ready && s.qmi_uc_ready && !s.failed
+            }) {
+                self.adapter.arm_post_ipa_burst(self.generation)
+            } else {
+                Ok(false)
+            }
+        };
+        let armed = match result {
+            Ok(armed) => armed,
+            Err(error) => return Err(self.stop(error.into())),
+        };
+        if armed {
+            self.schedule(interrupts)?;
+        }
+        Ok(armed)
+    }
+
+    pub fn service_ipa_indication_turn(
+        &mut self,
+        now: u64,
+        clock: fn() -> u64,
+        interrupts: &mut impl Interrupts,
+    ) -> Result<LinuxIpaProgress, Error> {
+        use LinuxIpaProgress as Step;
+        let first = self.service_linux_ipa_step(now, interrupts)?;
+        if !matches!(first, Step::Committed | Step::ResponseAccepted) {
+            return Ok(first);
+        }
+        let Some(runtime) = self.linux_ipa.as_mut() else {
+            return Ok(first);
+        };
+        let Some(core) = runtime.core.as_ref() else {
+            return Ok(first);
+        };
+        let state = core.state();
+        if !state.qmi_uc_ready
+            || state.failed
+            || state.indication_sent
+            || runtime.indication_turn[0] & 1 != 0
+        {
+            return Ok(first);
+        }
+        let observed = clock();
+        if first == Step::Committed && runtime.indication_turn[1] == 0 {
+            runtime.indication_turn[1] = observed;
+        }
+        if !state.modem_ready
+            || !state.indication_requested
+            || runtime.response.is_some()
+            || runtime.pending.is_some()
+            || runtime.server_pending.is_some()
+        {
+            return Ok(first);
+        }
+        if self
+            .adapter
+            .next_ipa_server_request(&self.requests)
+            .is_some()
+        {
+            runtime.indication_turn[0] |= 0x400;
+            return Ok(first);
+        }
+        runtime.indication_turn[0] |= if first == Step::Committed {
+            0x101
+        } else {
+            0x201
+        };
+        if self.service_linux_ipa_step(observed, interrupts)? != Step::Prepared {
+            return Ok(first);
+        }
+        let Some(runtime) = self.linux_ipa.as_mut() else {
+            return Ok(first);
+        };
+        if !runtime.server_pending.as_ref().is_some_and(|p| {
+            p.handle.is_none() && !p.queued && p.message_id() == Some(ipa::INIT_COMPLETE)
+        }) {
+            return Ok(first);
+        }
+        let prepared = clock();
+        runtime.indication_turn[0] |= 2;
+        runtime.indication_turn[2] = prepared;
+        let admission = self.service_linux_ipa_step(prepared, interrupts)?;
+        if let Some(runtime) = self.linux_ipa.as_mut() {
+            runtime.indication_turn[0] |= match admission {
+                Step::Queued => 4,
+                Step::WaitingQueue => 8,
+                _ => 16,
+            };
+            runtime.indication_turn[3] = clock();
+        }
+        Ok(first)
+    }
+}
+
+// Once per owner generation, make the validated driver receipt eligible
+// for the existing indication step at the end of a successful owner pass.
+// No raw frame, watch, timestamp or inferred credit authorizes a commit.
+#[cfg(all(
+    feature = "sunfish-registry-grant-headers",
+    feature = "sunfish-ipa-independent-server-runtime"
+))]
+impl<I: Io> Owner<I> {
+    #[inline(never)]
+    pub fn enable_ipa_driver_receipt(&mut self) {
+        if let Some(r) = self.linux_ipa.as_mut() {
+            r.driver_turn[0] |= 1;
+        }
+    }
+
+    pub fn ipa_driver_turn(&self) -> [u64; 2] {
+        self.linux_ipa.as_ref().map_or([0; 2], |r| r.driver_turn)
+    }
+
+    // This predicate only yields from the loop with a continuation. The
+    // service step must still authenticate the opaque receipt and generation.
+    #[inline(never)]
+    pub(super) fn ipa_driver_receipt_ready(&self) -> bool {
+        let Some(r) = self.linux_ipa.as_ref() else {
+            return false;
+        };
+        if r.driver_turn[0] != 1
+            || r.failed
+            || r.driver_requests != 1
+            || r.indication_turn[0] != 0
+            || self.rmtfs_event_clock.is_none()
+            || r.pending.is_some()
+            || r.response.is_some()
+            || !r.server_pending.as_ref().is_some_and(|p| {
+                p.queued && p.handle.is_some() && p.message_id() == Some(ipa::DRIVER_INIT_COMPLETE)
+            })
+            || self.adapter.linux_ipa_receipt_pending() != Some(true)
+        {
+            return false;
+        }
+        #[cfg(feature = "sunfish-tftp-close-handoff-prototype")]
+        if self.pending_tftp_close.is_some() {
+            return false;
+        }
+        let Some(core) = r.core.as_ref() else {
+            return false;
+        };
+        let s = core.state();
+        s.modem_ready
+            && s.indication_requested
+            && !s.qmi_uc_ready
+            && !s.indication_sent
+            && !s.failed
+            && !self.firmware_close_is_pending()
+            && self
+                .adapter
+                .next_ipa_server_request(&self.requests)
+                .is_none()
+    }
+
+    #[inline(never)]
+    pub(super) fn service_ipa_driver_receipt(
+        &mut self,
+        interrupts: &mut impl Interrupts,
+    ) -> Result<(), Error> {
+        if !self.ipa_driver_receipt_ready() {
+            return Ok(());
+        }
+        let Some(clock) = self.rmtfs_event_clock else {
+            return Ok(());
+        };
+        let Some(r) = self.linux_ipa.as_mut() else {
+            return Ok(());
+        };
+        r.driver_turn[0] |= 2;
+        let now = clock();
+        r.driver_turn[1] = now;
+        let result = self.service_ipa_indication_turn(now, clock, interrupts)?;
+        if result == LinuxIpaProgress::Committed
+            && let Some(r) = self.linux_ipa.as_mut()
+        {
+            r.driver_turn[0] |= 4;
+        }
+        Ok(())
     }
 }

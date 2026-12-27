@@ -4101,6 +4101,7 @@ fn immediate_second_registry_turn_only_queues_elf_when_existing_peer_gate_allows
 #[test]
 fn bounded_registry_dispatch_keeps_two_call_limit_and_existing_backpressure_without_a_clock() {
     use qcom_modem_owner::ServiceProgress;
+    qcom_modem_owner::test_disable_elf_first();
     for elf_port in [9u32, 10] {
         let (peer, mut owner, mut irqs) = owner_control_start();
         take_owner_datagrams(&peer, &mut owner, &mut irqs);
@@ -5866,3 +5867,98 @@ include!("sunfish_post_elf_mcfg_cases.rs");
 #[cfg(feature="sunfish-tftp-queue-one-gate")]
 #[path="sunfish_tftp_select_batch_cases.rs"]mod tftp_select_batch_tests;
 /* TFTP_SELECT_BATCH_END */
+
+#[cfg(all(feature = "sunfish-tftp-wlan-mux", feature = "sunfish-wlan-elf-timing"))]
+#[test]
+fn firmware_data_block_fragments_finish_in_one_writer_turn() {
+    use qcom_qrtr_tftp::{AuthorizedWlanImage, Server};
+    use qcom_modem_owner::TftpServiceProgress;
+    let (peer, mut owner) = owner();
+    owner.prepare_tftp_server(0x5000).unwrap(); owner.start_control().unwrap();
+    let mut intents = control(5, 2, 8);
+    for id in 0u32..8 { intents.extend(4096u32.to_le_bytes()); intents.extend(id.to_le_bytes()); }
+    peer.push(&intents); let mut irqs = Irqs::default();
+    owner.notified(8, &mut irqs).unwrap(); peer.take_tx();
+    owner_control_peer_hello(&peer, &mut owner, &mut irqs); take_owner_datagrams(&peer, &mut owner, &mut irqs);
+    let image: Vec<u8> = (0..2500u32).map(|i| (i * 7) as u8).collect();
+    let mut firmware = Server::new_bounded(1, 0, 0x5000, 0x5100, 0x51ff, &[],
+        AuthorizedWlanImage::test_fixture(&image)).unwrap();
+    let mut check = qcom_tftp_server_check::ServerCheck::new();
+    let rrq = tftp_rrq(b"/readonly/firmware/image/wlanmdsp.mbn", &[(b"blksize", b"1024")]);
+    let receive = owner.offer_receive().unwrap(); owner.notified(8, &mut irqs).unwrap(); peer.take_tx();
+    let mut packet = tftp_qrtr(&rrq, 0x6000, 0x5000); packet[16..20].copy_from_slice(&0u32.to_le_bytes());
+    peer.push(&data(receive, &packet)); owner.notified(1, &mut irqs).unwrap();
+    assert_eq!(owner.service_combined_tftp_step(&mut check, &mut firmware, &mut irqs), Ok(TftpServiceProgress::ResponseQueued));
+    owner.notified(8, &mut irqs).unwrap();
+    take_owner_datagrams(&peer, &mut owner, &mut irqs);
+    for block in 0..2u16 {
+        let receive = owner.offer_receive().unwrap(); owner.notified(8, &mut irqs).unwrap(); peer.take_tx();
+        let [hi, lo] = block.to_be_bytes();
+        let mut packet = tftp_qrtr(&[0, 4, hi, lo], 0x6000, 0x5100); packet[16..20].copy_from_slice(&0u32.to_le_bytes());
+        peer.push(&data(receive, &packet));
+        owner.notified(1, &mut irqs).unwrap();
+        assert_eq!(owner.service_combined_tftp_step(&mut check, &mut firmware, &mut irqs), Ok(TftpServiceProgress::ResponseQueued));
+        owner.notified(8, &mut irqs).unwrap();
+        let records = peer.take_tx();
+        let packets = owner_complete_datagrams(&records);
+        acknowledge_outgoing_glink(&peer, &mut owner, &mut irqs, &records);
+        let pkt = packets.iter().find(|p| owner_word(p, 12) == 0x5100 && owner_word(p, 28) == 0x6000).unwrap();
+        let bytes = owner_word(pkt, 20) as usize;
+        assert_eq!(&pkt[32..36], &[0, 3, 0, block as u8 + 1]);
+        let start = usize::from(block) * 1024;
+        assert_eq!(&pkt[36..32 + bytes], &image[start..start + 1024]);
+        assert!(owner.wlan_tftp_burst()[0] >> 16 >= 4);
+    }
+}
+
+#[cfg(all(feature = "sunfish-tftp-wlan-mux", feature = "sunfish-wlan-elf-timing"))]
+#[test]
+fn wide_firmware_data_block_is_one_glink_record_through_the_fifo() {
+    use qcom_qrtr_tftp::{AuthorizedWlanImage, Server};
+    use qcom_modem_owner::TftpServiceProgress;
+    struct Narrow;
+    impl Drop for Narrow { fn drop(&mut self) { qcom_glink_qmi::set_wide_tftp_records(false); } }
+    qcom_glink_qmi::set_wide_tftp_records(true);
+    let _restore = Narrow;
+    let (peer, mut owner) = owner();
+    owner.prepare_tftp_server(0x5000).unwrap(); owner.start_control().unwrap();
+    let mut intents = control(5, 2, 8);
+    for id in 0u32..8 { intents.extend(4096u32.to_le_bytes()); intents.extend(id.to_le_bytes()); }
+    peer.push(&intents); let mut irqs = Irqs::default();
+    owner.notified(8, &mut irqs).unwrap(); peer.take_tx();
+    owner_control_peer_hello(&peer, &mut owner, &mut irqs); take_owner_datagrams(&peer, &mut owner, &mut irqs);
+    let image: Vec<u8> = (0..9000u32).map(|i| (i * 7) as u8).collect();
+    let mut firmware = Server::new_bounded(1, 0, 0x5000, 0x5100, 0x51ff, &[],
+        AuthorizedWlanImage::test_fixture(&image)).unwrap();
+    let mut check = qcom_tftp_server_check::ServerCheck::new();
+    let rrq = tftp_rrq(b"/readonly/firmware/image/wlanmdsp.mbn", &[(b"blksize", b"4060")]);
+    let receive = owner.offer_receive().unwrap(); owner.notified(8, &mut irqs).unwrap(); peer.take_tx();
+    let mut packet = tftp_qrtr(&rrq, 0x6000, 0x5000); packet[16..20].copy_from_slice(&0u32.to_le_bytes());
+    peer.push(&data(receive, &packet)); owner.notified(1, &mut irqs).unwrap();
+    assert_eq!(owner.service_combined_tftp_step(&mut check, &mut firmware, &mut irqs), Ok(TftpServiceProgress::ResponseQueued));
+    assert!(!owner.wlan_data_writer_ready(), "OACK is outside the DATA turn");
+    owner.notified(8, &mut irqs).unwrap();
+    take_owner_datagrams(&peer, &mut owner, &mut irqs);
+    for block in 0..2u16 {
+        let continued = owner.wlan_tftp_burst()[0] & 0xffff;
+        let receive = owner.offer_receive().unwrap(); owner.notified(8, &mut irqs).unwrap(); peer.take_tx();
+        let [hi, lo] = block.to_be_bytes();
+        let mut packet = tftp_qrtr(&[0, 4, hi, lo], 0x6000, 0x5100); packet[16..20].copy_from_slice(&0u32.to_le_bytes());
+        peer.push(&data(receive, &packet));
+        owner.notified(1, &mut irqs).unwrap();
+        assert_eq!(owner.service_combined_tftp_step(&mut check, &mut firmware, &mut irqs), Ok(TftpServiceProgress::ResponseQueued));
+        assert!(owner.wlan_data_writer_ready(), "queued DATA with a fitting intent");
+        owner.notified(8, &mut irqs).unwrap();
+        assert!(!owner.wlan_data_writer_ready(), "published DATA does not ask for another turn");
+        let records = peer.take_tx();
+        let packets = owner_complete_datagrams(&records);
+        acknowledge_outgoing_glink(&peer, &mut owner, &mut irqs, &records);
+        let pkt = packets.iter().find(|p| owner_word(p, 12) == 0x5100 && owner_word(p, 28) == 0x6000).unwrap();
+        let bytes = owner_word(pkt, 20) as usize;
+        assert_eq!(bytes, 4 + 4060);
+        assert_eq!(&pkt[32..36], &[0, 3, 0, block as u8 + 1]);
+        let start = usize::from(block) * 4060;
+        assert_eq!(&pkt[36..32 + bytes], &image[start..start + 4060]);
+        assert_eq!(owner.wlan_tftp_burst()[0] & 0xffff, continued, "one record needs no continuation fragments");
+    }
+}

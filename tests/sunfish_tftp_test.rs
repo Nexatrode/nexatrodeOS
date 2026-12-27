@@ -1404,3 +1404,70 @@ fn firmware_transfer_ports_stay_in_their_owned_range_without_reuse() {
     assert_eq!(server.receive(incoming(0x5000, 0x2345), &rrq, &mut output),
         Dispatch::Ignored(IgnoreReason::TransferPortExhausted));
 }
+
+
+#[test]
+fn repeated_ack_rebuilds_only_the_pending_window_one_block() {
+    let image: Vec<u8> = (0..20u8).collect();
+    let mut server = qrtr_server(&image);
+    let mut output = [0; qcom_tftp::MAX_REQUEST_BYTES];
+    let rrq = request(b"/readonly/firmware/image/wlanmdsp.mbn", b"octet",
+        &[(b"blksize", b"8"), (b"wsize", b"10")]);
+    let Dispatch::Send { route, .. } = server.receive(incoming(0x4300, 0x2345), &rrq, &mut output)
+        else { panic!("expected OACK"); };
+    let peer = Peer { node: 9, port: 0x2345 };
+    let port = route.source_port;
+    assert_eq!(server.repeat_pending_data(port, peer, &[0, 4, 0, 0], &mut output), None);
+    assert!(matches!(server.receive(incoming(port, 0x2345), &[0, 4, 0, 0], &mut output), Dispatch::Send { .. }));
+    assert_eq!(&output[..4], &[0, 3, 0, 1]);
+    let (again, bytes) = server.repeat_pending_data(port, peer, &[0, 4, 0, 0], &mut output).unwrap();
+    assert_eq!(again, route);
+    assert_eq!(&output[..bytes], &[0, 3, 0, 1, 0, 1, 2, 3, 4, 5, 6, 7]);
+    for block in 1..=2u8 {
+        assert!(matches!(server.receive(incoming(port, 0x2345), &[0, 4, 0, block], &mut output), Dispatch::Send { .. }));
+    }
+    assert_eq!(server.repeat_pending_data(port, peer, &[0, 4, 0, 1], &mut output), None);
+    assert_eq!(server.repeat_pending_data(port, Peer { node: 9, port: 0x2346 }, &[0, 4, 0, 2], &mut output), None);
+    let (_, bytes) = server.repeat_pending_data(port, peer, &[0, 4, 0, 2], &mut output).unwrap();
+    assert_eq!(&output[..bytes], &[0, 3, 0, 3, 16, 17, 18, 19]);
+    assert!(matches!(server.receive(incoming(port, 0x2345), &[0, 4, 0, 2], &mut output),
+        Dispatch::Ignored(IgnoreReason::DuplicateOrUnexpectedAck)));
+    assert!(matches!(server.receive(incoming(port, 0x2345), &[0, 4, 0, 3], &mut output),
+        Dispatch::Closed { reason: CloseReason::TransferComplete, .. }));
+    assert_eq!(server.repeat_pending_data(port, peer, &[0, 4, 0, 3], &mut output), None);
+}
+
+#[test]
+fn reference_sized_read_survives_one_lost_block_per_window() {
+    let image: Vec<u8> = (0..3_751_004usize).map(|i| (i.wrapping_mul(37) & 0xff) as u8).collect();
+    let mut server = qrtr_server(&image);
+    let mut output = [0; qcom_tftp::MAX_REQUEST_BYTES];
+    let rrq = request(b"/readonly/vendor/firmware_mnt/image/wlanmdsp.mbn", b"octet",
+        &[(b"blksize", b"7680"), (b"timeoutms", b"1000"), (b"rsize", b"3751004"), (b"wsize", b"10")]);
+    let Dispatch::Send { route, .. } = server.receive(incoming(0x4300, 0x2345), &rrq, &mut output)
+        else { panic!("expected OACK"); };
+    let peer = Peer { node: 9, port: 0x2345 };
+    let (mut offset, mut last_ack, mut resent) = (0usize, 0u16, 0u32);
+    loop {
+        let [hi, lo] = last_ack.to_be_bytes();
+        let ack = [0, 4, hi, lo];
+        match server.receive(incoming(route.source_port, 0x2345), &ack, &mut output) {
+            Dispatch::Send { mut bytes, .. } => {
+                if last_ack % 3 == 2 {
+                    (_, bytes) = server.repeat_pending_data(route.source_port, peer, &ack, &mut output).unwrap();
+                    resent += 1;
+                }
+                let next = last_ack.wrapping_add(1);
+                assert_eq!(&output[..4], &[0, 3, (next >> 8) as u8, next as u8]);
+                let end = offset + bytes - 4;
+                assert_eq!(&output[4..bytes], &image[offset..end]);
+                offset = end;
+                last_ack = next;
+            }
+            Dispatch::Closed { reason: CloseReason::TransferComplete, .. } => break,
+            other => panic!("transfer stalled at {offset} bytes: {other:?}"),
+        }
+    }
+    assert_eq!(offset, image.len());
+    assert!(resent > 300);
+}

@@ -4747,3 +4747,74 @@ mod elf_window_cases {include!("sunfish_elf_window_cases.rs");}
 #[cfg(feature="sunfish-registry-ready-handoffs")]
 #[path="sunfish_registry_ready_core_cases.rs"]
 mod registry_ready_core_cases;
+
+#[cfg(feature = "sunfish-glink-tftp-fairness-experiment")]
+#[test]
+fn started_firmware_tftp_reply_finishes_before_any_other_data_starts() {
+    use qcom_glink_qmi::TftpReplyRoute;
+    use qcom_qmi_router::Address;
+    let mut s = session();
+    s.prepare_service_available(1, Service::HeapMemory).unwrap();
+    s.prepare_tftp_server(1, 0x5000).unwrap(); s.start_control(1).unwrap();
+    s.ingest(1, &intents(&[(7, 4096), (8, 4096), (9, 4096)])).unwrap();
+    let hello = offer(&mut s);
+    assert!(matches!(s.ingest(1, &data(9, hello, &qrtr_control(2, [0; 4]), 0)), Ok(Event::QrtrControl(_))));
+    for _ in 0..3 {
+        let (Published::Data { remote_intent, .. }, _) = publish_until_data(&mut s) else { panic!("control data expected") };
+        s.ingest(1, &control(14, remote_intent)).unwrap();
+    }
+    let handle = request(&mut s, 46);
+    let mut block = vec![0, 3, 0, 1];
+    block.extend((0..1000u32).map(|i| (i % 251) as u8));
+    let route = TftpReplyRoute { source: Address { node: 1, port: 0x5100 }, destination: Address { node: 0, port: 0x56 } };
+    s.queue_tftp_response(1, route, &block).unwrap();
+    let (first, frame) = publish_until_data(&mut s);
+    assert!(matches!(first, Published::Data { last_fragment: false, .. }));
+    assert_eq!(word(&frame, 28), 0x5100);
+    assert_eq!(frame[0], 9);
+    // A different reply becomes ready while the firmware block is mid-record.
+    s.queue_reply(&handle, Reply::Failure { error: 3 }).unwrap();
+    let mut continuations = 0;
+    loop {
+        let (event, frame) = publish_until_data(&mut s);
+        let Published::Data { last_fragment, .. } = event else { unreachable!() };
+        assert_eq!(frame[0], 12, "another DATA packet started inside the firmware record");
+        continuations += 1;
+        if last_fragment { break; }
+    }
+    assert!(continuations >= 3);
+    let (_, frame) = publish_until_data(&mut s);
+    assert_eq!(frame[0], 9);
+    assert_eq!(word(&frame, 28), MEMORY, "the other reply goes after the block");
+}
+
+#[cfg(feature = "sunfish-glink-tftp-fairness-experiment")]
+#[test]
+fn wide_firmware_tftp_reply_is_one_data_record() {
+    use qcom_glink_qmi::TftpReplyRoute;
+    use qcom_qmi_router::Address;
+    struct Narrow;
+    impl Drop for Narrow { fn drop(&mut self) { qcom_glink_qmi::set_wide_tftp_records(false); } }
+    qcom_glink_qmi::set_wide_tftp_records(true);
+    let _restore = Narrow;
+    let mut s = session();
+    s.prepare_service_available(1, Service::HeapMemory).unwrap();
+    s.prepare_tftp_server(1, 0x5000).unwrap(); s.start_control(1).unwrap();
+    s.ingest(1, &intents(&[(7, 4096), (8, 4096), (9, 4096)])).unwrap();
+    let hello = offer(&mut s);
+    assert!(matches!(s.ingest(1, &data(9, hello, &qrtr_control(2, [0; 4]), 0)), Ok(Event::QrtrControl(_))));
+    for _ in 0..3 {
+        let (Published::Data { remote_intent, .. }, _) = publish_until_data(&mut s) else { panic!("control data expected") };
+        s.ingest(1, &control(14, remote_intent)).unwrap();
+    }
+    let mut block = vec![0, 3, 0, 1];
+    block.extend((0..4060u32).map(|i| (i % 251) as u8));
+    let route = TftpReplyRoute { source: Address { node: 1, port: 0x5100 }, destination: Address { node: 0, port: 0x56 } };
+    s.queue_tftp_response(1, route, &block).unwrap();
+    let (event, frame) = publish_until_data(&mut s);
+    assert!(matches!(event, Published::Data { last_fragment: true, .. }));
+    assert_eq!(frame[0], 9);
+    assert_eq!(word(&frame, 8) as usize, 32 + block.len());
+    assert_eq!(word(&frame, 12), 0);
+    assert_eq!(&frame[16 + 32..16 + 32 + block.len()], &block[..]);
+}

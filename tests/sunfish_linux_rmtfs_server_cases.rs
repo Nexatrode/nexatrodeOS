@@ -975,6 +975,7 @@ fn final_ack_uses_one_bounded_router_turn_without_oack_helper() {
 #[cfg(feature="sunfish-registry-handoff-turn")]
 #[test]
 fn registry_handoff_one_checked_turn_admits_exact_next_reply_before_storage() {
+    super::qcom_modem_owner::test_disable_elf_first();
     use super::elf_blocker_irq::{Kernel,Router};
     struct Irq;impl Kernel for Irq{fn acknowledge(&mut self,_:u8)->Result<(),()>{Ok(())}}
     for storage_work in [false,true] {
@@ -1011,6 +1012,7 @@ mod registry_handoff_safety {
     use super::super::elf_blocker_irq::{Kernel,Router};
     struct Irq;impl Kernel for Irq{fn acknowledge(&mut self,_:u8)->Result<(),()>{Ok(())}}
     fn prepared()->(LoRig,Router<Irq>){
+        super::super::qcom_modem_owner::test_disable_elf_first();
         let mut rig=LoRig::new();let _ipa=rig.next();rig.hold_host=true;let mut router=Router::new(Irq,1);
         for (tx,name) in [(3,b"avs/audio".as_slice()),(4,b"tms/servreg".as_slice()),(5,b"kernel/elf_loader".as_slice())]{
             if rig.available.is_empty(){rig.owner.offer_receive().unwrap();router.dispatch(&mut rig.owner).unwrap();rig.drain();}
@@ -1074,6 +1076,7 @@ mod registry_handoff_safety {
     }
     #[test]
     fn registry_handoff_actual_credit_pressure_keeps_wait_and_resumes_normally(){
+        super::super::qcom_modem_owner::test_disable_elf_first();
         let mut rig=LoRig::new();let _ipa=rig.next();rig.hold_host=true;rig.recycle_intents=true;let mut router=Router::new(Irq,1);
         let input=|rig:&mut LoRig,router:&mut Router<Irq>,tx,name:&[u8]|{
             if rig.available.is_empty(){rig.owner.offer_receive().unwrap();router.dispatch(&mut rig.owner).unwrap();rig.drain();}
