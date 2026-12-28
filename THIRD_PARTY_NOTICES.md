@@ -62,7 +62,7 @@ frontend, build scripts and modifications for that exact version. See the
 
 
 The opt-in HTTPS broker uses the existing `nexatrode-guest-https` Rust adapter,
-rustls 0.23.45, ring 0.17.14, webpki-roots 1.0.11, getrandom and the seL4 Rust
+rustls 0.23.46, ring 0.17.14, webpki-roots 1.0.11, getrandom and the seL4 Rust
 runtime/allocator. Its complete dependency versions and source revisions are
 in [Cargo.lock](experiments/netsurf-native/https-worker/Cargo.lock). The builder
 copies each available dependency license/copyright notice to the stage's

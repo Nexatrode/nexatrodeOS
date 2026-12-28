@@ -142,7 +142,7 @@ def refresh_generated_manifest_inputs():
  # end of the build, which can be newer than the inherited native-window
  # artifact snapshot in prepare.py. Record the bytes actually staged so
  # downstream storage and mobile packagers can validate their exact inputs.
- for name in ('display.elf','input_driver.elf','router.elf'):
+ for name in ('display.elf','input_driver.elf','router.elf','https-worker.elf','https-worker-mobile.elf'):
   staged_artifact=STAGE/name
   if name in manifest.get('artifacts',{}):
    if not staged_artifact.is_file():
