@@ -1860,6 +1860,25 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
   jobs += [('binding_'+n,STAGE/'generated/LibWeb/Bindings'/(n+'.cpp')) for n in stream_bindings]
   jobs += [('binding_'+n,STAGE/'generated/LibWeb/Bindings'/(n+'.cpp')) for n in ('MessagePort','ImageBitmap','BeforeUnloadEvent','HTMLFrameSetElement','PredefinedColorSpace','TextEncoder','TextDecoder')]
   jobs += [('Encoding_'+name,STAGE/'source/Libraries/LibWeb/Encoding'/(name+'.cpp')) for name in ('TextEncoderCommon','TextEncoder','TextDecoderCommon','TextDecoder')]
+  # The pinned UTF-8 codec strips one leading BOM unconditionally. The Web
+  # API must instead preserve it for ignoreBOM, and a literal U+FFFD is legal
+  # in valid UTF-8 even in fatal mode. Keep the other codecs upstream.
+  decoder_key,decoder_path=jobs[-1]
+  assert decoder_key=='Encoding_TextDecoder'
+  decoder_source=decoder_path.read_text()
+  marker='    auto& data_buffer = data_buffer_or_error.value();'
+  assert decoder_source.count(marker)==1
+  decoder_path=STAGE/'profile/NativeTextDecoder.cpp'
+  decoder_path.write_text(decoder_source.replace(marker,marker+'''
+    if (encoding() == "utf-8"sv) {
+        StringView input { data_buffer.data(), data_buffer.size() };
+        if (fatal() && !m_decoder.validate(input))
+            return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Decoding failed"sv };
+        if (ignore_bom())
+            return String::from_utf8_with_replacement_character(input, String::WithBOMHandling::No);
+        return TRY_OR_THROW_OOM(vm(), m_decoder.to_utf8(input));
+    }'''))
+  jobs[-1]=(decoder_key,decoder_path)
   clone_bindings=('MessageEvent','ImageData','CryptoKey','DOMQuad','DOMMatrix','DOMPoint','DOMMatrixReadOnly','DOMRect','DOMRectList','DOMPointReadOnly','DOMRectReadOnly','QuotaExceededError','UnderlyingSource','UnderlyingSink','Transformer','QueuingStrategy','QueuingStrategyInit')
   jobs += [('binding_'+n,STAGE/'generated/LibWeb/Bindings'/(n+'.cpp')) for n in clone_bindings]
   form_intrinsics_names=('Blob','File','FileList','FormData','FormDataEvent','HTMLStyleElement','HTMLDataListElement','HTMLHRElement','HTMLLegendElement','HTMLSlotElement','HTMLLabelElement','HTMLSelectElement','HTMLOptionsCollection','HTMLOptionElement','HTMLOptGroupElement','HTMLSelectedContentElement','ValidityState','SecurityPolicyViolationEvent')
