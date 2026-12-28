@@ -1112,7 +1112,7 @@ class Contracts(unittest.TestCase):
   source=(HERE/'https-worker/src/main.rs').read_text()
   self.assertIn('upload: Option<NonNull<u8>>',source)
   self.assertIn('NonNull::new(*sel4_microkit::var!(https_upload: usize = 0) as *mut u8)',source)
-  self.assertIn('report && self.upload.is_none()',source)
+  self.assertIn('report && endpoint.upload.is_none()',source)
   self.assertNotIn('upload: memory_region_symbol!(https_upload:*mut u8)',source)
  def test_upstream_xmlhttprequest_is_linked_to_the_native_fetch_profile(self):
   build=(HERE/'build.py').read_text()
