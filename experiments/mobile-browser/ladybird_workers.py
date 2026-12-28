@@ -49,6 +49,9 @@ def attach(system, mapping, region, channel):
     channel("native_browser", 8, "browser_worker", 0, False, notify=True)
     channel("native_browser", 9, "browser_worker", 1, False, notify=True)
     channel("browser_worker", 6, "browser_https", 6, False, notify=True)
+    timer_channel = ET.SubElement(system, "channel")
+    ET.SubElement(timer_channel, "end", pd="browser_worker", id="7", pp="true", notify="false")
+    ET.SubElement(timer_channel, "end", pd="timer_driver", id="15", notify="true")
     dhcp = system.find("protection_domain[@name='dhcp_client']")
     mapping(dhcp, "worker_tcp_io", 0x49003000, "rw", "browser_worker_tcp_page")
     channel("browser_https", 7, "dhcp_client", 9, True)
@@ -110,4 +113,15 @@ def validate(system):
                    if {(end.get("pd"), end.get("id")) for end in item.findall("end")} == expected]
         if len(matches) != 1 or any(end.get("notify") != "true" for end in matches[0].findall("end")):
             raise ValueError("worker request and completion lanes must be one-to-one notifications")
+
+    timer_endpoints = {
+        ("browser_worker", "7", "true", "false"),
+        ("timer_driver", "15", "false", "true"),
+    }
+    timer_links = [link for link in system.findall("channel")
+                   if {(end.get("pd"), end.get("id")) for end in link}
+                   == {(name, endpoint) for name, endpoint, _, _ in timer_endpoints}]
+    if len(timer_links) != 1 or {(end.get("pd"), end.get("id"), end.get("pp", "false"), end.get("notify"))
+                                 for end in timer_links[0]} != timer_endpoints:
+        raise ValueError("worker timer needs a protected request and one-way wakeup")
 

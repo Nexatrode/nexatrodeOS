@@ -30,6 +30,7 @@ class Contracts(unittest.TestCase):
         domain('native_browser',dict(mobile_browser_frame='rw',browser_heap='rw',mobile_browser_input='rw',browser_request='rw',browser_response='r',mobile_browser_state='rw',https_upload='rw'))
         self.mapped('native_browser','mobile_browser_state').set('cached','false')
         domain('browser_https',dict(browser_https_heap='rw',browser_request='r',browser_response='rw',browser_tcp_io='rw',rtc='r',https_upload='r'))
+        domain('dhcp_client',{})
         domain('slint_ui',dict(mobile_browser_frame='r',mobile_browser_input='rw',mobile_browser_state='r'))
         self.mapped('slint_ui','mobile_browser_state').set('cached','false')
         domain('wallet_app',dict(private_wallet='rw',wallet_tcp_io='rw'))
@@ -66,6 +67,11 @@ class Contracts(unittest.TestCase):
         mobile_workers.validate(self.system)
         self.assertEqual(self.mapped('native_browser','worker_agent_page').get('perms'),'rw')
         self.assertEqual(self.mapped('browser_worker','worker_https_response').get('perms'),'r')
+        timer = self.system.find("channel/end[@pd='timer_driver']")
+        timer.set('notify', 'false')
+        with self.assertRaisesRegex(ValueError, 'one-way wakeup'):
+            mobile_workers.validate(self.system)
+        timer.set('notify', 'true')
         ET.SubElement(self.system.find("protection_domain[@name='browser_worker']"),'map',mr='private_vault',vaddr='0x90000000',perms='r')
         with self.assertRaisesRegex(ValueError,'private runtime and bounded broker pages'):
             mobile_workers.validate(self.system)

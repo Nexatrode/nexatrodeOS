@@ -96,6 +96,9 @@ class InventoryTest(unittest.TestCase):
         channel = ET.SubElement(self.system, 'channel')
         ET.SubElement(channel, 'end', pd='browser_worker', id='6', notify='true')
         ET.SubElement(channel, 'end', pd='browser_https', id='6', notify='true')
+        timer = ET.SubElement(self.system, 'channel')
+        ET.SubElement(timer, 'end', pd='browser_worker', id='7', pp='true', notify='false')
+        ET.SubElement(timer, 'end', pd='timer_driver', id='15', notify='true')
 
     def test_complete_groups_do_not_claim_lock_or_teardown(self):
         r = self.result()

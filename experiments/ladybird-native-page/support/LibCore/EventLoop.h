@@ -18,6 +18,7 @@ public:
     void deferred_invoke(Function<void()>);
     void wake();
     void quit(int);
+    bool has_pending_callbacks() const { return !m_deferred.is_empty(); }
     bool was_exit_requested() const { return m_exit; }
     static bool is_running();
     static EventLoop& current();

@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -29,6 +30,10 @@ def build() -> dict:
     )
 
     source = HERE / "native_worker_service_bootstrap.cpp"
+    native_event_loop = HERE.parent / "ladybird-native-page/support/LibCore/EventLoop.h"
+    header = service_root / "overlay/LibCore/EventLoop.h"
+    header.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(native_event_loop, header)
     output = STAGE / "worker-agent-service-bootstrap-candidate.o"
     base_command_path = STAGE / "HTML_WorkerAgentParent.command.json"
     if not base_command_path.is_file():
@@ -46,6 +51,7 @@ def build() -> dict:
         source,
         service_root / "NativeWorkerPageClient.h",
         HERE / "native_worker_page_client.h.in",
+        HERE / "worker_agent_microkit_transport.h",
         HERE / "worker_agent_wire.h",
         HERE / "worker_service_adapter.py",
         HERE / "worker_agent_runtime_build.py",
@@ -53,6 +59,8 @@ def build() -> dict:
         STAGE / "source/Libraries/LibCore/EventLoop.h",
         STAGE / "source/Libraries/LibWeb/Platform/EventLoopPlugin.h",
         STAGE / "source/Services/WebWorker/WorkerHost.h",
+        HERE.parent / "ladybird-native-images/support/LibCore/Timer.h",
+        native_event_loop,
     ):
         digest.update(path.read_bytes())
     record = {
@@ -61,8 +69,9 @@ def build() -> dict:
         "source_sha256": digest.hexdigest(),
         "linked": False,
         "scope": "private VM/Page bootstrap with an owned Core event loop calling upstream dedicated WorkerHost::run",
-        "resource_loader": "worker classic and bounded static module scripts use the native HTTPS broker",
-        "event_loop_pump": "bounded PollForEvents pump polls NativeHTTPS and MessagePort; Microkit dispatcher is linked in worker image candidate",
+        "resource_loader": "worker classic scripts, bounded static modules and Fetch use the native HTTPS broker",
+        "timer_wakeups": True,
+        "event_loop_pump": "bounded native pump with one-shot timer wakeups for deadlines and remaining ready work",
     }
     (STAGE / "worker-agent-service-bootstrap-candidate.json").write_text(
         json.dumps(record, indent=2) + "\n"

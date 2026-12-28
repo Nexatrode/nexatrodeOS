@@ -170,6 +170,7 @@ WORKER_PARALLEL_PASS = "/native-worker-parallel-pass.txt"
 WORKER_MODULE_PAGE = "/native-worker-module/test.html"
 WORKER_MODULE_PASS = "/native-worker-module/pass.txt"
 WORKER_FETCH_CASES = (("test.html", "pass.txt"), ("blocked.html", "blocked-pass.txt"))
+WORKER_TIMERS_BASE = "/native-worker-timers/"
 WORKER_FETCH_BASE = "/native-worker-fetch/"
 WORKER_NAVIGATION_MODES = ("starting", "running")
 
@@ -231,7 +232,13 @@ def verify_worker_navigation_trace(output, mode):
     assert serial_marker("/native-worker-navigation-result.html", output)
     if mode == "starting":
         assert serial_marker("/native-worker-delayed.js", output), "delayed script was never requested"
-        assert "|SERVICE|CANCEL-FETCH|count=1" in output, "in-flight worker fetch was not canceled"
+        # Multiple protection domains share the UART. The HTTPS broker's
+        # cancellation record also proves cancellation when the service
+        # marker is interleaved with network diagnostics.
+        assert (serial_marker("|SERVICE|CANCEL-FETCH|count=1", output)
+                or (serial_marker("NHTTPS|CANCELED|count=1", output)
+                    and serial_marker("HTTPS|CANCEL|client=1", output))), \
+            "in-flight worker fetch was not canceled"
 
 
 def fixture_log_offset(stage):
@@ -296,7 +303,7 @@ def verify_worker_fetch_requests(stage, offset):
         requests = [json.loads(row) for row in log if row.endswith(b"\n")]
     observed = [row for row in requests if row["path"].startswith(WORKER_FETCH_BASE)]
     methods = {(row["method"], row["path"].removeprefix(WORKER_FETCH_BASE)) for row in observed}
-    assert {("HEAD", "resource.json"), ("POST", "echo.txt"), ("GET", "slow.txt"),
+    assert {("HEAD", "resource.json"), ("POST", "echo.txt"), ("GET", "large.txt"), ("GET", "slow.txt"),
             ("GET", "after-abort.txt"), ("GET", "cors.txt"), ("GET", "no-cors.txt")} <= methods
     assert not any(row["path"].endswith(("blocked-target.txt", "?auth")) for row in observed)
     assert all(not row.get("authorization") for row in observed)
@@ -315,6 +322,24 @@ def exercise_worker_fetch(browser, stage):
             browser.activity()
             time.sleep(.1)
     verify_worker_fetch_requests(stage, offset)
+
+
+def verify_worker_timer_requests(stage, offset):
+    assert worker_fixture_passed(stage, offset, WORKER_TIMERS_BASE + "replacement.js")
+    assert not worker_fixture_passed(stage, offset, WORKER_TIMERS_BASE + "retired.txt"), \
+        "terminated worker's timer fired in the next realm"
+
+
+def exercise_worker_timers(browser, stage):
+    offset = fixture_log_offset(stage)
+    start = browser.address(WORKER_TIMERS_BASE + "test.html")
+    deadline = time.monotonic() + 120
+    while not worker_fixture_passed(stage, offset, WORKER_TIMERS_BASE + "pass.txt"):
+        if time.monotonic() >= deadline:
+            raise TimeoutError(browser.output()[start:][-4500:])
+        browser.activity()
+        time.sleep(.1)
+    verify_worker_timer_requests(stage, offset)
 
 
 def exercise_worker_navigation(browser):

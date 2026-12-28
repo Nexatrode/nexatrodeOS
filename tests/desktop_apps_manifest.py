@@ -120,6 +120,7 @@ def validate(path, directory, browser=False, ladybird=False, browser_storage=Fal
                 assert edges[frontend,8] == ('browser_worker',0)
                 assert edges[frontend,9] == ('browser_worker',1)
                 assert edges['browser_worker',6] == ('browser_https',6)
+                assert edges['browser_worker',7] == ('timer_driver',15)
                 assert maps('browser_worker') & {'browser_frame','browser_heap','browser_gc_pool',
                     'browser_vm_stack','browser_transfer','wallet_frame','chat_frame'} == set()
                 assert maps('browser_https') >= {

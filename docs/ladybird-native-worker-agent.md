@@ -9,8 +9,8 @@ the Worker constructor.
 The storage builder's `--worker-candidate` option links the Worker bindings and mailbox lifecycle
 against the vault-backed PageClient for both frontends. The combined images
 retain the ordinary browser storage and cookie adapters. The worker service
-requires only its private memory, the browser mailbox, and the HTTPS broker
-pages and channels.
+uses private memory, the browser mailbox, dedicated HTTPS broker pages, and
+one endpoint for timer requests and wakeups.
 
 The combined desktop image has passed the controlled HTTPS message round
 trip and sequential reuse of the worker slot in the reusable UTM VM. On the
@@ -67,6 +67,21 @@ after a cold locked restart. Mobile also checked that the worker's writable
 pages were zeroed at manual lock and before the post-restart unlock, and
 confirmed encrypted browser storage recovery.
 
+The worker uses LibWeb's timer APIs and the native monotonic clock. It asks
+the existing timer service to wake its private event loop at the next
+deadline. It also requests a wakeup if runnable callbacks or a large HTTPS
+response remain when its dispatch budget ends. Termination clears the
+worker's active timers before the slot can be reused. The native timer
+profile accepts function callbacks and retains the 64-live-timer limit per
+global. The callback receives the worker global as `this`.
+
+The reusable desktop and mobile UTM guests passed timeouts and intervals
+without incoming messages or I/O, a Promise scheduled by a timer, timer
+cancellation, and replacement of a worker with a pending timer. A 560 KiB
+Fetch response completed across dispatches. Both guests repeated timers and
+Fetch after a cold locked restart. Mobile again verified worker writable-page
+erasure and encrypted browser storage recovery.
+
 Both unified build commands accept `--ladybird-workers`. Pass the combined
 storage stage through `--ladybird-storage-stage` on desktop and
 `--browser-storage-stage` on mobile. Use a composer built with the existing
@@ -98,9 +113,8 @@ messages successfully on both platforms.
 Keep this profile opt-in. It supports one dedicated worker at a time. The
 module profile is limited to same-origin JavaScript and JSON dependencies.
 Dynamic imports, cross-origin CORS module graphs, shared workers, and
-transferable messages remain future work. The next worker milestone is an
-event-driven timer source and a wakeup when the native event-loop budget is
-exhausted, so workers can keep running between network and mailbox messages.
+transferable messages remain future work. Worker readiness for everyday sites
+also depends on running multiple independently terminated workers in parallel.
 
 ## Upstream contract
 
@@ -164,30 +178,16 @@ upstream `Services/WebWorker` sources. The exact files from the build's
 [`experiments/ladybird-native-sites/upstream/Services/WebWorker`](../experiments/ladybird-native-sites/upstream/Services/WebWorker)
 and copied into the stage by `prepare.py`. This imports Ladybird's existing
 `WorkerHost`, `PageHost`, and IPC connection logic without importing the
-POSIX process manager. The native-sites build now compiles an unlinked
-`WorkerHost` candidate whose two lifecycle callbacks target a
-`NativeWorkerPageClient` adapter and the bounded Microkit mailbox. The
-candidate inherits the headless `PageClient` defaults only to establish the
-upstream interface. A second unlinked bootstrap candidate initializes a
-dedicated-worker VM, creates a private `Page`/client pair, and calls
-`WorkerHost::run()`. It creates and installs Ladybird's `Core::EventLoop` and
-`EventLoopPlugin` before VM setup, then exposes a bounded `PollForEvents` pump.
-A separate dispatcher candidate consumes and validates a Start mailbox packet,
-decodes the upstream `WorkerAgentStartRequest`, assigns a native agent ID, and
-calls that bootstrap. It pumps queued work on worker-control channel 0 and
-worker-HTTPS completion channel 6. The conditional SDF pairs browser channels
-8/9 with worker channels 0/1, and gives worker HTTPS a distinct channel 6.
-These objects are not linked into a worker service ELF, and the final SDF does
-not yet contain a worker PD. Worker-side resource-loader setup and MessagePort
-delivery are also incomplete. The manifests record `linked: false`, so this
-is compile and composition evidence for the service seam, not runtime support.
+POSIX process manager. The worker image links the adapted `WorkerHost`,
+`NativeWorkerPageClient`, and dispatcher. The dispatcher validates Start
+packets and decodes the upstream `WorkerAgentStartRequest`. The bootstrap
+installs Ladybird's `Core::EventLoop` and `EventLoopPlugin`, initializes the
+private worker VM, and calls `WorkerHost::run()`.
 
-The remaining implementation is to link a separate Microkit worker image,
-compose its PD and private VM/GC/stack regions, route browser requests through
-the native `PageClient`, finish worker-side resource-loader setup, and deliver
-MessagePort traffic and close/exception events. Returning a nonzero agent ID
-from the browser before those pieces are connected would still claim a worker
-that cannot execute JavaScript.
+The opt-in desktop and mobile profiles keep the worker's VM, GC pool and
+stack in its own protection domain. Worker channels 0 and 1 serve the
+browser mailbox, channel 6 serves HTTPS, and channel 7 serves the timer.
+The mailbox carries start results, messages, exceptions and close events.
 
 ## Portability probe
 

@@ -457,11 +457,11 @@ def main():
         erased();screenshot('manual-lock',['swipe'])
     def exercise_dedicated_workers(fixture_origin):
         from desktop_ladybird_storage_input import (
-            WORKER_FETCH_BASE, WORKER_FETCH_CASES,
+            WORKER_FETCH_BASE, WORKER_FETCH_CASES, WORKER_TIMERS_BASE,
             WORKER_MODULE_PAGE, WORKER_MODULE_PASS, WORKER_NAVIGATION_MODES, WORKER_PARALLEL_PASS,
             WORKER_RECOVERY_PASS, WORKER_ROUNDTRIP_PASS,
             fixture_log_offset, verify_worker_module_requests, verify_worker_navigation_trace,
-            verify_worker_fetch_requests, verify_worker_requests, worker_fixture_passed,
+            verify_worker_fetch_requests, verify_worker_requests, verify_worker_timer_requests, worker_fixture_passed,
         )
         assert fixture_origin, 'worker check requires the controlled HTTPS fixture'
         fixture_stage=ROOT/'build/ladybird-native-sites'
@@ -483,6 +483,8 @@ def main():
         for page,result in WORKER_FETCH_CASES:
             visit(WORKER_FETCH_BASE+page,WORKER_FETCH_BASE+result,timeout=180)
         verify_worker_fetch_requests(fixture_stage,fetch_offset)
+        timer_offset=visit(WORKER_TIMERS_BASE+'test.html',WORKER_TIMERS_BASE+'pass.txt')
+        verify_worker_timer_requests(fixture_stage,timer_offset)
         for mode in WORKER_NAVIGATION_MODES:
             start=len(trace())
             visit(f'/native-worker-navigation-{mode}.html', WORKER_ROUNDTRIP_PASS, timeout=180)
@@ -872,7 +874,7 @@ def main():
                     until(lambda:ui()[1]==18 and browser()[3]==1,120,awake=True)
                 open_browser()
                 exercise_dedicated_workers(fetch_fixture_origin)
-                print('PASS mobile worker recovery, dedicated worker Fetch, concurrent HTTPS, navigation cleanup and slot reuse', flush=True)
+                print('PASS mobile worker timers, Fetch, concurrent HTTPS, navigation cleanup and slot reuse', flush=True)
                 manual_lock()
                 restart()
                 assert not status()[1] and status()[3]==0
@@ -888,7 +890,9 @@ def main():
                 print('PASS mobile worker recovery and encrypted storage after cold locked restart', flush=True)
                 result=dict(passed=True,erasures=erasures,saved_data_used=False,
                             loader_sha256=m['loader_sha256'],
-                            scope='classic and module workers, load failures, redirects, dedicated worker Fetch and abort recovery, concurrent HTTPS, navigation cleanup, lock scrub and encrypted browser storage recovery')
+                            scope=('classic and module workers, load failures, redirects, worker Fetch and abort recovery, '
+                                   'independent timer wakeups and cancellation, concurrent HTTPS, navigation cleanup, '
+                                   'lock scrub and encrypted browser storage recovery'))
                 validation=out/'worker-storage-validation.json'
                 validation.write_text(json.dumps(result,indent=2)+'\n')
                 session.update(test_passed=True,scope=result['scope'],validation=str(validation))

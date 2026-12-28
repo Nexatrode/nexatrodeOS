@@ -12,7 +12,7 @@ AK::Optional<Web::HTML::WorkerAgentStartRequest> decode_native_worker_start_requ
     u8 const* input, u32 input_length);
 bool native_worker_service_start_dedicated_agent(
     Web::HTML::WorkerAgentStartRequest&& request, Web::HTML::WorkerAgentId agent_id);
-unsigned native_worker_service_pump(unsigned max_turns);
+void native_worker_service_pump(bool timer_woke);
 bool native_worker_service_handle_terminate();
 bool native_worker_service_reclaim_terminal_slot();
 bool native_worker_service_has_active_slot();
@@ -73,7 +73,6 @@ static void admit_start_request()
         publish_start_failure(agent_id, packet_owner_token, 1);
         return;
     }
-    (void)native_worker_service_pump(32);
 }
 
 // Worker-agent requests arrive on channel 0. The separately mapped worker
@@ -89,12 +88,12 @@ void dispatch_microkit_notification(unsigned channel)
     // Channel 1 is the acknowledgement lane for browser-consumed worker
     // events. Re-pump here so a lifecycle event queued behind a MessagePort
     // packet is retried as soon as the browser frees the shared event slot.
-    if (channel == 0 || channel == 1 || channel == 6)
-        (void)native_worker_service_pump(32);
     if (channel == 1 && native_worker_service_reclaim_terminal_slot()) {
         printf("NEXA-WORKER|SERVICE|ACK-RECLAIM\\n");
         admit_start_request();
     }
+    if (channel == 0 || channel == 1 || channel == 6 || channel == LADYBIRD_WORKER_TIMER_CHANNEL)
+        native_worker_service_pump(channel == LADYBIRD_WORKER_TIMER_CHANNEL);
 }
 
 }

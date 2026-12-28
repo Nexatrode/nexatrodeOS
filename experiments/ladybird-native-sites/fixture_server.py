@@ -219,6 +219,8 @@ async function run() {
     check(head.ok && (await head.text()) === '', 'HEAD body');
     const post = await fetch('echo.txt', {method: 'POST', body: 'worker body'});
     check(await post.text() === 'worker body', 'POST body');
+    const large = await fetch('large.txt');
+    check(large.ok && (await large.text()).length === 560 * 1024, 'response spans the worker pump budget');
     const redirect = await fetch('redirect.txt');
     check(redirect.redirected && redirect.url.endsWith('/resource.json') && redirect.ok, 'upstream redirect');
     await rejects(fetch('redirect.txt', {redirect: 'error'}), 'TypeError');
@@ -239,6 +241,53 @@ async function run() {
 run().catch(error => postMessage(String(error)));
 '''
 
+WORKER_TIMER_PAGE = b'''
+function observe(script, expected) {
+    return new Promise((resolve, reject) => {
+        const worker = globalThis.activeTimerWorker = new Worker(script);
+        function finish(ok, value) {
+            worker.terminate();
+            globalThis.activeTimerWorker = null;
+            if (ok) resolve();
+            else reject(new Error(String(value)));
+        }
+        worker.onerror = event => finish(false, event.message || 'worker failed');
+        worker.onmessage = ({data}) => finish(data === expected, data);
+    });
+}
+async function run() {
+    await observe('timers.js', 'timeout, promise, interval, interval');
+    await observe('replacement.js', 'replacement ready');
+    await fetch('pass.txt');
+    __httpsCheck('native-worker-timers', true);
+}
+run().catch(error => __httpsCheck('native-worker-timers', false, String(error)));
+'''
+
+WORKER_TIMER_SCRIPT = b'''
+const seen = [];
+const canceled = setTimeout(() => seen.push('canceled timeout'), 80);
+clearTimeout(canceled);
+const canceledInterval = setInterval(() => seen.push('canceled interval'), 80);
+clearInterval(canceledInterval);
+setTimeout(function () {
+    seen.push(this === self ? 'timeout' : 'wrong callback receiver');
+}, 100);
+setTimeout(() => Promise.resolve().then(() => seen.push('promise')), 150);
+const interval = setInterval(() => {
+    seen.push('interval');
+    if (seen.filter(value => value === 'interval').length === 2) {
+        clearInterval(interval);
+        setTimeout(() => {
+            // Allow the page to receive the mailbox event and terminate us
+            // even when UTM takes several seconds to schedule the browser.
+            setTimeout(() => fetch('retired.txt'), 15000);
+            postMessage(seen.join(', '));
+        }, 350);
+    }
+}, 270);
+'''
+
 
 def worker_fetch_fixture_response(method, path, request_headers, body=b'', *, slow_started=None):
     base = '/native-worker-fetch/'
@@ -249,6 +298,8 @@ def worker_fetch_fixture_response(method, path, request_headers, body=b'', *, sl
         return 200, 'application/json', b'{"answer":42}', {'X-Nexa-Test': request_headers.get('X-Nexa-Test', '')}
     if name == 'echo.txt' and method == 'POST':
         return 200, 'text/plain', body, {}
+    if name == 'large.txt' and method == 'GET':
+        return 200, 'text/plain', b'x' * (560 * 1024), {}
     if name == 'redirect.txt' and method == 'GET':
         return 302, 'text/plain', b'redirect', {'Location': base + 'resource.json'}
     if name == 'cors.txt' and method == 'GET':
@@ -383,6 +434,13 @@ self.postMessage('ready');
  content[worker_fetch+'page.js']=('text/javascript',WORKER_FETCH_PAGE)
  content[worker_fetch+'worker.js']=('text/javascript',WORKER_FETCH_SCRIPT.replace(b'__CROSS_ORIGIN__',f'https://10.0.2.2:{cors_port}'.encode()))
  content[worker_fetch+'blocked.js']=('text/javascript',b"fetch('blocked-target.txt').then(()=>postMessage('CSP allowed request'),error=>postMessage(error.name==='TypeError'?'ok':String(error)))")
+ worker_timers='/native-worker-timers/'
+ content[worker_timers+'test.html']=('text/html',b'<!doctype html><title>Worker timers</title><script defer src="page.js"></script><p>Worker timers</p>')
+ content[worker_timers+'page.js']=('text/javascript',WORKER_TIMER_PAGE)
+ content[worker_timers+'timers.js']=('text/javascript',WORKER_TIMER_SCRIPT)
+ content[worker_timers+'replacement.js']=('text/javascript',b"setTimeout(() => postMessage('replacement ready'), 15000);")
+ for name in ('pass.txt','retired.txt'):
+  content[worker_timers+name]=('text/plain',b'worker timer fixture')
  for name in ('pass.txt','blocked-pass.txt','after-abort.txt','blocked-target.txt','no-cors.txt'):
   content[worker_fetch+name]=('text/plain',b'worker fetch fixture')
  content['/native-worker-parallel.html']=('text/html',b'<!doctype html><title>Concurrent worker HTTPS</title><script defer src="/native-worker-parallel.js"></script><p>Concurrent worker HTTPS</p>')

@@ -203,6 +203,10 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
             ET.SubElement(channel_node, 'end', pd=left, id=str(left_id), notify='true')
             ET.SubElement(channel_node, 'end', pd=right, id=str(right_id), notify='true')
 
+        timer_channel = ET.SubElement(system, 'channel')
+        ET.SubElement(timer_channel, 'end', pd='browser_worker', id='7', pp='true', notify='false')
+        ET.SubElement(timer_channel, 'end', pd='timer_driver', id='15', notify='true')
+
         mapping(pd('dhcp_client'), 'worker_tcp_io', 0x49003000, 'rw', 'browser_worker_tcp_page')
         channel_node = ET.SubElement(system, 'channel')
         ET.SubElement(channel_node, 'end', pd='browser_https', id='7', pp='true', notify='false')

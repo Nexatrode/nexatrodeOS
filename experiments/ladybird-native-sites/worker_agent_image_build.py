@@ -7,10 +7,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from prepare import HERE, STAGE
+from prepare import HERE, ROOT, STAGE
 import worker_agent_support_build
 import worker_agent_service_build
 import worker_agent_runtime_build
+import worker_agent_dispatch_build
 import worker_agent_fetch_build
 import worker_agent_transport_build
 
@@ -36,15 +37,18 @@ def build() -> dict:
     probe = STAGE / "BrowserRuntimeProbe.o"
     raster = STAGE / "desktop_raster.o"
     message_port = STAGE / "HTML_MessagePort.o"
+    window = ROOT / "build/ladybird-native-window"
+    window_timers = window / "WindowTimers.o"
     if str(probe) not in command or str(raster) not in command or str(message_port) not in command:
         raise RuntimeError("desktop link command no longer has the expected runtime entry objects")
 
-    replaced = [probe, raster, message_port, STAGE / "HTTPS.o", STAGE / "ResourceLoader.o"]
+    replaced = [probe, raster, message_port, STAGE / "HTTPS.o", STAGE / "ResourceLoader.o", window_timers]
     for path in replaced:
         command.remove(str(path))
 
     worker_agent_service_build.build()
     worker_agent_runtime_build.build()
+    worker_agent_dispatch_build.build()
     # The service bootstrap directly queries the event lane before reclaiming
     # a worker slot. Rebuild the per-domain transport object from its source
     # digest before linking, rather than relying on a previous manual build.
@@ -62,6 +66,20 @@ def build() -> dict:
     loader_command[loader_command.index("-c") + 1] = str(HERE / "native_worker_resource_loader.cpp")
     loader_command[-1] = str(worker_loader)
     subprocess.run(loader_command, check=True)
+    # The window profile binds timer callbacks to WindowProxy. Workers use
+    # their own global as thisArg, as in upstream WindowOrWorkerGlobalScope.
+    timer_source = window / "profile/WindowTimers.cpp"
+    timer_text = timer_source.read_text()
+    window_this = "as<Window>(this_impl()).window().ptr()"
+    if timer_text.count(window_this) != 1:
+        raise RuntimeError("native timer callback receiver changed upstream")
+    worker_timer_source = STAGE / "profile/NativeWorkerTimers.cpp"
+    worker_timer_source.write_text(timer_text.replace(window_this, "&this_impl()"))
+    worker_timers = STAGE / "worker-agent-timers.o"
+    timer_command = json.loads((STAGE / "HTML_WorkerAgentParent.command.json").read_text())
+    timer_command[timer_command.index("-c") + 1] = str(worker_timer_source)
+    timer_command[-1] = str(worker_timers)
+    subprocess.run(timer_command, check=True)
     support = worker_agent_support_build.build()
     raster_source = STAGE / "raster.o"
     if not raster_source.is_file():
@@ -84,6 +102,7 @@ def build() -> dict:
         Path(worker_fetch["object"]),
         worker_broker,
         worker_loader,
+        worker_timers,
         STAGE / "worker-agent-transport-service.o",
         candidate_object("https-worker-multiclient-candidate.json",
             "client_notify_object", "client_notify_sha256"),
@@ -119,6 +138,8 @@ def build() -> dict:
         "raster_adapter": str(raster),
         "raster_adapter_sha256": sha(raster),
         "support_manifest": str(STAGE / "worker-agent-support-candidates.json"),
+        "timer_source": str(timer_source),
+        "timer_source_sha256": sha(timer_source),
         "scope": "standalone Ladybird worker service image; not yet admitted by a composed SDF",
     }
     (STAGE / "worker-agent-image-candidate.json").write_text(

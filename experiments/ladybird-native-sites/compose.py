@@ -125,14 +125,15 @@ def main():
         if (not candidate_object.is_file()
             or sha(candidate_object)!=worker_runtime_candidate['sha256']
             or worker_runtime_candidate.get('linked') is not False
-            or worker_runtime_candidate.get('resource_loader')!='worker classic and bounded static module scripts use the native HTTPS broker'
-            or worker_runtime_candidate.get('event_loop_pump')!='bounded PollForEvents pump polls NativeHTTPS and MessagePort; Microkit dispatcher is linked in worker image candidate'):
+            or worker_runtime_candidate.get('timer_wakeups') is not True):
             raise RuntimeError('invalid or unexpectedly linked native worker runtime candidate')
         inputs[str(HERE/'worker_agent_runtime_build.py')]=sha(HERE/'worker_agent_runtime_build.py')
         inputs[str(HERE/'native_worker_service_bootstrap.cpp')]=sha(HERE/'native_worker_service_bootstrap.cpp')
         inputs[str(HERE/'native_worker_page_client.h.in')]=sha(HERE/'native_worker_page_client.h.in')
         inputs[str(HERE/'worker_service_adapter.py')]=sha(HERE/'worker_service_adapter.py')
         inputs[str(HERE/'worker_agent_wire.h')]=sha(HERE/'worker_agent_wire.h')
+        inputs[str(HERE.parent/'ladybird-native-images/support/LibCore/Timer.h')]=sha(HERE.parent/'ladybird-native-images/support/LibCore/Timer.h')
+        inputs[str(HERE.parent/'ladybird-native-page/support/LibCore/EventLoop.h')]=sha(HERE.parent/'ladybird-native-page/support/LibCore/EventLoop.h')
         inputs[str(STAGE/'headless_page.h')]=sha(STAGE/'headless_page.h')
         inputs[str(STAGE/'source/Libraries/LibCore/EventLoop.h')]=sha(STAGE/'source/Libraries/LibCore/EventLoop.h')
         inputs[str(STAGE/'source/Libraries/LibWeb/Platform/EventLoopPlugin.h')]=sha(STAGE/'source/Libraries/LibWeb/Platform/EventLoopPlugin.h')

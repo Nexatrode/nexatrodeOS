@@ -22,6 +22,7 @@ unsigned fetch_worker_script(URL::URL, size_t, GC::Ref<Completion>,
 // Hand one HTTP response back to LibWeb, including redirects and HTTP errors.
 unsigned fetch_worker_resource(URL::URL, GC::Ref<Completion>, Optional<ByteString> origin,
     StringView method, ByteString headers, ReadonlyBytes body);
+bool worker_has_ready_work();
 bool allowed(URL::URL const&);
 bool same_origin(URL::URL const&,URL::URL const&);
 unsigned fetch(URL::URL,size_t,GC::Ref<Completion>,Optional<ByteString> origin = {});

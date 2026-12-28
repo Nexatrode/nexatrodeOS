@@ -13,6 +13,16 @@ uintptr_t browser_worker_agent_page = 1;
 #define LADYBIRD_WORKER_SERVICE 0
 #endif
 
+#if LADYBIRD_WORKER_SERVICE
+void native_worker_arm_wakeup(uint64_t delay_us)
+{
+    /* The sDDF timeout operation takes a relative delay in nanoseconds.
+     * Web timers use signed 32-bit millisecond intervals. */
+    microkit_mr_set(0, delay_us * 1000);
+    (void)microkit_ppcall(LADYBIRD_WORKER_TIMER_CHANNEL, microkit_msginfo_new(1, 1));
+}
+#endif
+
 static LadybirdWorkerAgentPage* shared_page(void)
 {
     if (browser_worker_agent_page <= 1

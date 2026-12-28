@@ -6,6 +6,7 @@
 #include "worker_agent_wire.h"
 
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibGC/Root.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -28,6 +29,7 @@ static u64 active_agent_id;
 static u64 active_owner_token;
 static bool worker_slot_used;
 static bool worker_termination_handled;
+static Optional<u64> armed_deadline_us;
 
 bool native_worker_service_reclaim_terminal_slot()
 {
@@ -73,49 +75,46 @@ static void ensure_worker_event_loop()
     }
 }
 
-// Pump a bounded number of queued callbacks for each Microkit notification.
-// Returning after the budget lets other protection domains run; pending work
-// must be rescheduled by the native service dispatcher before it blocks.
-unsigned native_worker_service_pump(unsigned max_turns)
+static void schedule_worker_wakeup(bool more_work)
 {
-    printf("NEXA-WORKER|SERVICE|PUMP|enter|max=%u\\n", max_turns);
-    if (max_turns == 0 || !worker_event_loop_installed)
-        return 0;
-    unsigned turns = 0;
-    while (turns < max_turns) {
+    auto now = native_us();
+    auto deadline = more_work ? Optional<u64>(now) : Core::Timer::next_deadline_us();
+    if (!deadline.has_value() || deadline == armed_deadline_us)
+        return;
+    armed_deadline_us = deadline;
+    native_worker_arm_wakeup(*deadline > now ? *deadline - now : 0);
+}
+
+void native_worker_service_pump(bool timer_woke)
+{
+    if (timer_woke)
+        armed_deadline_us.clear();
+    if (!worker_event_loop_installed)
+        return;
+    auto& core_loop = Core::EventLoop::current();
+    bool more_work = false;
+    // Bound each dispatch so a long response or callback chain yields back
+    // to Microkit before continuing on the worker's timer notification.
+    for (unsigned turn = 0; turn < 32; ++turn) {
         NativeHTTPS::poll();
         Web::HTML::MessagePort::poll_native_worker_ports();
-        auto& core_loop = Core::EventLoop::current();
-        auto did_work = core_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
-        // Core's pump counts only callbacks present before it runs timers.
-        // A timer can dispatch a message that aborts Fetch and queues a
-        // deferred completion even when the count is zero.
-        if (!did_work)
-            did_work = core_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+        core_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+        more_work = false;
         if (worker_vm_installed) {
             auto& loop = Web::HTML::main_thread_event_loop();
-            // The host pump counts deferred callbacks, while the HTML loop
-            // can queue another task from a timer callback in that same pump.
-            // Drain that work before waiting for another Microkit notification.
-            if (loop.task_queue().has_runnable_tasks()) {
+            if (loop.task_queue().has_runnable_tasks())
                 loop.process();
-                ++did_work;
-            } else if (!loop.microtask_queue_empty()) {
+            else if (!loop.microtask_queue_empty())
                 loop.perform_a_microtask_checkpoint();
-                ++did_work;
-            }
+            more_work = loop.task_queue().has_runnable_tasks() || !loop.microtask_queue_empty();
         }
         if (active_client)
             active_client->flush_pending_lifecycle_events();
-        printf("NEXA-WORKER|SERVICE|PUMP-TURN|worked=%zu\\n", did_work);
-        if (!did_work)
+        more_work = more_work || core_loop.has_pending_callbacks() || NativeHTTPS::worker_has_ready_work();
+        if (!more_work)
             break;
-        ++turns;
     }
-    NativeHTTPS::poll();
-    Web::HTML::MessagePort::poll_native_worker_ports();
-    printf("NEXA-WORKER|SERVICE|PUMP|done|turns=%u\\n", turns);
-    return turns;
+    schedule_worker_wakeup(more_work);
 }
 
 // The WorkerHost owns each agent's realm and module map. The private

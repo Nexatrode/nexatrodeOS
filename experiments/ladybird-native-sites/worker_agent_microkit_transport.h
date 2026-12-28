@@ -37,6 +37,10 @@ int native_worker_agent_reset(void);
 /* True while the peer has not consumed a worker event. */
 int native_worker_agent_event_pending(void);
 
+#define LADYBIRD_WORKER_TIMER_CHANNEL 7
+/* Worker service only. A zero delay replaces a pending timeout immediately. */
+void native_worker_arm_wakeup(uint64_t delay_us);
+
 #ifdef __cplusplus
 }
 #endif

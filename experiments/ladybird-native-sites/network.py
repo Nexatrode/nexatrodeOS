@@ -96,6 +96,9 @@ def attach(root, report_post=False, fetch_body=False):
   c=ET.SubElement(root,'channel');ET.SubElement(c,'end',pd='ladybird_web',id='9');ET.SubElement(c,'end',pd='ladybird_worker',id='1')
   # Keep HTTPS completion separate from worker-agent control.
   c=ET.SubElement(root,'channel');ET.SubElement(c,'end',pd='ladybird_worker',id='6');ET.SubElement(c,'end',pd='browser_https',id='6')
+  c=ET.SubElement(root,'channel')
+  ET.SubElement(c,'end',pd='ladybird_worker',id='7',pp='true',notify='false')
+  ET.SubElement(c,'end',pd='timer_driver',id='15',notify='true')
  used={m.get('mr') for pd in root.findall('protection_domain') for m in pd.findall('map')};existing={m.get('name') for m in root.findall('memory_region')}
  for m in donor.findall('memory_region'):
   if m.get('name') in used-existing:root.insert(0,m)

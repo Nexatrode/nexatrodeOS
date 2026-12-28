@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #pragma once
 #include <AK/Function.h>
+#include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Vector.h>
@@ -33,6 +34,15 @@ public:
     void restart() { stop(); start(); }
     void restart(int ms) { stop(); start(ms); }
     void stop() { m_active=false; }
+    static Optional<uint64_t> next_deadline_us()
+    {
+        Optional<uint64_t> deadline;
+        for (auto* timer = s_head; timer; timer = timer->m_next) {
+            if (timer->m_active && (!deadline.has_value() || timer->m_due < *deadline))
+                deadline = timer->m_due;
+        }
+        return deadline;
+    }
     static void pump() {
         Vector<NonnullRefPtr<Timer>> due;
         auto now=native_us();

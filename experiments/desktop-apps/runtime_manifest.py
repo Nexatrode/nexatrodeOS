@@ -192,6 +192,12 @@ def inventory(path, *, browser=True, maps=False, locked=False):
                 raise ValueError('Ladybird worker event channel must be a notification channel')
             if not has_notification_channel('browser_worker', 6, 'browser_https', 6):
                 raise ValueError('Ladybird worker HTTPS completion channel must be a notification channel')
+            timer = has_channel('browser_worker', 7, 'timer_driver', 15)
+            if timer is None or not has_protected_channel('browser_worker', 7, 'timer_driver', 15) or any(
+                    end.get('notify') != ('true' if end.get('pd') == 'timer_driver' else 'false')
+                    or (end.get('pd') == 'timer_driver' and end.get('pp') == 'true')
+                    for end in timer):
+                raise ValueError('Ladybird worker timer needs a protected request and one-way wakeup')
             tcp_owners = {domain.get('name') for domain in domains.values()
                           if any(mapping.get('mr') == 'worker_tcp_io' for mapping in domain.findall('map'))}
             if not {'browser_https', 'dhcp_client'} <= tcp_owners or tcp_owners - {

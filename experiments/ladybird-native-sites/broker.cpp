@@ -129,6 +129,14 @@ unsigned fetch_worker_resource(URL::URL url, GC::Ref<Completion> callback,
  }
  return ticket;
 }
+
+bool worker_has_ready_work()
+{
+ if (!active)
+  return !queue.is_empty();
+ auto const* reply = reinterpret_cast<Reply const*>(https_response);
+ return __atomic_load_n(&reply->state, __ATOMIC_ACQUIRE) && reply->seq == active->seq;
+}
 #endif
 unsigned fetch(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin){return fetch(move(url),cap,callback,move(origin),"GET"sv,{});}
 unsigned fetch_navigation(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin,StringView method,ByteString headers,ReadonlyBytes request_body){
