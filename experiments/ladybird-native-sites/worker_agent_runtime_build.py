@@ -61,7 +61,7 @@ def build() -> dict:
         "source_sha256": digest.hexdigest(),
         "linked": False,
         "scope": "private VM/Page bootstrap with an owned Core event loop calling upstream dedicated WorkerHost::run",
-        "resource_loader": "worker classic-script HTTPS fetch uses NativeHTTPS broker candidate; module dependency fetching not supported",
+        "resource_loader": "worker classic and bounded static module scripts use the native HTTPS broker",
         "event_loop_pump": "bounded PollForEvents pump polls NativeHTTPS and MessagePort; Microkit dispatcher is linked in worker image candidate",
     }
     (STAGE / "worker-agent-service-bootstrap-candidate.json").write_text(

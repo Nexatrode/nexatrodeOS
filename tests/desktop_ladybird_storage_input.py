@@ -95,6 +95,9 @@ def make_driver(monitor, trace_path, stage, boot, life):
     from input_keys import keys_for_character
 
     class AwakeDriver(Driver):
+        def activity(self):
+            life.activity()
+
         def address(self, path):
             # Match LadybirdCase.url: do not gate keyboard navigation on the
             # ADDRESS-FOCUS serial marker. Other guest domains can split that
@@ -164,6 +167,8 @@ WORKER_BLOCKED_PATHS = {"/native-worker-cross-target.js", "/native-worker-redire
 WORKER_ROUNDTRIP_PASS = "/native-worker-roundtrip-pass.txt"
 WORKER_RECOVERY_PASS = "/native-worker-recovery-pass.txt"
 WORKER_PARALLEL_PASS = "/native-worker-parallel-pass.txt"
+WORKER_MODULE_PAGE = "/native-worker-module/test.html"
+WORKER_MODULE_PASS = "/native-worker-module/pass.txt"
 WORKER_NAVIGATION_MODES = ("starting", "running")
 
 
@@ -244,6 +249,34 @@ def worker_fixture_passed(stage, offset, path):
                    for row in log if row.endswith(b"\n"))
 
 
+def verify_worker_module_requests(stage, offset):
+    with (stage / "requests.jsonl").open("rb") as log:
+        log.seek(offset)
+        requested = [json.loads(row)["path"] for row in log if row.endswith(b"\n")]
+    base = "/native-worker-module/"
+    assert all(base + path not in requested for path in (
+        "cross-entry.js", "cross-dep.js", "blocked/csp.js", "blocked/data.json", "blocked/redirect.js"
+    )), "a denied module worker URL reached the server"
+    assert requested.count(base + "shared.js") == 2, "shared dependency must load once per worker realm"
+    for path in ("real/main.js", "real/left.js", "real/right.js", "data.json"):
+        assert requested.count(base + path) == 2, f"fresh worker did not reload {path}"
+    for path in ("missing-dep.js", "text.txt", "redirect-dep.js", "oversized.js", "missing-first.js"):
+        assert base + path in requested, f"missing module worker error case: {path}"
+
+
+def exercise_worker_module_https(browser, stage):
+    offset = fixture_log_offset(stage)
+    browser.address(WORKER_MODULE_PAGE)
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if worker_fixture_passed(stage, offset, WORKER_MODULE_PASS):
+            verify_worker_module_requests(stage, offset)
+            return
+        browser.activity()
+        time.sleep(.1)
+    raise TimeoutError("module worker graph verification did not complete")
+
+
 def exercise_worker_parallel_https(browser, stage):
     offset = fixture_log_offset(stage)
     browser.address("/native-worker-parallel.html")
@@ -257,8 +290,14 @@ def exercise_worker_parallel_https(browser, stage):
 
 def exercise_worker_navigation(browser):
     for mode in WORKER_NAVIGATION_MODES:
+        offset = fixture_log_offset(browser.stage)
         start = browser.address(f"/native-worker-navigation-{mode}.html")
-        assert browser.wait_worker_result(WORKER_CHECKS[-1], start), mode
+        deadline = time.monotonic() + 90
+        while not worker_fixture_passed(browser.stage, offset, WORKER_ROUNDTRIP_PASS):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"worker did not recover after navigation during {mode}")
+            browser.activity()
+            time.sleep(.1)
         verify_worker_navigation_trace(browser.output()[start:], mode)
 
 

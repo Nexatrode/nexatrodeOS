@@ -25,7 +25,18 @@ public:
  Job(unsigned ticket,URL::URL u,size_t c,GC::Ref<Completion> f,Optional<ByteString> o,bool navigation=false):id(ticket),url(move(u)),initial(url),cap(c),done(f),origin(move(o)),method("GET"),request_headers(),top_level_navigation(navigation){}
  Job(unsigned ticket,URL::URL u,size_t c,GC::Ref<Completion> f,Optional<ByteString> o,StringView m,ByteString h,ReadonlyBytes request_body = {},bool navigation=false):id(ticket),url(move(u)),initial(url),cap(c),done(f),origin(move(o)),method(m),request_headers(move(h)),top_level_navigation(navigation){if(!request_body.is_empty())MUST(this->request_body.try_append(request_body));}
  unsigned id;URL::URL url,initial;size_t cap;GC::Ref<Completion> done;Optional<ByteString> origin;ByteString method;ByteString request_headers;ByteBuffer request_body;ByteBuffer body;NonnullRefPtr<HTTP::HeaderList> headers=HTTP::HeaderList::create();unsigned seq=0,hops=0,length=0;unsigned status=0;bool snapshot=false;bool csp_report=false;bool top_level_navigation=false;
-private:void visit_edges(Visitor& v)override{Base::visit_edges(v);v.visit(done);}
+#ifdef NATIVE_WORKER_BROKER
+ GC::Ptr<WorkerRedirectCheck> worker_redirect_check;
+#endif
+private:
+ void visit_edges(Visitor& v) override
+ {
+  Base::visit_edges(v);
+  v.visit(done);
+#ifdef NATIVE_WORKER_BROKER
+  v.visit(worker_redirect_check);
+#endif
+ }
 };
 GC_DEFINE_ALLOCATOR(Job);
 static Vector<GC::Root<Job>> queue;
@@ -84,6 +95,29 @@ unsigned fetch(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<Byt
  if(!allowed(url)||cap>MAX_RESPONSE_BYTES||pending()>=16||request_body.size()>16384||serialized.length()+origin_length+method.length()+headers.length()+2>2047){auto h=HTTP::HeaderList::create();callback->function()(false,url,*h,{},0);return 0;}
  auto id=++tickets;VERIFY(id);queue.append(GC::make_root(callback->heap().allocate<Job>(id,move(url),cap,callback,move(origin),method,move(headers),request_body)));return id;
 }
+#ifdef NATIVE_WORKER_BROKER
+// Worker CSP enforcement uses the same upstream violation code as the page.
+// The worker script transport has no report upload channel.
+unsigned post_csp_report(URL::URL url, ReadonlyBytes, GC::Ref<Completion> callback)
+{
+ auto keep = GC::make_root(callback);
+ auto headers = HTTP::HeaderList::create();
+ callback->function()(false, url, *headers, {}, 0);
+ return 0;
+}
+
+unsigned fetch_worker_script(URL::URL url, size_t cap, GC::Ref<Completion> callback,
+    GC::Ref<WorkerRedirectCheck> redirect_check, ByteString headers)
+{
+ auto guard = GC::make_root(redirect_check);
+ auto ticket = fetch(move(url), cap, callback, {}, "GET"sv, move(headers));
+ if (ticket) {
+  VERIFY(!queue.is_empty() && queue.last()->id == ticket);
+  queue.last()->worker_redirect_check = redirect_check;
+ }
+ return ticket;
+}
+#endif
 unsigned fetch(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin){return fetch(move(url),cap,callback,move(origin),"GET"sv,{});}
 unsigned fetch_navigation(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin,StringView method,ByteString headers,ReadonlyBytes request_body){
  auto keep=GC::make_root(callback);auto serialized=url.serialize().to_byte_string();auto origin_length=origin.has_value()?origin->length():0;
@@ -123,6 +157,11 @@ void poll(){
    auto location=job->headers->get("Location"sv);auto target=location.has_value()?URL::Parser::basic_parse(*location,job->url):Optional<URL::URL>{};
    auto next_hop=job->hops+1;
    if(!target.has_value()||!HTTPSPolicy::redirect_allowed(job->top_level_navigation,target.has_value()&&same_origin(job->initial,*target),target.has_value()&&allowed(*target),next_hop)){printf("NHTTPS|REDIRECT-DENIED\n");finish(false);return;}
+#ifdef NATIVE_WORKER_BROKER
+   if (job->worker_redirect_check && !job->worker_redirect_check->function()(*target, next_hop)) {
+    printf("NHTTPS|WORKER-REDIRECT-POLICY-DENIED\n");finish(false);return;
+   }
+#endif
    job->hops=next_hop;
    if(HTTPSPolicy::redirect_to_get(r->status,job->method.characters())){
     auto previous=job->method;job->method=ByteString("GET"sv);remove_request_body_headers(*job);wipe_request_body(*job,true);

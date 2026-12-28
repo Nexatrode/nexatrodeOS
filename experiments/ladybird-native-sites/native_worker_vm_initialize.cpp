@@ -15,12 +15,15 @@ void set_vm(JS::VM&);
 
 namespace Web::Bindings {
 
+void install_native_worker_module_hooks(JS::VM&);
+
 void initialize_main_thread_vm(AgentType type)
 {
     VERIFY(type == AgentType::DedicatedWorker);
     auto vm = JS::VM::create();
     vm->set_agent(HTML::WorkerAgent::create(vm->heap(), JS::Agent::CanBlock::Yes));
     NativeDocument::set_vm(*vm);
+    install_native_worker_module_hooks(*vm);
 
     // Follow LibWeb's HostEnqueuePromiseJob path in the standalone worker VM.
     // LibJS's default queue does not enter the job's realm after a native

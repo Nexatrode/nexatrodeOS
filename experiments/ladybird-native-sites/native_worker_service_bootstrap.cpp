@@ -34,6 +34,10 @@ bool native_worker_service_reclaim_terminal_slot()
         || native_worker_agent_event_pending())
         return false;
 
+    // A graph can fail while sibling module loads are still outstanding.
+    // The old realm has been discarded before its terminal event is consumed.
+    if (NativeHTTPS::pending())
+        NativeHTTPS::cancel_all();
     active_worker_host = nullptr;
     active_client = {};
     active_page = {};
@@ -94,16 +98,15 @@ unsigned native_worker_service_pump(unsigned max_turns)
     return turns;
 }
 
-// Candidate entry from a decoded Start packet. The eventual Microkit service
-// owns one VM, one Worker Page, and one dedicated agent in its private domain.
-// The bounded event loop is installed here; ResourceLoader initialization and
-// Microkit notification/re-arm wiring remain separate service requirements.
+// The WorkerHost owns each agent's realm and module map. The private
+// protection domain reuses the VM only after the preceding agent has closed.
 bool native_worker_service_start_dedicated_agent(
     Web::HTML::WorkerAgentStartRequest&& request, Web::HTML::WorkerAgentId agent_id)
 {
     if (agent_id == 0 || request.owner_token == 0
         || request.agent_type != Web::Bindings::AgentType::DedicatedWorker
-        || request.type != Web::Bindings::WorkerType::Classic
+        || (request.type != Web::Bindings::WorkerType::Classic
+            && request.type != Web::Bindings::WorkerType::Module)
         || !request.caller_is_secure_context || request.url.includes_credentials()
         || !NativeHTTPS::allowed(request.url)
         || !request.outside_settings.origin.is_same_origin(request.url.origin())

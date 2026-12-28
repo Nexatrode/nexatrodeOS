@@ -529,6 +529,7 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
    if path=='/xhr-native-response.txt':headers['X-Nexa-Test']='xhr-header-ok'
    if path=='/xhr-native-slow.txt':time.sleep(3)
    sites_fixture.hold_worker_script(path,worker_navigation)
+   headers.update(sites_fixture.worker_fixture_policy_headers(path))
    if path=='/cookie-vault-persist-first.html':
     with lock:
      send_vault_cookies=not cookie_vault_first_served

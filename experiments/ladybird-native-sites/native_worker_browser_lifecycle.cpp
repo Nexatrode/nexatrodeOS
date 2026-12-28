@@ -57,7 +57,6 @@ Web::HTML::WorkerAgentId native_worker_browser_start(Web::HTML::WorkerAgentStart
     if ((native_worker_browser_slot_available() || terminating) && !waiting_start.agent_id
         && request.owner_token != 0
         && request.agent_type == Web::Bindings::AgentType::DedicatedWorker
-        && request.type == Web::Bindings::WorkerType::Classic
         && request.caller_is_secure_context && !request.url.includes_credentials()
         && NativeHTTPS::allowed(request.url)
         && request.outside_settings.origin.is_same_origin(request.url.origin())) {

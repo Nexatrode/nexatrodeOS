@@ -33,9 +33,22 @@ two additional workers. Mobile passed the recovery fixture before and after
 a locked restart and verified that locking cleared the worker domain's
 writable pages. Both checks used the existing disposable UTM VMs.
 
-The native worker admission path checks for
-a secure caller, a same-origin HTTPS script URL without embedded credentials,
-and a classic dedicated worker.
+The native worker admission path checks for a secure caller, a dedicated
+worker, and a same-origin HTTPS script URL without embedded credentials.
+The module worker path uses LibWeb's static graph loader and LibJS linking.
+The native HTTPS broker checks origin before each request and redirect and
+uses LibWeb's CSP rules for allowed destinations. A failed graph cancels its
+remaining downloads before the slot is reused. Worker module graphs are
+bounded to 32 script requests and 256 KiB per source. The worker broker sends
+script GETs without cookies or authentication headers. It does not upload CSP
+violation reports.
+
+The reusable desktop and mobile UTM fixtures passed static JavaScript and
+JSON imports, a shared dependency fetched once per realm, top-level `await`,
+and `import.meta` after a same-origin redirect. Both recovered after missing
+and oversized scripts, invalid MIME types, blocked destinations, and a
+failed graph with queued downloads. The module graph passed again after a
+locked reboot and passphrase unlock on both platforms.
 
 Both unified build commands accept `--ladybird-workers`. Pass the combined
 storage stage through `--ladybird-storage-stage` on desktop and
@@ -65,10 +78,11 @@ server held the worker script until it sent the page’s separate HTTPS
 response. The page read that response and the released worker exchanged
 messages successfully on both platforms.
 
-Keep this profile opt-in. It supports one classic dedicated worker at a time.
-Module workers, shared workers, and transferable messages remain future work.
-The next worker milestone is upstream module loading with a bounded dependency
-graph, including same-origin policy, load errors, and cancellation on navigation.
+Keep this profile opt-in. It supports one dedicated worker at a time. The
+module profile is limited to same-origin JavaScript and JSON dependencies.
+Dynamic imports, cross-origin CORS module graphs, shared workers, and
+transferable messages remain future work. The next worker milestone is
+script-visible worker Fetch with the same cancellation and isolation guarantees.
 
 ## Upstream contract
 
@@ -93,7 +107,10 @@ The relevant upstream implementation is in `Worker.cpp`,
 `WorkerAgentParent.cpp`, `WorkerAgentTypes.h`, `WorkerAgentTypes.cpp`,
 `LibWebView/WorkerProcessManager.cpp`, and `LibWebView/WebWorkerClient.ipc`.
 
-## Initial NexatrodeOS boundary
+## Original NexatrodeOS boundary
+
+The remaining sections record the design and probes that preceded the
+opt-in desktop and mobile profiles described above.
 
 The browser profile compiles a selected set of upstream `LibWeb` units and
 uses `HeadlessPageClient` as its page adapter. The client currently overrides
@@ -359,7 +376,7 @@ the browser heap, browser frame, vault, wallet, or chat regions. This is a
 composition precondition only: no current desktop or mobile image declares the
 worker domain, and the PageClient still returns no agent.
 
-## Verification gate
+## Original verification gate
 
 Before exposing the `Worker` constructor, a desktop and mobile disposable-VM
 fixture should prove: successful classic dedicated-worker startup; `postMessage`

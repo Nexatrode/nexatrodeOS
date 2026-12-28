@@ -14,6 +14,7 @@ import message_port_adapter
 
 SOURCES = {
     "NativeWorkerVMInitialize": "native_worker_vm_initialize.cpp",
+    "NativeWorkerModuleHooks": "source/Libraries/LibWeb/Bindings/MainThreadVM.cpp",
     "NativeWorkerProfile": "native_worker_profile.cpp",
     "NativeWorkerPageClientAllocator": "native_worker_page_client_allocator.cpp",
     "NativeWorkerExposedInterfaces": "native_worker_exposed_interfaces.cpp",
@@ -136,6 +137,44 @@ def remove_function(source: str, signature: str) -> str:
     raise RuntimeError(f"unterminated function body: {signature}")
 
 
+def worker_module_hooks(upstream: str) -> str:
+    # Extract the three LibWeb VM hooks rather than creating a parallel
+    # module resolver/linker. Dynamic import remains disabled in this worker
+    # profile, so dependency fetches always carry the original FetchContext.
+    start = upstream.index("    s_main_thread_vm->host_get_import_meta_properties =")
+    end = upstream.index("    s_main_thread_vm->host_unrecognized_date_string =", start)
+    hooks = upstream[start:end].replace("s_main_thread_vm->", "worker_vm.")
+    hooks = hooks.replace("worker_vm.host_load_imported_module = [](", "worker_vm.host_load_imported_module = [&worker_vm](", 1)
+    old_vm = "auto& vm = *s_main_thread_vm;"
+    assert hooks.count(old_vm) == 1
+    hooks = hooks.replace(old_vm, "auto& vm = worker_vm;")
+    start = hooks.index("        // 2. If settingsObject")
+    end = hooks.index("        // 3. Let referencingScript", start)
+    hooks = hooks[:start] + """        if (!load_state) {
+            auto completion = JS::throw_completion(JS::TypeError::create(
+                settings_object->realm(), "Dynamic import is unavailable in native workers"_string));
+            JS::finish_loading_imported_module(referrer, module_request, payload, completion);
+            return;
+        }
+
+""" + hooks[end:]
+    includes = """#include <LibJS/Module.h>
+#include <LibJS/SourceTextModule.h>
+#include <LibJS/SyntheticModule.h>
+#include <LibWeb/WebAssembly/WebAssemblyModule.h>
+#include <LibJS/Runtime/NativeFunction.h>
+#include <LibJS/Runtime/PrimitiveString.h>
+#include <LibJS/Runtime/VM.h>
+#include <LibWeb/Bindings/ExceptionOrUtils.h>
+#include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/Fetching.h>
+#include <LibWeb/HTML/Scripting/ModuleScript.h>
+#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+"""
+    return includes + "\nnamespace Web::Bindings {\nvoid install_native_worker_module_hooks(JS::VM& worker_vm)\n{\n" + hooks + "}\n}\n"
+
+
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -166,6 +205,10 @@ def build() -> dict:
         if not source.is_file():
             raise FileNotFoundError(source)
         compile_source = source
+        if name == "NativeWorkerModuleHooks":
+            compile_source = STAGE / "profile/NativeWorkerModuleHooks.cpp"
+            compile_source.parent.mkdir(parents=True, exist_ok=True)
+            compile_source.write_text(worker_module_hooks(source.read_text()))
         if name == "NativeWorkerPageClientAllocator":
             command = list(base_command)
             command[command.index("-c") + 1] = str(compile_source)

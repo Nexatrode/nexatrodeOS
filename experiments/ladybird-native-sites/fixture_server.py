@@ -133,6 +133,50 @@ run();
 '''
 
 
+WORKER_MODULE = b'''
+function exercise(url, expected, options = {type: 'module'}) {
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(url, options);
+        const timeout = setTimeout(() => finish(false, 'timeout: ' + url), 20000);
+        function finish(ok, result) {
+            clearTimeout(timeout);
+            worker.terminate();
+            if (ok) resolve(result);
+            else reject(new Error(result));
+        }
+        worker.onerror = () => finish(expected === 'error', 'error');
+        worker.onmessage = event => {
+            if (event.data === 'ready') worker.postMessage('ping');
+            else finish(event.data === expected, String(event.data));
+        };
+    });
+}
+
+async function run() {
+    try {
+        const expected = 'pong:ping:shared-shared-json:worker-native';
+        await exercise('/native-worker-module/entries/main.js', expected);
+        await exercise('/native-worker-module/missing.js', 'error');
+        await exercise('/native-worker-module/mime.js', 'error');
+        await exercise(document.body.getAttribute('data-cross'), 'error');
+        await exercise('/native-worker-module/cross-import.js', 'error');
+        await exercise('/native-worker-module/csp.js', 'error');
+        await exercise('/native-worker-module/csp-json.js', 'error');
+        await exercise('/native-worker-module/csp-redirect.js', 'error');
+        await exercise('/native-worker-module/oversized.js', 'error');
+        await exercise('/native-worker-module/failed-siblings.js', 'error');
+        await exercise('/native-worker-module/entries/main.js', expected);
+        await exercise('/native-worker.js', 'pong:ping', {type: 'classic'});
+        await fetch('/native-worker-module/pass.txt');
+        __httpsCheck('native-worker-module-graph', true);
+    } catch (error) {
+        __httpsCheck('native-worker-module-graph', false, String(error));
+    }
+}
+run();
+'''
+
+
 class WorkerParallelFixture:
     def __init__(self):
         self.started = threading.Event()
@@ -172,9 +216,21 @@ def hold_worker_script(path, navigation_requested):
   navigation_requested.wait(10)
   time.sleep(8)
 
+def worker_fixture_policy_headers(path):
+ if path=='/native-worker-module/csp.js':
+  return {'Content-Security-Policy': "script-src 'none'"}
+ if path=='/native-worker-module/csp-json.js':
+  return {'Content-Security-Policy': "connect-src 'none'"}
+ if path=='/native-worker-module/csp-redirect.js':
+  return {'Content-Security-Policy': "script-src 'self'"}
+ return {}
+
+
 def worker_fixture_redirect(path, other_port):
  if path=='/native-worker-same-redirect.js':return '/native-worker.js'
  if path=='/native-worker-cross-redirect.js':return f'https://10.0.2.2:{other_port}/native-worker-redirect-target.js'
+ if path=='/native-worker-module/entries/main.js':return '/native-worker-module/real/main.js'
+ if path=='/native-worker-module/redirect-dep.js':return f'https://10.0.2.2:{other_port}/native-worker-module/blocked/redirect.js'
  return None
 
 def routes(port=443,cors_port=443):
@@ -199,6 +255,39 @@ self.postMessage('ready');
  content['/native-worker-navigation.js']=('text/javascript',WORKER_NAVIGATION)
  content['/native-worker-navigation-result.html']=content['/native-worker.html']
  content['/native-worker-delayed.js']=content['/native-worker.js']
+ module='/native-worker-module/'
+ content[module+'test.html']=('text/html',f'''<!doctype html><title>Module workers</title><script defer src="{module}test.js"></script><body data-cross="https://10.0.2.2:{cors_port}{module}cross-entry.js">Native module workers</body>'''.encode())
+ content[module+'test.js']=('text/javascript',WORKER_MODULE)
+ content[module+'real/main.js']=('text/javascript',b'''
+import { left } from './left.js';
+import { right } from './right.js';
+import data from '../data.json' with {type:'json'};
+const suffix = await Promise.resolve('worker-native');
+const ownLocation = self.location.pathname.endsWith('/real/main.js')
+    && import.meta.url.endsWith('/real/main.js')
+    && import.meta.resolve('./left.js').endsWith('/real/left.js');
+self.onmessage = event => self.postMessage(
+    ownLocation ? 'pong:' + event.data + ':' + left + '-' + right + '-' + data.words + ':' + suffix : 'wrong URL');
+self.postMessage('ready');
+''')
+ content[module+'real/left.js']=('text/javascript',b"import { shared } from '../shared.js';export const left=shared;")
+ content[module+'real/right.js']=('text/javascript',b"import { shared } from '../shared.js';export const right=shared;")
+ content[module+'shared.js']=('text/javascript',b"export const shared='shared';")
+ content[module+'data.json']=('application/json',b'{"words":"json"}')
+ content[module+'missing.js']=('text/javascript',b"import './missing-dep.js';")
+ content[module+'mime.js']=('text/javascript',b"import './text.txt';")
+ content[module+'text.txt']=('text/plain',b"export const unused=1;")
+ content[module+'cross-import.js']=('text/javascript',f"import 'https://10.0.2.2:{cors_port}{module}cross-dep.js';".encode())
+ content[module+'csp.js']=('text/javascript',b"import './blocked/csp.js';")
+ content[module+'csp-json.js']=('text/javascript',b"import './blocked/data.json' with {type:'json'};")
+ content[module+'blocked/data.json']=('application/json',b'{}')
+ content[module+'csp-redirect.js']=('text/javascript',b"import './redirect-dep.js';")
+ content[module+'oversized.js']=('text/javascript',b'/*'+b' '*(256*1024)+b'*/')
+ content[module+'failed-siblings.js']=('text/javascript',b"import './missing-first.js';import './unused-after-failure.js';")
+ content[module+'unused-after-failure.js']=('text/javascript',b"self.postMessage('stale worker ran');")
+ for name in ('cross-entry.js','cross-dep.js','blocked/csp.js','blocked/redirect.js'):
+  content[module+name]=('text/javascript',b"self.postMessage('should not run');")
+ content[module+'pass.txt']=('text/plain',b'passed')
  content['/native-worker-parallel.html']=('text/html',b'<!doctype html><title>Concurrent worker HTTPS</title><script defer src="/native-worker-parallel.js"></script><p>Concurrent worker HTTPS</p>')
  content['/native-worker-parallel.js']=('text/javascript',WORKER_PARALLEL)
  content['/native-worker-parallel-held.js']=content['/native-worker.js']
@@ -1176,6 +1265,7 @@ def serving(stage):
    path=self.path.split('?',1)[0];status=200;headers={}
    if path in ('/fetch-api-slow.txt','/xhr-native-slow.txt'):time.sleep(3)
    hold_worker_script(path,worker_navigation)
+   headers.update(worker_fixture_policy_headers(path))
    if path=='/replace-slow.html':replacement.clear();replacement.wait(20);path='/index.html'
    if path=='/index.html':replacement.set()
    if path=='/slow.html':time.sleep(3);path='/index.html'

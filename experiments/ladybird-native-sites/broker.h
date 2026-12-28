@@ -15,6 +15,10 @@ constexpr size_t MAX_RESPONSE_BYTES=2*1024*1024;
 // the upstream parser. The parser's constructed-content budget is also 512 KiB.
 constexpr size_t MAX_DOCUMENT_RESPONSE_BYTES=512*1024;
 using Completion=GC::Function<void(bool,URL::URL const&,HTTP::HeaderList const&,ReadonlyBytes,unsigned)>;
+// Worker scripts attach their origin and CSP check to each redirect hop.
+using WorkerRedirectCheck = GC::Function<bool(URL::URL const&, u8 redirect_count)>;
+unsigned fetch_worker_script(URL::URL, size_t, GC::Ref<Completion>,
+    GC::Ref<WorkerRedirectCheck>, ByteString headers);
 bool allowed(URL::URL const&);
 bool same_origin(URL::URL const&,URL::URL const&);
 unsigned fetch(URL::URL,size_t,GC::Ref<Completion>,Optional<ByteString> origin = {});

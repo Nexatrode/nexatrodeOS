@@ -138,6 +138,8 @@ def adapt_worker_host(source: str) -> str:
         "\n            protected_this->m_native_port = GC::Root<Web::HTML::MessagePort> { *inside_port };",
         1,
     )
+    source = replace_once(source, "    m_worker_global_scope = worker_global_scope;",
+        "    m_worker_global_scope = worker_global_scope;\n    worker_global_scope->set_type(m_type);")
     while "if (is_shared) {" in source:
         source = remove_braced_block(source, "if (is_shared) {")
     source = replace_once(
@@ -152,16 +154,53 @@ def adapt_worker_host(source: str) -> str:
     )
     source = replace_once(
         source,
+        "auto perform_fetch_function = [inside_settings, worker_global_scope, is_shared]",
+        "auto perform_fetch_function = [inside_settings, worker_global_scope, is_shared, "
+        "is_module = m_type == Web::Bindings::WorkerType::Module, remaining_scripts = 32u]",
+    )
+    source = replace_once(
+        source,
+        "ProcessResponseConsumeBodyFunction process_custom_fetch_response) ->",
+        "ProcessResponseConsumeBodyFunction process_custom_fetch_response) mutable ->",
+    )
+    source = replace_once(
+        source,
+        "        Web::Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input {};",
+        "        Web::Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input {};\n"
+        "        if (!remaining_scripts) {\n"
+        "            auto error = Web::Fetch::Infrastructure::Response::network_error(vm, "
+        "\"Native worker module graph exceeds 32 scripts\"_string);\n"
+        "            process_custom_fetch_response(error, Web::Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag {});\n"
+        "            return {};\n"
+        "        }\n"
+        "        --remaining_scripts;",
+    )
+    source = replace_once(
+        source,
         "            Web::Fetch::Fetching::fetch(realm, request, Web::Fetch::Infrastructure::FetchAlgorithms::create(vm, move(fetch_algorithms_input)));\n            return {};",
-        "            NativeWeb::native_worker_perform_fetch(inside_settings, request,\n"
+        "            NativeWeb::native_worker_perform_fetch(inside_settings, request, true, is_module,\n"
         "                move(fetch_algorithms_input.process_response_consume_body));\n            return {};",
     )
     source = replace_once(
         source,
         "        Web::Fetch::Fetching::fetch(realm, request, Web::Fetch::Infrastructure::FetchAlgorithms::create(vm, move(fetch_algorithms_input)));",
-        "        NativeWeb::native_worker_perform_fetch(inside_settings, request,\n"
+        "        NativeWeb::native_worker_perform_fetch(inside_settings, request, false, is_module,\n"
         "            move(fetch_algorithms_input.process_response_consume_body));",
     )
+    source = replace_once(
+        source,
+        "            // 1. Set worker global scope's url to response's url.",
+        "            if (response->is_network_error()) {\n"
+        "                process_custom_fetch_response_function->function()(response, body_bytes);\n"
+        "                return;\n"
+        "            }\n\n"
+        "            // 1. Set worker global scope's url to response's url.",
+    )
+    startup_abort = ("            dbgln(\"Failed to run worker script\");\n"
+                     "            // FIXME: Abort the worker properly\n"
+                     "            TODO();")
+    assert source.count(startup_abort) == 2
+    source = source.replace(startup_abort, "            on_complete->function()(nullptr);")
     # The first native worker service is dedicated-worker-only. Remove the
     # shared-worker callbacks from this image so its transitive link closure
     # does not pull unsupported shared-owner machinery into the mobile and

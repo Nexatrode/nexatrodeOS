@@ -10,6 +10,7 @@ namespace NativeWeb {
 void native_worker_perform_fetch(
     GC::Ref<Web::HTML::WorkerEnvironmentSettingsObject>,
     GC::Ref<Web::Fetch::Infrastructure::Request>,
+    bool is_dependency, bool is_module,
     Web::Fetch::Infrastructure::FetchAlgorithms::ProcessResponseConsumeBodyFunction);
 
 }

@@ -38,8 +38,8 @@ def build() -> dict:
         "source_sha256": digest.hexdigest(),
         "linked": False,
         "scope": "upstream WorkerHost script-fetch callback uses the existing supervised HTTPS broker and preserves Fetch response processing",
-        "supported": ["HTTPS GET classic worker script", "HTTPS GET imported classic script"],
-        "not_supported": ["module dependency graph", "non-GET worker requests", "worker-origin cookie/auth forwarding"],
+        "supported": ["HTTPS GET classic worker script", "HTTPS GET static worker module graph"],
+        "not_supported": ["cross-origin modules", "dynamic worker imports", "non-GET worker requests", "worker-origin cookie/auth forwarding"],
     }
     (STAGE / "worker-agent-fetch-broker-candidate.json").write_text(
         json.dumps(record, indent=2) + "\n"

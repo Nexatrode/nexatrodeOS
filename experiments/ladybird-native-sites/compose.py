@@ -125,7 +125,7 @@ def main():
         if (not candidate_object.is_file()
             or sha(candidate_object)!=worker_runtime_candidate['sha256']
             or worker_runtime_candidate.get('linked') is not False
-            or worker_runtime_candidate.get('resource_loader')!='worker classic-script HTTPS fetch uses NativeHTTPS broker candidate; module dependency fetching not supported'
+            or worker_runtime_candidate.get('resource_loader')!='worker classic and bounded static module scripts use the native HTTPS broker'
             or worker_runtime_candidate.get('event_loop_pump')!='bounded PollForEvents pump polls NativeHTTPS and MessagePort; Microkit dispatcher is linked in worker image candidate'):
             raise RuntimeError('invalid or unexpectedly linked native worker runtime candidate')
         inputs[str(HERE/'worker_agent_runtime_build.py')]=sha(HERE/'worker_agent_runtime_build.py')

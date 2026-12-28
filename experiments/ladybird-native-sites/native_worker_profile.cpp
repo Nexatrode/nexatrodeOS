@@ -10,7 +10,6 @@ namespace Web::HTML {
 bool module_type_allowed(EnvironmentSettingsObject const&, AK::StringView module_type)
 {
     return module_type == "javascript-or-wasm"sv
-        || module_type == "css"sv
         || module_type == "json"sv;
 }
 

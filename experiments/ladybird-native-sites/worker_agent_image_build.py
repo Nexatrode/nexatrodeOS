@@ -39,7 +39,7 @@ def build() -> dict:
     if str(probe) not in command or str(raster) not in command or str(message_port) not in command:
         raise RuntimeError("desktop link command no longer has the expected runtime entry objects")
 
-    replaced = [probe, raster, message_port]
+    replaced = [probe, raster, message_port, STAGE / "HTTPS.o"]
     for path in replaced:
         command.remove(str(path))
 
@@ -50,6 +50,13 @@ def build() -> dict:
     # digest before linking, rather than relying on a previous manual build.
     worker_agent_transport_build.build()
     worker_fetch = worker_agent_fetch_build.build()
+    # Keep worker policy out of the ordinary browser transport profile.
+    worker_broker = STAGE / "worker-agent-native-https.o"
+    broker_command = json.loads((STAGE / "HTTPS.command.json").read_text())
+    broker_command[1:1] = ["-DNATIVE_WORKER_BROKER=1"]
+    broker_command[broker_command.index("-c") + 1] = str(HERE / "broker.cpp")
+    broker_command[-1] = str(worker_broker)
+    subprocess.run(broker_command, check=True)
     support = worker_agent_support_build.build()
     raster_source = STAGE / "raster.o"
     if not raster_source.is_file():
@@ -70,6 +77,7 @@ def build() -> dict:
         candidate_object("worker-agent-start-request-codec-candidate.json"),
         candidate_object("worker-agent-service-dispatch-candidate.json"),
         Path(worker_fetch["object"]),
+        worker_broker,
         STAGE / "worker-agent-transport-service.o",
         candidate_object("https-worker-multiclient-candidate.json",
             "client_notify_object", "client_notify_sha256"),
@@ -89,6 +97,8 @@ def build() -> dict:
     command_path = STAGE / "worker-agent-image-candidate.command.json"
     command_path.write_text(json.dumps(command, indent=2) + "\n")
     subprocess.run(command, check=True)
+    strip = shutil.which("llvm-strip") or "/opt/homebrew/opt/llvm/bin/llvm-strip"
+    subprocess.run([strip, "--strip-debug", output], check=True)
 
     record = {
         "artifact": str(output),
