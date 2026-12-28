@@ -170,9 +170,11 @@ class Lifecycle:
         self.until(lambda:self.locked(epoch),timeout=90,awake=False)
         self.unlock(epoch,generation+1);self.recover_chat(c,'triowhilelocked');c['send']('trioafteridle')
         self.key('f9');self.until(lambda:self.locked(epoch+1));self.screenshot('before-locked-reboot')
-        reset_trace=len(c['trace'].read_text(errors='replace'))
         self.q.send('system_reset');self.marker('LOCK_AUTH|RESTORED_LOCKED');self.until(lambda:self.locked(1))
-        self.until(lambda:'DISPLAY_AGENT|READY|' in c['trace'].read_text(errors='replace')[reset_trace:] and gpu_boot_state(self.q,self.data,True)['gpu'][9]>=2444,timeout=60,awake=True)
+        # Concurrent guest logs can split the display agent's READY line.
+        # Require a stable lock acknowledgement for the negotiated viewport.
+        self.until(lambda:(boot:=self.locked(1)) and boot['gpu'][9]>=2444 and boot['gpu'][10]>=1560,
+                   timeout=60,awake=True)
         time.sleep(1.0)
         reboot_unlock_trace=len(c['trace'].read_text(errors='replace'))
         self.unlock(1,1);self.recover_chat(c,'triowhilelocked');c['send']('trioafterreboot')

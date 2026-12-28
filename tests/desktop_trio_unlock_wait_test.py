@@ -1,12 +1,43 @@
 """The disposable lock harness must stay active while an unlock completes."""
 import ast
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).with_name("desktop_trio_lock_input.py")
 
 
 class UnlockWaitTests(unittest.TestCase):
+    def test_reboot_accepts_presented_retina_lock_with_interleaved_serial_log(self):
+        from desktop_trio_lock_input import Lifecycle
+
+        with TemporaryDirectory() as temp:
+            trace = Path(temp) / "trace.log"
+            trace.write_text("DISPLAY_AGENT|RSIMPLEX_SESSION|BOOT_SNAPSHOT_RANGE|16\n")
+            harness = Lifecycle(Mock(), trace.parent, trace.parent)
+            harness.status = Mock(return_value=(2, 0, 2, 0, 60000, 3, 0, 0, 2, 0))
+            harness.marker = Mock()
+            harness.key = Mock()
+            harness.screenshot = Mock()
+            harness.recover_chat = Mock()
+            boot = {"ready": True, "gpu": [0] * 9 + [2560, 1564]}
+            harness.locked = Mock(return_value=boot)
+            reached_reboot_unlock = RuntimeError("reached reboot unlock")
+            harness.unlock = Mock(side_effect=[None, reached_reboot_unlock])
+
+            def check_once(predicate, **kwargs):
+                value = predicate()
+                self.assertTrue(value, "stable Retina lock should satisfy the reboot wait")
+                return value
+
+            harness.until = check_once
+            with patch("desktop_trio_lock_input.time.sleep"):
+                with self.assertRaisesRegex(RuntimeError, "reached reboot unlock"):
+                    harness.finish({"trace": trace, "send": Mock()})
+            harness.q.send.assert_called_once_with("system_reset")
+            harness.unlock.assert_called_with(1, 1)
+
     def test_unlock_poll_keeps_disposable_vm_awake(self):
         tree = ast.parse(SOURCE.read_text())
         lifecycle = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Lifecycle")
