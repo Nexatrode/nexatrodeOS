@@ -49,7 +49,9 @@ def build(target: str = "desktop", *, storage_link: Path | None = None) -> dict:
     if worker_agent_header_text.count(declaration) != 1:
         raise RuntimeError("WorkerAgentParent lifecycle declaration changed")
     worker_agent_header_text = worker_agent_header_text.replace(
-        declaration, declaration + "\n    void request_termination();", 1
+        declaration, declaration + "\n    static void retire_native_document(WorkerAgentOwnerToken, DOM::Document&);"
+        "\n    static void terminate_native_owner(WorkerAgentOwnerToken);"
+        "\n    void request_termination();", 1
     )
     (overlay / "WorkerAgentParent.h").write_text(worker_agent_header_text)
 
@@ -98,13 +100,30 @@ def build(target: str = "desktop", *, storage_link: Path | None = None) -> dict:
     if namespace_close < 0 or parent_text.find("\n}", namespace_close + 1) >= 0:
         raise RuntimeError("WorkerAgentParent namespace close changed")
     parent_method = (
+        "\nvoid WorkerAgentParent::terminate_native_owner(WorkerAgentOwnerToken token)\n{\n"
+        "    auto parent = worker_agent_parents().find(token);\n"
+        "    if (parent != worker_agent_parents().end())\n"
+        "        parent->value->request_termination();\n"
+        "}\n"
+        "\nvoid WorkerAgentParent::retire_native_document(WorkerAgentOwnerToken token, DOM::Document& document)\n{\n"
+        "    auto parent = worker_agent_parents().find(token);\n"
+        "    if (parent != worker_agent_parents().end() && parent->value->m_outside_settings->responsible_document().ptr() == &document)\n"
+        "        parent->value->request_termination();\n"
+        "}\n"
         "\nvoid WorkerAgentParent::request_termination()\n{\n"
         "    if (m_agent_id == 0)\n        return;\n"
         "    auto agent_id = m_agent_id;\n    m_agent_id = 0;\n"
+        "    m_outside_port->close();\n"
+        "    release_startup_keep_alive();\n"
         "    Bindings::principal_host_defined_page(m_outside_settings->realm()).client().close_worker_agent(agent_id, m_owner_token);\n"
         "}\n"
     )
     parent_text = parent_text[:namespace_close] + parent_method + parent_text[namespace_close:]
+    error_dispatch = "        m_worker_event_target->dispatch_event(DOM::Event::create(m_outside_settings->realm(), EventNames::error));"
+    if parent_text.count(error_dispatch) != 1:
+        raise RuntimeError("worker startup error dispatch changed")
+    parent_text = parent_text.replace(error_dispatch,
+        "        if (!m_outside_port->is_detached())\n    " + error_dispatch, 1)
     parent_candidate_source = candidate_dir / "NativeWorkerAgentParentCandidate.cpp"
     parent_candidate_source.write_text(parent_text)
     parent_candidate_object = candidate_dir / "worker-agent-browser-parent-candidate.o"
@@ -198,6 +217,8 @@ def build(target: str = "desktop", *, storage_link: Path | None = None) -> dict:
             "    }\n"
         ) + headless[end:]
         headless = headless.replace("HeadlessPageClient", "NativeWorkerPageClient")
+        headless = headless.replace("override { printf(\"PAGE|START-LOADING",
+            "override { native_worker_browser_navigation_started(); printf(\"PAGE|START-LOADING", 1)
         close_noop = "virtual void close_worker_agent(Web::HTML::WorkerAgentId, Web::HTML::WorkerAgentOwnerToken) override { }"
         if headless.count(close_noop) != 1:
             raise RuntimeError("candidate worker close hook changed")
@@ -304,6 +325,7 @@ def build(target: str = "desktop", *, storage_link: Path | None = None) -> dict:
     lifecycle_command = json.loads((STAGE / "HTML_WorkerAgentParent.command.json").read_text())
     lifecycle_command[lifecycle_command.index("-c") + 1] = str(lifecycle_source)
     lifecycle_command[-1] = str(lifecycle_obj)
+    lifecycle_command[1:1] = ["-I", str(candidate_dir / "overlay")]
     subprocess.run(lifecycle_command, check=True)
 
     import worker_agent_transport_build

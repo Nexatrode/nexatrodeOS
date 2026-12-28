@@ -165,6 +165,8 @@ bool native_worker_service_handle_terminate()
     printf("NEXA-WORKER|SERVICE|TERMINATE|agent=%llu|owner=%llu\\n",
         (unsigned long long)agent_id, (unsigned long long)owner_token);
     active_worker_host->close_for_native_termination();
+    printf("NEXA-WORKER|SERVICE|CANCEL-FETCH|count=%u\n", NativeHTTPS::pending());
+    NativeHTTPS::cancel_all();
     active_client->did_close_worker();
     active_client->flush_pending_lifecycle_events();
     printf("NEXA-WORKER|SERVICE|CLOSED|agent=%llu|owner=%llu\\n",

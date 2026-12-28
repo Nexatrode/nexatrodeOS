@@ -15,7 +15,7 @@ import base64,contextlib,hashlib,http.server,json,ssl,threading,time,os
 def serving(stage, *, trusted_secondary=False):
  import gates
  gates.configure(stage)
- cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
+ cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();worker_navigation=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
  # This server listens on the good and secondary fixture ports.
  content.update({path: response for path, response in sites_fixture.routes(cfg['good_port'],cfg['bad_port']).items()
                  if path.startswith('/native-worker')})
@@ -528,6 +528,7 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
    # The shared XHR page also exercises custom headers, POST and timeout.
    if path=='/xhr-native-response.txt':headers['X-Nexa-Test']='xhr-header-ok'
    if path=='/xhr-native-slow.txt':time.sleep(3)
+   sites_fixture.hold_worker_script(path,worker_navigation)
    if path=='/cookie-vault-persist-first.html':
     with lock:
      send_vault_cookies=not cookie_vault_first_served

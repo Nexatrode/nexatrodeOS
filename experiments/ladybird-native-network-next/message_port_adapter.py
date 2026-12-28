@@ -159,6 +159,12 @@ WebIDL::ExceptionOr<void> MessagePort::transfer_receiving_steps(HTML::TransferDa
     source = replace_once(source, old, new)
 
     if native_worker_mailbox_candidate:
+        # Terminating a native worker closes its implicit port. A message
+        # already in the event-loop queue must not run against that realm.
+        source = replace_once(source,
+            "    // 1. Let finalTargetPort be the MessagePort in whose port message queue the task now finds itself.",
+            "    if (m_native_worker_agent_id && is_detached())\n        return;\n\n"
+            "    // 1. Let finalTargetPort be the MessagePort in whose port message queue the task now finds itself.")
         # This is deliberately an unlinked candidate until the worker PD is
         # composed. The first native message profile accepts only structured
         # records with no IPC attachments; transfer-list semantics are rejected

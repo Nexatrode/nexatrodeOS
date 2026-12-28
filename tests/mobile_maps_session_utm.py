@@ -456,11 +456,12 @@ def main():
         click_word_until('NOW',lambda:not status()[1] and status()[2]>old,timeout=60)
         erased();screenshot('manual-lock',['swipe'])
     def exercise_dedicated_workers(fixture_origin):
-        from desktop_ladybird_storage_input import WORKER_CHECKS, WORKER_FAILURE_CHECKS, verify_worker_requests
+        from desktop_ladybird_storage_input import (WORKER_CHECKS, WORKER_FAILURE_CHECKS,
+            WORKER_NAVIGATION_MODES, verify_worker_navigation_trace, verify_worker_requests)
         assert fixture_origin, 'worker check requires the controlled HTTPS fixture'
         fixture_stage=ROOT/'build/ladybird-native-sites'
-        for path, labels in (('/native-worker.html', WORKER_CHECKS),
-                             ('/native-worker-failures.html', WORKER_FAILURE_CHECKS)):
+        for path, labels in (('/native-worker.html', WORKER_CHECKS[-1:]),
+                             ('/native-worker-failures.html', WORKER_FAILURE_CHECKS[-1:])):
             log=fixture_stage/'requests.jsonl'
             offset=len(log.read_text()) if log.is_file() else 0
             start=len(trace())
@@ -471,6 +472,13 @@ def main():
                 assert serial_marker(check+'1',trace()[start:]),f'worker check failed: {label}'
             if path=='/native-worker-failures.html':
                 verify_worker_requests(fixture_stage,offset)
+        for mode in WORKER_NAVIGATION_MODES:
+            start=len(trace())
+            enter_address(f'{fixture_origin}/native-worker-navigation-{mode}.html')
+            marker=f'|{WORKER_CHECKS[-1]}|ok='
+            until(lambda:serial_marker(marker,trace()[start:]),180,awake=True)
+            assert serial_marker(marker+'1',trace()[start:]),f'worker navigation failed: {mode}'
+            verify_worker_navigation_trace(trace()[start:],mode)
 
     def reopen(touch=False,worker_fixture_origin=None):
         trace_before=len(trace())

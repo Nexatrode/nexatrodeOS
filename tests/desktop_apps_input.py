@@ -192,9 +192,11 @@ def exercise(monitor,trace,temporary,evidence,browser=False,ladybird=False,ladyb
                 browser_case.open()
                 verify_browser_storage_initial(monitor,trace,storage_stage,lifecycle,viewport,app_count)
                 if ladybird_workers:
-                    from desktop_ladybird_storage_input import verify_browser_worker_failures, verify_browser_workers
+                    from desktop_ladybird_storage_input import (exercise_worker_navigation, make_driver,
+                        verify_browser_worker_failures, verify_browser_workers)
                     verify_browser_workers(monitor,trace,storage_stage,1,lifecycle,viewport,app_count)
                     verify_browser_worker_failures(monitor,trace,storage_stage,1,lifecycle,viewport,app_count)
+                    exercise_worker_navigation(make_driver(monitor,trace,storage_stage,1,lifecycle))
                     checks.append('Ladybird exchanges worker messages and reuses the slot after normal termination and failed loads')
                 browser_case.minimize()
                 click(chat_dock,h-72)

@@ -78,6 +78,27 @@ async function run() {
 run();
 '''
 
+WORKER_NAVIGATION = b'''
+const mode = document.body.getAttribute('data-mode');
+const worker = new Worker(mode === 'starting' ? '/native-worker-delayed.js' : '/native-worker.js');
+worker.onerror = () => __httpsCheck('native-worker-navigation-' + mode, false);
+if (mode === 'starting') {
+    setTimeout(() => location.assign('/native-worker-navigation-result.html'), 500);
+} else {
+    worker.onmessage = event => {
+        if (event.data === 'ready') worker.postMessage('ping');
+        if (event.data === 'pong:ping') location.assign('/native-worker-navigation-result.html');
+    };
+}
+'''
+
+def hold_worker_script(path, navigation_requested):
+ if path=='/native-worker-navigation-starting.html':navigation_requested.clear()
+ if path=='/native-worker-navigation-result.html':navigation_requested.set()
+ if path=='/native-worker-delayed.js':
+  navigation_requested.wait(10)
+  time.sleep(8)
+
 def worker_fixture_redirect(path, other_port):
  if path=='/native-worker-same-redirect.js':return '/native-worker.js'
  if path=='/native-worker-cross-redirect.js':return f'https://10.0.2.2:{other_port}/native-worker-redirect-target.js'
@@ -100,6 +121,11 @@ self.postMessage('ready');
 ''')
  content['/native-worker-failures.html']=('text/html',f'''<!doctype html><html><head><title>Native Worker recovery</title><script defer src="/native-worker-failures.js"></script></head><body><p id="cross">https://10.0.2.2:{cors_port}/native-worker-cross-target.js</p></body></html>'''.encode())
  content['/native-worker-failures.js']=('text/javascript',WORKER_FAILURES)
+ for mode in ('starting','running'):
+  content[f'/native-worker-navigation-{mode}.html']=('text/html',f'''<!doctype html><html><head><script defer src="/native-worker-navigation.js"></script></head><body data-mode="{mode}">Worker navigation</body></html>'''.encode())
+ content['/native-worker-navigation.js']=('text/javascript',WORKER_NAVIGATION)
+ content['/native-worker-navigation-result.html']=content['/native-worker.html']
+ content['/native-worker-delayed.js']=content['/native-worker.js']
  content['/native-worker-text.txt']=('text/plain',content['/native-worker.js'][1])
  for path in ('/native-worker-cross-target.js','/native-worker-redirect-target.js'):
   content[path]=content['/native-worker.js']
@@ -1052,7 +1078,7 @@ addEventListener('load',()=>__httpsCheck('webfont-fallback-ready',true));
  return content
 @contextlib.contextmanager
 def serving(stage):
- cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
+ cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
  class Handler(http.server.BaseHTTPRequestHandler):
   protocol_version='HTTP/1.1'
   def log_message(self,*args):pass
@@ -1071,6 +1097,7 @@ def serving(stage):
    self.record_request('GET')
    path=self.path.split('?',1)[0];status=200;headers={}
    if path in ('/fetch-api-slow.txt','/xhr-native-slow.txt'):time.sleep(3)
+   hold_worker_script(path,worker_navigation)
    if path=='/replace-slow.html':replacement.clear();replacement.wait(20);path='/index.html'
    if path=='/index.html':replacement.set()
    if path=='/slow.html':time.sleep(3);path='/index.html'

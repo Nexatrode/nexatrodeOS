@@ -12,6 +12,18 @@ spec.loader.exec_module(driver)
 
 
 class DesktopLadybirdStorageInputTests(unittest.TestCase):
+    def test_worker_navigation_requires_canceling_pending_script(self):
+        trace = (
+            "NEXA-WORKER|SERVICE|TERMINATE|agent=1\n"
+            "NEXA-WORKER|SERVICE|SLOT-RECLAIMED\n"
+            "NHTTPS|PAGE|url=https://test/native-worker-navigation-result.html|generation=2\n"
+        )
+        driver.verify_worker_navigation_trace(trace, "running")
+        trace = "/native-worker-delayed.js\n" + trace
+        with self.assertRaisesRegex(AssertionError, "fetch was not canceled"):
+            driver.verify_worker_navigation_trace(trace, "starting")
+        driver.verify_worker_navigation_trace(trace + "NEXA-WORKER|SERVICE|CANCEL-FETCH|count=1\n", "starting")
+
     def test_worker_check_accepts_interleaved_serial_prefix(self):
         import re
 

@@ -82,15 +82,15 @@ static void admit_start_request()
 void dispatch_microkit_notification(unsigned channel)
 {
     printf("NEXA-WORKER|SERVICE|NOTIFY|channel=%u\n", channel);
-    if (channel == 0)
+    if (channel == 0) {
         admit_start_request();
+        (void)native_worker_service_handle_terminate();
+    }
     // Channel 1 is the acknowledgement lane for browser-consumed worker
     // events. Re-pump here so a lifecycle event queued behind a MessagePort
     // packet is retried as soon as the browser frees the shared event slot.
     if (channel == 0 || channel == 1 || channel == 6)
         (void)native_worker_service_pump(32);
-    if (channel == 0)
-        (void)native_worker_service_handle_terminate();
     if (channel == 1 && native_worker_service_reclaim_terminal_slot()) {
         printf("NEXA-WORKER|SERVICE|ACK-RECLAIM\\n");
         admit_start_request();

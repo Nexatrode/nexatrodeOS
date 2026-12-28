@@ -161,6 +161,7 @@ WORKER_FAILURE_CHECKS = ("native-worker-missing", "native-worker-mime",
                          "native-worker-cross-origin", "native-worker-cross-redirect",
                          "native-worker-same-redirect", "native-worker-after-failure")
 WORKER_BLOCKED_PATHS = {"/native-worker-cross-target.js", "/native-worker-redirect-target.js"}
+WORKER_NAVIGATION_MODES = ("starting", "running")
 
 
 def verify_worker_requests(stage, offset):
@@ -211,6 +212,24 @@ def verify_browser_worker_failures(monitor, trace_path, stage, boot_num, life, v
     # surviving simultaneous service output.
     wait_worker_checks(browser, "/native-worker-failures.html", WORKER_FAILURE_CHECKS[-1:])
     verify_worker_requests(stage, offset)
+
+
+def verify_worker_navigation_trace(output, mode):
+    output = normalize_interleaved_console(output)
+    assert "LADYBIRD|FAIL|" not in output
+    assert serial_marker("|SERVICE|TERMINATE|agent=", output), "outgoing worker did not terminate"
+    assert serial_marker("|SERVICE|SLOT-RECLAIMED", output), "worker slot did not become reusable"
+    assert serial_marker("/native-worker-navigation-result.html", output)
+    if mode == "starting":
+        assert serial_marker("/native-worker-delayed.js", output), "delayed script was never requested"
+        assert "|SERVICE|CANCEL-FETCH|count=1" in output, "in-flight worker fetch was not canceled"
+
+
+def exercise_worker_navigation(browser):
+    for mode in WORKER_NAVIGATION_MODES:
+        start = browser.address(f"/native-worker-navigation-{mode}.html")
+        assert browser.wait_worker_result(WORKER_CHECKS[-1], start), mode
+        verify_worker_navigation_trace(browser.output()[start:], mode)
 
 
 def wait_worker_checks(browser, path, labels):

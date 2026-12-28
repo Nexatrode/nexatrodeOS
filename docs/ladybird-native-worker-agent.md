@@ -46,10 +46,19 @@ or `--mobile-ladybird-workers`, respectively. The mobile composer also needs
 [the desktop and mobile guide](unified-desktop.md) with `--resume` and
 `install` to reuse their registered disposable VMs.
 
-Keep the combined profile opt-in while verifying cleanup across navigation.
-In particular, test navigating away while the worker is starting or active,
-then starting a worker from the next document. Run that alongside the existing
-lock, restart, storage, and cookie checks on the two reusable UTM VMs.
+Full-page navigation asks the departing document's worker to stop before the
+new page requests the shared HTTPS slot. The worker closes its port, clears
+timers, and cancels any pending fetch. A worker requested by the next page can
+wait for the old slot's terminal acknowledgement. Same-document history and
+fragment changes keep the active worker. The reusable desktop and mobile UTM
+VMs passed navigation during worker startup and while a worker was running.
+Both confirmed cancellation of a held HTTPS script and message round trips
+with workers on the destination page.
+
+Keep this profile opt-in. Requests from the page and worker still share one
+TCP/TLS slot, which serializes HTTPS while both are active on the same page.
+The prototype supports one classic dedicated worker at a time. Module workers,
+shared workers, and transferable messages are outside this profile.
 The historical notes below describe how the isolated worker candidate was
 brought up.
 

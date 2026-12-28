@@ -57,6 +57,8 @@ void native_worker_perform_fetch(
         [settings, process_response](bool ok, URL::URL const& final_url,
             HTTP::HeaderList const& response_headers, ReadonlyBytes body,
             unsigned status) mutable {
+            if (settings->discarded())
+                return;
             auto& realm = settings->realm();
             // The Microkit HTTPS notification invokes this completion from the
             // worker's native dispatcher, outside Ladybird's JS execution

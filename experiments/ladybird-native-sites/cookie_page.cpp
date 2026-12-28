@@ -52,8 +52,12 @@ void CookiePageClient::request_file(Web::FileRequest request)
     request.on_file_request_finish(Error::from_errno(ENOTSUP));
 }
 
+extern "C" void native_worker_browser_navigation_started() __attribute__((weak));
+
 void CookiePageClient::page_did_start_loading(URL::URL const& url, bool is_redirect)
 {
+    if (native_worker_browser_navigation_started)
+        native_worker_browser_navigation_started();
     printf("PAGE|START-LOADING|redirect=%u|url=%s\n", is_redirect ? 1u : 0u, url.serialize().to_byte_string().characters());
 }
 

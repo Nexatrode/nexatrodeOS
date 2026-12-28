@@ -134,7 +134,8 @@ def adapt_worker_host(source: str) -> str:
     assert source.count(transfer_call) >= 1
     source = source.replace(
         transfer_call,
-        transfer_call + "\n            inside_port->set_native_worker_route(native_agent_id, native_owner_token, 1);",
+        transfer_call + "\n            inside_port->set_native_worker_route(native_agent_id, native_owner_token, 1);"
+        "\n            protected_this->m_native_port = GC::Root<Web::HTML::MessagePort> { *inside_port };",
         1,
     )
     while "if (is_shared) {" in source:
@@ -174,8 +175,15 @@ def adapt_worker_host(source: str) -> str:
     source = source[:namespace_close] + (
         "\nvoid WorkerHost::close_for_native_termination()\n"
         "{\n"
-        "    if (m_worker_global_scope)\n"
-        "        as<Web::HTML::DedicatedWorkerGlobalScope>(*m_worker_global_scope).close();\n"
+        "    if (m_inside_settings)\n"
+        "        m_inside_settings->discard_environment();\n"
+        "    if (m_native_port)\n"
+        "        m_native_port->close();\n"
+        "    if (m_worker_global_scope) {\n"
+        "        auto& global = as<Web::HTML::DedicatedWorkerGlobalScope>(*m_worker_global_scope);\n"
+        "        global.clear_map_of_active_timers();\n"
+        "        global.close();\n"
+        "    }\n"
         "}\n"
     ) + source[namespace_close:]
     return source
@@ -191,6 +199,9 @@ def make_worker_page_client_header(headless_page_header: str, template: str) -> 
 
 
 def adapt_worker_host_header(source: str) -> str:
+    source = replace_once(source, "    GC::Root<Web::HTML::WorkerGlobalScope> m_worker_global_scope;",
+        "    GC::Root<Web::HTML::WorkerGlobalScope> m_worker_global_scope;\n"
+        "    GC::Root<Web::HTML::MessagePort> m_native_port;")
     source = replace_once(
         source,
         "Web::Bindings::RequestCredentials, bool is_shared);",

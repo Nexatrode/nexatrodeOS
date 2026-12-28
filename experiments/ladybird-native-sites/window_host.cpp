@@ -39,6 +39,7 @@
 #include <stdio.h>
 namespace NativeWindow {
 extern "C" void native_browser_document_created(Web::DOM::Document*);
+extern "C" void native_worker_browser_retire_document(Web::DOM::Document&) __attribute__((weak));
 static unsigned realms;
 static Vector<GC::Weak<Web::HTML::Window>> retired;
 static GC::Weak<Web::DOM::Document> active_document;
@@ -66,6 +67,8 @@ bool consume_frame_request()
 static void install_animation_frame_api(Web::HTML::Window& window);
 static void active_document_changed(Web::DOM::Document& document)
 {
+ if(auto previous=active_document.ptr();previous&&previous!=&document&&native_worker_browser_retire_document)
+  native_worker_browser_retire_document(*previous);
  active_document=GC::Weak<Web::DOM::Document>{document};
  // Keep upstream's traversable visibility source and the activated Document
  // in sync before parser callbacks or requestAnimationFrame work can run.
@@ -165,6 +168,7 @@ static Vector<GC::Root<Web::HTML::TraversableNavigable>> tab_navigables;
 #endif
 GC::Ref<Web::DOM::Document> replace(Web::DOM::Document& previous,char const* address){
  using namespace Web;
+ if(native_worker_browser_retire_document)native_worker_browser_retire_document(previous);
  // Traversal can replace a provisional or failed page before its asynchronous
  // parser completion runs. Release that parser's rooted session before the
  // new Document is installed, otherwise repeated Back/Reload cycles consume
