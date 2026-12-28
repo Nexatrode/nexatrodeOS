@@ -170,7 +170,16 @@ def verify_browser_storage_recovery(monitor, trace_path, stage, boot_num, life, 
 def verify_browser_workers(monitor, trace_path, stage, boot_num, life, viewport, app_count):
     open_browser(monitor, viewport, app_count)
     browser = make_driver(monitor, trace_path, stage, boot_num, life)
-    navigate_checked(browser, "/native-worker.html", WORKER_CHECKS, timeout=90)
+    start = browser.address("/native-worker.html")
+    # Worker and browser diagnostics share the serial console. A guest
+    # service can split the CHECK prefix while its unique label survives.
+    for label in WORKER_CHECKS:
+        match = re.escape("|" + label + "|ok=")
+        browser.wait(match + "[01]", start, timeout=90)
+        output = browser.output()[start:]
+        if re.search(match + "0", output) or not re.search(match + "1", output):
+            raise AssertionError(f"browser worker check failed: {label}")
+    browser.idle(start)
 
 
 def exercise(monitor, trace_path, data, evidence):

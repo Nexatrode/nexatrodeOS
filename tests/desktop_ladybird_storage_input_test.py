@@ -2,6 +2,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -11,6 +12,21 @@ spec.loader.exec_module(driver)
 
 
 class DesktopLadybirdStorageInputTests(unittest.TestCase):
+    def test_worker_check_accepts_interleaved_serial_prefix(self):
+        import re
+
+        browser = Mock()
+        browser.address.return_value = 0
+        trace = "".join(f"NHTworker log\n|CHECK|{label}|ok=1\n" for label in driver.WORKER_CHECKS)
+        browser.output.return_value = trace
+        browser.wait.side_effect = lambda pattern, start, timeout: self.assertRegex(trace[start:], pattern)
+        with patch.object(driver, "open_browser"), patch.object(driver, "make_driver", return_value=browser):
+            driver.verify_browser_workers(None, None, None, 1, None, (2560, 1564), 4)
+            browser.idle.assert_called_once_with(0)
+            browser.output.return_value = re.sub("ok=1", "ok=0", trace, count=1)
+            with self.assertRaisesRegex(AssertionError, driver.WORKER_CHECKS[0]):
+                driver.verify_browser_workers(None, None, None, 1, None, (2560, 1564), 4)
+
     def test_fixture_stage_uses_complete_candidate_then_native_sites_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
