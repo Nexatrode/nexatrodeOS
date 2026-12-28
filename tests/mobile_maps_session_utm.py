@@ -125,6 +125,8 @@ def main():
     # both result records before touching the VM; the success path below writes
     # them back only after every lifecycle and recovery assertion has passed.
     (out/'validation.json').unlink(missing_ok=True)
+    if a.workers_only:
+        (out/'worker-storage-validation.json').unlink(missing_ok=True)
     session.update(test_passed=False,maps_os_unlock_passed=False)
     session.pop('validation',None)
     (stage/'session.json').write_text(json.dumps(session,indent=2)+'\n')
@@ -157,7 +159,7 @@ def main():
     def trace():return (data/'trace.log').read_text(errors='replace') if (data/'trace.log').exists() else ''
     def guard():
         s=trace()
-        assert not any(x in s for x in ('MAPS_LOCK|FAIL|','ERASURE_FAILED','COMAPS|FAIL|','VMFault','panicked at','MON|ERROR','Data Abort')),s[-5000:]
+        assert not any(x in s for x in ('MAPS_LOCK|FAIL|','ERASURE_FAILED','COMAPS|FAIL|','LADYBIRD|FAIL|','VMFault','panicked at','MON|ERROR','Data Abort')),s[-5000:]
     def keep_awake():
         nonlocal last_awake
         if time.monotonic()-last_awake>12.0 and status()[1]==1:
@@ -454,14 +456,21 @@ def main():
         click_word_until('NOW',lambda:not status()[1] and status()[2]>old,timeout=60)
         erased();screenshot('manual-lock',['swipe'])
     def exercise_dedicated_workers(fixture_origin):
-        from desktop_ladybird_storage_input import WORKER_CHECKS
+        from desktop_ladybird_storage_input import WORKER_CHECKS, WORKER_FAILURE_CHECKS, verify_worker_requests
         assert fixture_origin, 'worker check requires the controlled HTTPS fixture'
-        start=len(trace())
-        enter_address(fixture_origin+'/native-worker.html')
-        for label in WORKER_CHECKS:
-            check='NHTTPS|CHECK|'+label+'|ok='
-            until(lambda:serial_marker(check,trace()[start:]),90,awake=True)
-            assert serial_marker(check+'1',trace()[start:]),f'worker check failed: {label}'
+        fixture_stage=ROOT/'build/ladybird-native-sites'
+        for path, labels in (('/native-worker.html', WORKER_CHECKS),
+                             ('/native-worker-failures.html', WORKER_FAILURE_CHECKS)):
+            log=fixture_stage/'requests.jsonl'
+            offset=len(log.read_text()) if log.is_file() else 0
+            start=len(trace())
+            enter_address(fixture_origin+path)
+            for label in labels:
+                check='|'+label+'|ok='
+                until(lambda:serial_marker(check,trace()[start:]),90,awake=True)
+                assert serial_marker(check+'1',trace()[start:]),f'worker check failed: {label}'
+            if path=='/native-worker-failures.html':
+                verify_worker_requests(fixture_stage,offset)
 
     def reopen(touch=False,worker_fixture_origin=None):
         trace_before=len(trace())
@@ -814,7 +823,8 @@ def main():
                 except (OSError,RuntimeError):time.sleep(.2)
             else:connect()
             until(lambda:status()[0] and ui()[0])
-            if a.workers_only and (status()[1] or status()[3]):
+            if a.workers_only and (status()[1] or status()[3] or
+                    'SWIPEUPTOUNLOCK' in re.sub(r'[^A-Z]', '', ' '.join(row['text'] for row in screen()).upper())):
                 # Reuse the already enrolled disposable session.
                 if not status()[1]:
                     unlock(touch=False)
@@ -846,7 +856,7 @@ def main():
                     until(lambda:ui()[1]==18 and browser()[3]==1,120,awake=True)
                 open_browser()
                 exercise_dedicated_workers(fetch_fixture_origin)
-                print('PASS mobile dedicated worker messages and slot reuse', flush=True)
+                print('PASS mobile worker load errors, origin policy, redirects and slot reuse', flush=True)
                 manual_lock()
                 restart()
                 assert not status()[1] and status()[3]==0
@@ -859,10 +869,10 @@ def main():
                                'BROWSER_STORAGE|JS-SESSION-EVICTED'):
                     until(lambda:serial_marker(marker,trace()[trace_before:]),120,awake=True)
                 exercise_dedicated_workers(fetch_fixture_origin)
-                print('PASS mobile dedicated workers and encrypted storage after cold locked restart', flush=True)
+                print('PASS mobile worker recovery and encrypted storage after cold locked restart', flush=True)
                 result=dict(passed=True,erasures=erasures,saved_data_used=False,
                             loader_sha256=m['loader_sha256'],
-                            scope='worker reuse, lock scrub and encrypted browser storage recovery')
+                            scope='worker load failures, redirect policy, slot reuse, lock scrub and encrypted browser storage recovery')
                 (out/'worker-storage-validation.json').write_text(json.dumps(result,indent=2)+'\n')
                 return
             if os.getenv('NEXATRODE_DISPLAYLIST_ONLY'):

@@ -30,13 +30,79 @@ document.addEventListener('DOMContentLoaded',()=>__httpsCheck('parser-dom-conten
 document.getElementById('status').textContent='HTTPS CSS JavaScript PNG JPEG ready';
 let field=document.getElementById('name');field.addEventListener('input',()=>__httpsCheck('typed',true,field.value));let button=document.getElementById('tap');button.addEventListener('click',()=>{document.getElementById('status').textContent='HTTPS button clicked';__httpsCheck('click',true)});document.getElementById('entry').addEventListener('submit',e=>{e.preventDefault();__httpsCheck('implicit-submit',e.submitter===button)});
 window.addEventListener('load',()=>{let p=document.getElementById('png'),j=document.getElementById('jpeg');__httpsCheck('parser-ready-state-complete',document.readyState==='complete',document.readyState);__httpsCheck('resources',document.styleSheets.length===1 && p.complete && j.complete && p.naturalWidth===96 && j.naturalWidth===96);});'''
+
+WORKER_FAILURES = b'''
+function observe(url, sendPing) {
+    return new Promise(resolve => {
+        let worker;
+        let timeout;
+        function finish(result) {
+            clearTimeout(timeout);
+            if (worker) worker.terminate();
+            resolve(result);
+        }
+        try {
+            worker = new Worker(url);
+        } catch (error) {
+            resolve('exception:' + error.name);
+            return;
+        }
+        timeout = setTimeout(() => finish('timeout'), 10000);
+        worker.onerror = () => finish('error');
+        worker.onmessage = event => {
+            if (sendPing && event.data === 'ready') worker.postMessage('ping');
+            else finish(event.data);
+        };
+    });
+}
+
+async function run() {
+    const cases = [
+        ['missing', '/native-worker-missing.js', 'error'],
+        ['mime', '/native-worker-text.txt', 'error'],
+        ['cross-origin', document.getElementById('cross').textContent, 'error'],
+        ['cross-redirect', '/native-worker-cross-redirect.js', 'error'],
+        ['same-redirect', '/native-worker-same-redirect.js', 'pong:ping']
+    ];
+    for (const [name, url, expected] of cases) {
+        const actual = await observe(url, expected === 'pong:ping');
+        __httpsCheck('native-worker-' + name, actual === expected, actual);
+        if (actual !== expected) return;
+        // Give the worker service time to consume the terminal acknowledgement
+        // before admitting the next request through the single native slot.
+        await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    const result = await observe('/native-worker.js', true);
+    __httpsCheck('native-worker-after-failure', result === 'pong:ping', result);
+}
+run();
+'''
+
+def worker_fixture_redirect(path, other_port):
+ if path=='/native-worker-same-redirect.js':return '/native-worker.js'
+ if path=='/native-worker-cross-redirect.js':return f'https://10.0.2.2:{other_port}/native-worker-redirect-target.js'
+ return None
+
 def routes(port=443,cors_port=443):
  assets=ROOT/'build/ladybird-native-images/assets'
  # Exact controlled asset bytes, never arbitrary paths from a request.
  content={'/index.html':('text/html',b'''<!doctype html><html><head><title>Native HTTPS</title><link rel="stylesheet" href="/style.css"><script defer src="/script.js"></script></head><body><h1>Ladybird native HTTPS</h1><p id="status">Loading controlled resources.</p><p>Verified TLS with external CSS, JavaScript and decoded PNG and JPEG.</p><form id="entry"><input id="name" value="Ada"><button id="tap" type="submit">Test native input</button></form><img id="png" src="/photo.png"><img id="jpeg" src="/photo.jpg"><div id="tiled"></div><p><a href="/index.html">Reload this controlled page</a></p><p>The page remains usable during background loading.</p></body></html>'''),'/style.css':('text/css',CSS),'/script.js':('text/javascript',JS),'/photo.png':('image/png',(assets/'photo.png').read_bytes()),'/photo.jpg':('image/jpeg',(assets/'photo.jpg').read_bytes())}
  content['/native-worker.html']=('text/html',b'''<!doctype html><html><head><title>Native dedicated worker probe</title><script defer src="/native-worker-parent.js"></script></head><body><h1>Native dedicated worker probe</h1><p id="result">Starting worker.</p></body></html>''')
  content['/native-worker-parent.js']=('text/javascript',b'''function startWorker(second){let worker,finished=false;const roundtrip=second?'native-worker-second-message-roundtrip':'native-worker-message-roundtrip';const fail=reason=>{if(!finished){finished=true;__httpsCheck(roundtrip,false,String(reason));}};try{worker=new Worker('/native-worker.js',{name:second?'native-worker-second':'native-worker-probe'});worker.onerror=event=>fail(event.message||'worker error');worker.onmessage=event=>{if(event.data==='ready'){__httpsCheck(second?'native-worker-second-script-executed':'native-worker-script-executed',true,event.data);worker.postMessage('ping');return;}if(event.data==='pong:ping'){finished=true;__httpsCheck(roundtrip,true,event.data);worker.terminate();if(!second)setTimeout(()=>startWorker(true),1000);}else fail('unexpected message '+String(event.data));};setTimeout(()=>fail('timeout'),12000);}catch(error){__httpsCheck(roundtrip,false,error.name+': '+error.message);}}startWorker(false);''')
- content['/native-worker.js']=('text/javascript',b'''self.onmessage=event=>{if(event.data==='ping'){try{self.postMessage('pong:ping');}catch(error){console.log('NEXA-WORKER|POST-ERROR|name='+error.name+'|message='+error.message+'|code='+error.code);}}};try{self.postMessage('ready');}catch(error){console.log('NEXA-WORKER|READY-ERROR|name='+error.name+'|message='+error.message+'|code='+error.code);}''')
+ content['/native-worker.js']=('text/javascript',b'''
+self.onmessage = async event => {
+    if (event.data === 'ping') {
+        await Promise.resolve();
+        self.postMessage('pong:ping');
+    }
+};
+self.postMessage('ready');
+''')
+ content['/native-worker-failures.html']=('text/html',f'''<!doctype html><html><head><title>Native Worker recovery</title><script defer src="/native-worker-failures.js"></script></head><body><p id="cross">https://10.0.2.2:{cors_port}/native-worker-cross-target.js</p></body></html>'''.encode())
+ content['/native-worker-failures.js']=('text/javascript',WORKER_FAILURES)
+ content['/native-worker-text.txt']=('text/plain',content['/native-worker.js'][1])
+ for path in ('/native-worker-cross-target.js','/native-worker-redirect-target.js'):
+  content[path]=content['/native-worker.js']
  content['/native.xhtml']=('application/xhtml+xml',b'''<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Native XHTML</title></head><body><h1>Ladybird XML document</h1><div id="xhtml-box" style="width:80px;height:24px">XML parsed by upstream LibXML</div><script><![CDATA[
 const root=document.documentElement, box=document.querySelector('#xhtml-box');
@@ -1077,6 +1143,8 @@ __httpsCheck('cookie-resource-visible',globalThis.cookieResourceLoaded===true&&v
 const value=document.cookie;
 __httpsCheck('cookie-return-visible',value.includes('server=visible')&&value.includes('script=written')&&value.includes('resource=returned')&&!value.includes('secret=hidden'),value);
 </script></body></html>'''
+   elif (destination:=worker_fixture_redirect(path,cfg['cors_port'])) is not None:
+    status=302;headers['Location']=destination;mime,body='text/plain',b'redirect'
    elif path in content:mime,body=content[path]
    else:status=404;mime,body='text/plain',b'not found'
    try:

@@ -19,7 +19,9 @@ class DesktopLadybirdStorageInputTests(unittest.TestCase):
         browser.address.return_value = 0
         trace = "".join(f"NHTworker log\n|CHECK|{label}|ok=1\n" for label in driver.WORKER_CHECKS)
         browser.output.return_value = trace
-        browser.wait.side_effect = lambda pattern, start, timeout: self.assertRegex(trace[start:], pattern)
+        browser.wait_worker_result.side_effect = lambda label, start: (
+            f"|{label}|ok=0" not in browser.output()[start:] and
+            driver.serial_marker(f"|{label}|ok=1", browser.output()[start:]))
         with patch.object(driver, "open_browser"), patch.object(driver, "make_driver", return_value=browser):
             driver.verify_browser_workers(None, None, None, 1, None, (2560, 1564), 4)
             browser.idle.assert_called_once_with(0)

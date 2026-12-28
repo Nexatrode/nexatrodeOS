@@ -1,17 +1,24 @@
 # SPDX-License-Identifier: BSD-2-Clause
 import importlib.util
-from prepare import COMPLETION_SOURCE
+from prepare import COMPLETION_SOURCE, ROOT
 spec=importlib.util.spec_from_file_location('fragments_completion_server',COMPLETION_SOURCE/'fixture_server.py');parent=importlib.util.module_from_spec(spec);spec.loader.exec_module(parent)
 prepare=parent.prepare
 _owner=parent
 while hasattr(_owner,"parent"):_owner=_owner.parent
 routes=getattr(_owner.serving,"__wrapped__",_owner.serving).__globals__["routes"]
+sites_fixture_spec=importlib.util.spec_from_file_location(
+ 'native_sites_fixture_server',ROOT/'experiments/ladybird-native-sites/fixture_server.py')
+sites_fixture=importlib.util.module_from_spec(sites_fixture_spec)
+sites_fixture_spec.loader.exec_module(sites_fixture)
 import base64,contextlib,hashlib,http.server,json,ssl,threading,time,os
 @contextlib.contextmanager
 def serving(stage, *, trusted_secondary=False):
  import gates
  gates.configure(stage)
  cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
+ # This server listens on the good and secondary fixture ports.
+ content.update({path: response for path, response in sites_fixture.routes(cfg['good_port'],cfg['bad_port']).items()
+                 if path.startswith('/native-worker')})
  content['/domtokenlist.html']=('text/html',b"<html class='seed'><head><script>let c=document.documentElement.classList;let a=(c.contains('seed')&&!c.contains('missing'));c.add('one','two');let b=c.contains('one')&&c.contains('two');let d=c.replace('one','three')&&!c.contains('one')&&c.contains('three');let e=c.toggle('four')&&c.contains('four')&&!c.toggle('four')&&!c.contains('four');c.remove('seed','two','three');let f=c.length===0;__httpsCheck('domtokenlist',a&&b&&d&&e&&f)</script></head><body>DOMTokenList</body></html>")
  good=b'globalThis.sriGood=true;';bad=b'globalThis.sriBad=true;';plain=b'globalThis.sriPlain=true;'
  token='sha256-'+base64.b64encode(hashlib.sha256(good).digest()).decode()
@@ -578,6 +585,8 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
     status=302;headers['Location']='/fragments-review-static.html';mime,body='text/plain',b'redirect'
    elif path in ('/redirect','/cross','/downgrade','/loop'):
     status=302;headers['Location']={'/redirect':'/index.html','/cross':f'https://10.0.2.2:{cfg["bad_port"]}/index.html','/downgrade':f'http://10.0.2.2:{cfg["good_port"]}/index.html','/loop':'/loop'}[path];mime,body='text/plain',b'redirect'
+   elif (destination:=sites_fixture.worker_fixture_redirect(path,cfg['bad_port'])) is not None:
+    status=302;headers['Location']=destination;mime,body='text/plain',b'redirect'
    elif path=='/oversize':mime,body='text/html',b'x'*65537
    elif path in content:mime,body=content[path]
    else:status=404;mime,body='text/plain',b'not found'

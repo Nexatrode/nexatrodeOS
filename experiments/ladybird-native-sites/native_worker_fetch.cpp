@@ -49,8 +49,12 @@ void native_worker_perform_fetch(
         return;
     }
 
+    // Keep the upstream callback's captures visible to LibGC. Nesting an
+    // AK::Function inside the broker callback hides its out-of-line captures
+    // when a collection runs while the HTTPS request is in flight.
+    auto process_response = GC::create_function(vm.heap(), move(process));
     auto completion = GC::create_function(vm.heap(),
-        [settings, process = move(process)](bool ok, URL::URL const& final_url,
+        [settings, process_response](bool ok, URL::URL const& final_url,
             HTTP::HeaderList const& response_headers, ReadonlyBytes body,
             unsigned status) mutable {
             auto& realm = settings->realm();
@@ -66,7 +70,7 @@ void native_worker_perform_fetch(
             if (!ok) {
                 auto response = Web::Fetch::Infrastructure::Response::network_error(vm,
                     "Native worker HTTPS request failed"_string);
-                process(response, Web::Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag {});
+                process_response->function()(response, Web::Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag {});
                 return;
             }
 
@@ -79,10 +83,10 @@ void native_worker_perform_fetch(
             if (immutable_body.is_error()) {
                 auto failure = Web::Fetch::Infrastructure::Response::network_error(vm,
                     "Native worker response could not be retained"_string);
-                process(failure, Web::Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag {});
+                process_response->function()(failure, Web::Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag {});
                 return;
             }
-            process(response, immutable_body.release_value());
+            process_response->function()(response, immutable_body.release_value());
         });
 
     auto ticket = NativeHTTPS::fetch(url, NativeHTTPS::MAX_RESPONSE_BYTES,

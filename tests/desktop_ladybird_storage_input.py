@@ -9,6 +9,7 @@ from pathlib import Path
 from desktop_boot_ready import gpu_boot_state
 from desktop_dock_geometry import item_center as dock_item_center
 from desktop_trio_lock_input import Lifecycle, PASSWORD
+from mobile_browser_utm import serial_marker
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -122,11 +123,24 @@ def make_driver(monitor, trace_path, stage, boot, life):
                 life.activity()
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise TimeoutError(pattern + ": " + self.output()[-2500:])
+                    raise TimeoutError(f"{pattern}: {self.output()[-2500:]}")
                 match = re.search(pattern, normalize_interleaved_console(self.output()[start:]))
                 if match:
                     return start + match.end()
                 time.sleep(min(0.04, remaining))
+
+        def wait_worker_result(self, label, start):
+            marker = f"|{label}|ok="
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                life.activity()
+                output = normalize_interleaved_console(self.output()[start:])
+                if marker + "0" in output:
+                    return False
+                if serial_marker(marker + "1", output):
+                    return True
+                time.sleep(.1)
+            raise TimeoutError(f"worker check did not report: {label}")
 
     return AwakeDriver(monitor, trace_path, stage, boot, {"checks": [], "scanout_sha256": {}})
 
@@ -143,6 +157,20 @@ XHR_CHECKS = ("xhr-global", "xhr-get", "xhr-event-order", "xhr-post", "xhr-respo
 TEXT_ENCODING_CHECKS = ("text-encoding-global", "text-encoder-utf8", "text-encoder-encodeinto", "text-decoder-utf8", "text-decoder-label", "text-decoder-fatal", "text-decoder-bom")
 WORKER_CHECKS = ("native-worker-script-executed", "native-worker-message-roundtrip",
                  "native-worker-second-script-executed", "native-worker-second-message-roundtrip")
+WORKER_FAILURE_CHECKS = ("native-worker-missing", "native-worker-mime",
+                         "native-worker-cross-origin", "native-worker-cross-redirect",
+                         "native-worker-same-redirect", "native-worker-after-failure")
+WORKER_BLOCKED_PATHS = {"/native-worker-cross-target.js", "/native-worker-redirect-target.js"}
+
+
+def verify_worker_requests(stage, offset):
+    rows = (stage / "requests.jsonl").read_text()[offset:].splitlines()
+    requested = {json.loads(row)["path"].split("?", 1)[0] for row in rows}
+    assert not requested & WORKER_BLOCKED_PATHS, "a denied worker request reached the fixture"
+    expected = {"/native-worker-missing.js", "/native-worker-text.txt",
+                "/native-worker-cross-redirect.js", "/native-worker-same-redirect.js",
+                "/native-worker.js"}
+    assert expected <= requested, f"worker transport checks missing: {expected - requested}"
 
 
 def verify_browser_storage_initial(monitor, trace_path, stage, life, viewport=(2560, 1600), app_count=3):
@@ -170,16 +198,32 @@ def verify_browser_storage_recovery(monitor, trace_path, stage, boot_num, life, 
 def verify_browser_workers(monitor, trace_path, stage, boot_num, life, viewport, app_count):
     open_browser(monitor, viewport, app_count)
     browser = make_driver(monitor, trace_path, stage, boot_num, life)
-    start = browser.address("/native-worker.html")
-    # Worker and browser diagnostics share the serial console. A guest
-    # service can split the CHECK prefix while its unique label survives.
-    for label in WORKER_CHECKS:
-        match = re.escape("|" + label + "|ok=")
-        browser.wait(match + "[01]", start, timeout=90)
-        output = browser.output()[start:]
-        if re.search(match + "0", output) or not re.search(match + "1", output):
+    wait_worker_checks(browser, "/native-worker.html", WORKER_CHECKS)
+
+
+def verify_browser_worker_failures(monitor, trace_path, stage, boot_num, life, viewport, app_count):
+    open_browser(monitor, viewport, app_count)
+    browser = make_driver(monitor, trace_path, stage, boot_num, life)
+    log = stage / "requests.jsonl"
+    offset = len(log.read_text()) if log.is_file() else 0
+    # The fixture only runs the final successful worker if all preceding
+    # cases pass. Checking that marker avoids depending on six serial lines
+    # surviving simultaneous service output.
+    wait_worker_checks(browser, "/native-worker-failures.html", WORKER_FAILURE_CHECKS[-1:])
+    verify_worker_requests(stage, offset)
+
+
+def wait_worker_checks(browser, path, labels):
+    start = browser.address(path)
+    # A worker's serial output can split even the check label. Match only the
+    # expected marker, allowing bounded intervening service output.
+    for label in labels:
+        if not browser.wait_worker_result(label, start):
             raise AssertionError(f"browser worker check failed: {label}")
     browser.idle(start)
+    output = normalize_interleaved_console(browser.output()[start:])
+    if "LADYBIRD|FAIL|" in output or "MON|ERROR" in output:
+        raise AssertionError("browser runtime failed: " + output[-2500:])
 
 
 def exercise(monitor, trace_path, data, evidence):

@@ -6,8 +6,7 @@ bidirectional messages, termination, and sequential slot reuse. The standard
 desktop and mobile images still use the vault-backed browser profile without
 the Worker constructor.
 
-The next step is to run both features together. The storage builder's
-`--worker-candidate` option links the Worker bindings and mailbox lifecycle
+The storage builder's `--worker-candidate` option links the Worker bindings and mailbox lifecycle
 against the vault-backed PageClient for both frontends. The combined images
 retain the ordinary browser storage and cookie adapters. The worker service
 requires only its private memory, the browser mailbox, and the HTTPS broker
@@ -22,6 +21,18 @@ restart. The mobile physical-memory check
 included the Worker domain at initial boot, manual lock, and locked restart.
 Session cookies were evicted.
 
+The recovery fixture exercises missing scripts, rejected JavaScript MIME types,
+direct cross-origin loads, cross-origin redirects, and successful same-origin
+redirects. It checks that a fresh worker replies after the failures and uses
+the fixture request log to confirm that the denied targets received no request.
+The worker VM now schedules Promise jobs on LibWeb's microtask queue with the
+job's execution context. The native HTTPS adapter keeps upstream response
+callbacks reachable by LibGC while each request is in flight. Desktop passed
+two consecutive recovery runs after unlocking, then exchanged messages with
+two additional workers. Mobile passed the recovery fixture before and after
+a locked restart and verified that locking cleared the worker domain's
+writable pages. Both checks used the existing disposable UTM VMs.
+
 The native worker admission path checks for
 a secure caller, a same-origin HTTPS script URL without embedded credentials,
 and a classic dedicated worker.
@@ -35,11 +46,12 @@ or `--mobile-ladybird-workers`, respectively. The mobile composer also needs
 [the desktop and mobile guide](unified-desktop.md) with `--resume` and
 `install` to reuse their registered disposable VMs.
 
-Keep the combined profile opt-in while verifying worker script origin and
-redirect handling, failed loads, termination and reuse, and cleanup across
-navigation, device lock, and restart. Run those checks alongside the existing
-storage and cookie tests on the two reusable UTM VMs. The historical notes
-below describe how the isolated worker candidate was brought up.
+Keep the combined profile opt-in while verifying cleanup across navigation.
+In particular, test navigating away while the worker is starting or active,
+then starting a worker from the next document. Run that alongside the existing
+lock, restart, storage, and cookie checks on the two reusable UTM VMs.
+The historical notes below describe how the isolated worker candidate was
+brought up.
 
 ## Upstream contract
 
