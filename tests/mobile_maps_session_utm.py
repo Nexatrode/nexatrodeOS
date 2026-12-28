@@ -103,9 +103,13 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--guest',type=Path,required=True)
     ap.add_argument('--qmp-only',action='store_true',help='use QMP/screendump without visible-screen checks; UTM still needs macOS awake to launch')
+    ap.add_argument('--workers-only',action='store_true',
+                    help='check the worker and encrypted browser storage across lock/restart')
     a=ap.parse_args()
     stage,m=verify_stage(a.guest);session=json.loads((stage/'session.json').read_text())
     assert m['maps_os_unlock'] and session['saved_data_used'] is False
+    if a.workers_only and not (m.get('ladybird_workers') and m.get('encrypted_browser_storage')):
+        ap.error('--workers-only requires the wrapped storage and dedicated-worker profile')
     data=Path(session['bundle'])/'Data';assert data.parent.parent==stage and data.resolve()==data
     cfg=plistlib.loads((data.parent/'config.plist').read_bytes());assert cfg['Information']['UUID']==session['uuid']
     assert [d['ImageName'] for d in cfg['Drive']]==['blank.img','maps.img']
@@ -810,7 +814,11 @@ def main():
                 except (OSError,RuntimeError):time.sleep(.2)
             else:connect()
             until(lambda:status()[0] and ui()[0])
-            if os.getenv('NEXATRODE_DISPLAYLIST_ALREADY_UNLOCKED'):
+            if a.workers_only and (status()[1] or status()[3]):
+                # Reuse the already enrolled disposable session.
+                if not status()[1]:
+                    unlock(touch=False)
+            elif os.getenv('NEXATRODE_DISPLAYLIST_ALREADY_UNLOCKED'):
                 # Resume a focused renderer diagnostic in the same disposable
                 # VM after a previous lifecycle run already unlocked it. This
                 # keeps the costly passphrase KDF out of iterative rendering
@@ -832,6 +840,31 @@ def main():
                 # still-rendered confirmation frame while the submit is running.
                 screenshot('enrolled-locked',['DEVICE LOCKED','SWIPE UP TO UNLOCK'],timeout=420);assert not status()[1]
                 unlock(wrong=True);unlock(touch=False,already_revealed=True)
+            if a.workers_only:
+                def open_browser():
+                    home();ltap(300,190)
+                    until(lambda:ui()[1]==18 and browser()[3]==1,120,awake=True)
+                open_browser()
+                exercise_dedicated_workers(fetch_fixture_origin)
+                print('PASS mobile dedicated worker messages and slot reuse', flush=True)
+                manual_lock()
+                restart()
+                assert not status()[1] and status()[3]==0
+                erased()
+                trace_before=len(trace())
+                unlock(touch=False)
+                open_browser()
+                for marker in ('BROWSER_STORAGE|JS-RECOVERED|localStorage',
+                               'BROWSER_STORAGE|JS-COOKIE-RECOVERED',
+                               'BROWSER_STORAGE|JS-SESSION-EVICTED'):
+                    until(lambda:serial_marker(marker,trace()[trace_before:]),120,awake=True)
+                exercise_dedicated_workers(fetch_fixture_origin)
+                print('PASS mobile dedicated workers and encrypted storage after cold locked restart', flush=True)
+                result=dict(passed=True,erasures=erasures,saved_data_used=False,
+                            loader_sha256=m['loader_sha256'],
+                            scope='worker reuse, lock scrub and encrypted browser storage recovery')
+                (out/'worker-storage-validation.json').write_text(json.dumps(result,indent=2)+'\n')
+                return
             if os.getenv('NEXATRODE_DISPLAYLIST_ONLY'):
                 assert fetch_fixture_origin, 'gradient diagnostics require the local HTTPS fixture server'
                 home();ltap(300,190);until(lambda:ui()[1]==18 and browser()[3]==1,60,awake=True)
