@@ -46,8 +46,8 @@ or `--mobile-ladybird-workers`, respectively. The mobile composer also needs
 [the desktop and mobile guide](unified-desktop.md) with `--resume` and
 `install` to reuse their registered disposable VMs.
 
-Full-page navigation asks the departing document's worker to stop before the
-new page requests the shared HTTPS slot. The worker closes its port, clears
+Full-page navigation asks the departing document's worker to stop before
+the new page starts loading. The worker closes its port, clears
 timers, and cancels any pending fetch. A worker requested by the next page can
 wait for the old slot's terminal acknowledgement. Same-document history and
 fragment changes keep the active worker. The reusable desktop and mobile UTM
@@ -55,12 +55,20 @@ VMs passed navigation during worker startup and while a worker was running.
 Both confirmed cancellation of a held HTTPS script and message round trips
 with workers on the destination page.
 
-Keep this profile opt-in. Requests from the page and worker still share one
-TCP/TLS slot, which serializes HTTPS while both are active on the same page.
-The prototype supports one classic dedicated worker at a time. Module workers,
-shared workers, and transferable messages are outside this profile.
-The historical notes below describe how the isolated worker candidate was
-brought up.
+The worker-enabled profile assigns the page and dedicated worker separate
+TCP sessions and wire pages behind the HTTPS broker. Each lane advances its
+own DNS, TLS and HTTP request and can be canceled independently. OS lock
+clears both lanes. Desktop uses its existing network lock transition. The
+mobile supervisor suspends the browser domains and resets their two sessions
+before wiping shared memory. In the disposable desktop and mobile VMs, a test
+server held the worker script until it sent the page’s separate HTTPS
+response. The page read that response and the released worker exchanged
+messages successfully on both platforms.
+
+Keep this profile opt-in. It supports one classic dedicated worker at a time.
+Module workers, shared workers, and transferable messages remain future work.
+The next worker milestone is upstream module loading with a bounded dependency
+graph, including same-origin policy, load errors, and cancellation on navigation.
 
 ## Upstream contract
 
@@ -192,28 +200,17 @@ bounded attachment protocol is implemented.
 
 ## Worker script network route
 
-The HTTPS protection domain currently owns one request/response page pair and
-one private TCP slot. The worker must not map those same browser pages: doing
-so would let two clients overwrite each other's requests and response bytes.
-`network.py` now has a conditional SDF composition for a future
-`ladybird_worker` domain. It gives that domain separate request, response, and
-optional upload pages, mapped privately to the worker and shared only with the
-HTTPS service. Browser worker-agent control uses channels 8/9 ↔ 0/1; the worker
-notifies the HTTPS service on channel 6, and replies use that same paired
-channel. Both clients remain behind the existing HTTPS protection domain and
-its address/certificate policy. A synthetic composition check verifies these
-three channel pairs do not collide; the normal composed system still has no
-worker PD.
+The worker has its own bounded request, response and upload pages, shared
+with the HTTPS broker. Browser worker-agent control uses channels 8/9 ↔ 0/1.
+Worker HTTPS completion uses the paired channel 6. The broker retains its
+existing address and certificate policies for each request.
 
-`https-worker/src/main.rs` has an optional `worker-client` feature. Its
-separately compiled candidate keeps per-client sequence state and response
-pages, serializes requests through the single TCP/TLS slot, and leaves the
-other client's request published until the active job finishes. This avoids
-buffer aliasing and avoids exposing a TCP slot to Ladybird. The candidate ELF
-is fingerprinted as `linked: false` and requires the future SDF worker domain;
-the normal desktop/mobile browser images still use the single-client ELF.
-There is not yet a native `ResourceLoader` in a worker PD or an end-to-end
-worker script-fetch run. The PageClient still rejects Worker startup.
+The broker's `worker-client` feature uses TCP slots 4 and 5, through its
+protected channels 1 and 7 respectively. DHCP chooses the TCP slot from the
+incoming endpoint. Only the broker, DHCP and the session supervisor map the
+TCP wire pages. The renderer and worker use their bounded broker IPC instead.
+A late DNS reply from a canceled request cannot complete a later request on
+that lane. The default browser build uses the single-client broker.
 
 ## Native implementation contract
 

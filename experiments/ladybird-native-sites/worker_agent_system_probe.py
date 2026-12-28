@@ -66,6 +66,11 @@ def build() -> dict:
         ET.SubElement(worker, "map", mr=mr, vaddr=vaddr, perms="rw", setvar_vaddr=symbol)
 
     root = network.attach(root, report_post=True, fetch_body=True)
+    network_inputs = Path(os.getenv("LADYBIRD_NATIVE_NETWORK_INPUTS",
+        "/Volumes/untitled/sel4-personal-os/.cache/utm-accelerated"))
+    network.build_desktop_dhcp(STAGE, network_inputs, worker_clients=True)
+    dhcp = root.find("protection_domain[@name='dhcp_client']")
+    dhcp.find("program_image").set("path", "dhcp-client-worker-probe.elf")
     worker_https_manifest_path = STAGE / "https-worker-multiclient-candidate.json"
     worker_https_manifest = json.loads(worker_https_manifest_path.read_text())
     worker_https_image = Path(worker_https_manifest["artifact"])

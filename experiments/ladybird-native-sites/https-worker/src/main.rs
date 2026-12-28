@@ -20,6 +20,7 @@ use sel4_microkit::{
     Channel, ChannelSet, Handler, Infallible, MessageInfo, debug_println, get_mr,
     memory_region_symbol, protection_domain, set_mr,
 };
+const CLIENT_COUNT: usize = if cfg!(feature = "worker-client") { 2 } else { 1 };
 const CLIENT: Channel = Channel::new(0);
 #[cfg(feature = "worker-client")]
 const WORKER_CLIENT: Channel = Channel::new(6);
@@ -79,7 +80,6 @@ struct Reply {
 const _: () = assert!(core::mem::size_of::<Reply>() <= 0x205000);
 const _: () = assert!(core::mem::size_of::<Request>() <= 4096);
 struct Job {
-    client_index: usize,
     seq: u32,
     url: http::Url,
     origin: Option<String>,
@@ -116,10 +116,10 @@ struct ClientEndpoint {
     seen: u32,
 }
 struct Worker {
-    clients: [ClientEndpoint; if cfg!(feature = "worker-client") { 2 } else { 1 }],
+    clients: [ClientEndpoint; CLIENT_COUNT],
     rtc: NonNull<u32>,
-    tcp: tcp::Tcp,
-    job: Option<Job>,
+    tcp: [tcp::Tcp; CLIENT_COUNT],
+    jobs: [Option<Job>; CLIENT_COUNT],
 }
 impl PlaintextSink for http::Response {
     fn append(&mut self, b: &[u8]) {
@@ -180,11 +180,15 @@ fn init() -> Worker {
         ptr::write_bytes(worker_reply.cast::<u8>(), 0, core::mem::size_of::<Reply>());
         (*worker_reply).magic = MAGIC;
     }
+    #[cfg(feature = "worker-client")]
+    let tcp = [tcp::Tcp::new(), tcp::Tcp::for_worker()];
+    #[cfg(not(feature = "worker-client"))]
+    let tcp = [tcp::Tcp::new()];
     Worker {
         clients,
         rtc: memory_region_symbol!(https_rtc:*mut u32),
-        tcp: tcp::Tcp::new(),
-        job: None,
+        tcp,
+        jobs: [const { None }; CLIENT_COUNT],
     }
 }
 impl Worker {
@@ -206,19 +210,13 @@ impl Worker {
     }
     fn incoming(&mut self, client_index: usize) {
         let endpoint = self.clients[client_index];
-        // Do not consume a second client's request while the single supervised
-        // TCP/TLS slot is busy. Its request sequence remains published and will
-        // be serviced on the next timer turn after the active job completes.
-        if self.job.as_ref().is_some_and(|job| job.client_index != client_index) {
-            return;
-        }
         let request = unsafe { endpoint.request.as_ref() };
         let seq = request.seq.load(Ordering::Acquire);
         if seq == 0 || seq == endpoint.seen {
             return;
         }
         self.clients[client_index].seen = seq;
-        let canceled_job = self.job.as_ref().filter(|job| job.client_index == client_index).map(|job| job.seq).unwrap_or(0);
+        let canceled_job = self.jobs[client_index].as_ref().map_or(0, |job| job.seq);
         // Snapshot before parsing. The untrusted frontend can never select a TCP slot,
         // root store, TLS time, filesystem path, or executable in this broker.
         let magic = unsafe { ptr::read_volatile(ptr::addr_of!(request.magic)) };
@@ -228,15 +226,15 @@ impl Worker {
         let metadata_length = unsafe { ptr::read_volatile(ptr::addr_of!(request.reserved)) } as usize;
         if command == 2 {
             if canceled_job != 0 {
-                self.job = None;
-                self.tcp.cancel();
+                self.jobs[client_index] = None;
+                self.tcp[client_index].cancel();
             }
             debug_println!("HTTPS|CANCEL|client={}|command_seq={}|job_seq={}", client_index, seq, canceled_job);
             return;
         }
         if canceled_job != 0 {
-            self.job = None;
-            self.tcp.cancel();
+            self.jobs[client_index] = None;
+            self.tcp[client_index].cancel();
         }
         let report = command == 3;
         #[cfg(any(feature = "csp-report", feature = "fetch-body"))]
@@ -316,8 +314,7 @@ impl Worker {
             #[cfg(not(feature = "fetch-body"))]
             { None }
         } else { None };
-        self.job = Some(Job {
-            client_index,
+        self.jobs[client_index] = Some(Job {
             seq,
             url,
             origin,
@@ -335,7 +332,8 @@ impl Worker {
             wire: 0,
         });
     }
-    fn step(&mut self, job: &mut Job) -> Result<bool, (u32, &'static str)> {
+    fn step(&mut self, client_index: usize, job: &mut Job) -> Result<bool, (u32, &'static str)> {
+        let tcp = &mut self.tcp[client_index];
         let now = ms();
         if now - job.started > 45000 || now - job.progress > 15000 {
             return Err((3, "HTTPS request timed out"));
@@ -346,7 +344,7 @@ impl Worker {
             RetryAction::Continue => {}
         }
         if job.phase == Phase::DnsStart {
-            match self.tcp.dns_start(&job.url.host) {
+            match tcp.dns_start(&job.url.host) {
                 Ok(true) => job.phase = Phase::DnsPoll,
                 Ok(false) => {},
                 Err(()) if job.dns_retries < DNS_RETRIES => {
@@ -360,7 +358,7 @@ impl Worker {
             return Ok(false);
         }
         if job.phase == Phase::DnsPoll {
-            match self.tcp.dns_poll() {
+            match tcp.dns_poll() {
                 Ok(Some(ip)) => {
                     #[cfg(feature = "test-fixtures")]
                     let fixture_ports = Some((
@@ -384,8 +382,7 @@ impl Worker {
                         );
                         return Err((4, "Destination address denied"));
                     }
-                    self.tcp
-                        .open(ip, job.url.port)
+                    tcp.open(ip, job.url.port)
                         .map_err(|_| (5, "TCP connection failed"))?;
                     job.phase = Phase::TcpConnect;
                     job.progress = now;
@@ -402,9 +399,7 @@ impl Worker {
             return Ok(false);
         }
         if job.phase == Phase::TcpConnect {
-            if !self
-                .tcp
-                .connected()
+            if !tcp.connected()
                 .map_err(|_| (5, "TCP connection failed"))?
             {
                 return Ok(false);
@@ -447,7 +442,7 @@ impl Worker {
         }
         let tls = job.tls.as_mut().unwrap();
         for _ in 0..64 {
-            match tls.poll_stream(&mut self.tcp, &mut job.response) {
+            match tls.poll_stream(tcp, &mut job.response) {
                 Ok(true) => {
                     if job.response.error.is_some() {
                         return Err((7, "Unsupported or invalid HTTP response"));
@@ -485,9 +480,10 @@ impl Worker {
     fn tick(&mut self) {
         for client_index in 0..self.clients.len() {
             self.incoming(client_index);
-        }
-        if let Some(mut job) = self.job.take() {
-            match self.step(&mut job) {
+            let Some(mut job) = self.jobs[client_index].take() else {
+                continue;
+            };
+            match self.step(client_index, &mut job) {
                 Ok(true) => {
                     debug_println!(
                         "HTTPS|DONE|id={}|host={}|status={}|bytes={}|ms={}",
@@ -498,14 +494,14 @@ impl Worker {
                         ms() - job.started
                     );
                     self.reply(
-                        job.client_index,
+                        client_index,
                         job.seq,
                         0,
                         job.response.status,
                         &job.response.headers,
                         &job.response.body,
                     );
-                    self.tcp.cancel();
+                    self.tcp[client_index].cancel();
                 }
                 Err((code, message)) => {
                     debug_println!(
@@ -515,26 +511,15 @@ impl Worker {
                         code,
                         message
                     );
-                    self.reply(job.client_index, job.seq, code, 0, message.as_bytes(), b"");
-                    self.tcp.cancel();
+                    self.reply(client_index, job.seq, code, 0, message.as_bytes(), b"");
+                    self.tcp[client_index].cancel();
                 }
                 Ok(false) => {
-                    self.job = Some(job);
+                    self.jobs[client_index] = Some(job);
                 }
             }
         }
-        // A second client can remain published while the single TCP/TLS slot
-        // is occupied. Admit it after the active job completes, then arm the
-        // ordinary network timer so DNS/TLS polling continues.
-        if self.job.is_none() {
-            for client_index in 0..self.clients.len() {
-                self.incoming(client_index);
-                if self.job.is_some() {
-                    break;
-                }
-            }
-        }
-        if self.job.is_some() {
+        if self.jobs.iter().any(Option::is_some) {
             set_mr(0, 2_000_000);
             TIMER.pp_call(MessageInfo::new(1, 1));
         }

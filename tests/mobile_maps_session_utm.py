@@ -456,28 +456,29 @@ def main():
         click_word_until('NOW',lambda:not status()[1] and status()[2]>old,timeout=60)
         erased();screenshot('manual-lock',['swipe'])
     def exercise_dedicated_workers(fixture_origin):
-        from desktop_ladybird_storage_input import (WORKER_CHECKS, WORKER_FAILURE_CHECKS,
-            WORKER_NAVIGATION_MODES, verify_worker_navigation_trace, verify_worker_requests)
+        from desktop_ladybird_storage_input import (
+            WORKER_NAVIGATION_MODES, WORKER_PARALLEL_PASS,
+            WORKER_RECOVERY_PASS, WORKER_ROUNDTRIP_PASS,
+            fixture_log_offset, verify_worker_navigation_trace,
+            verify_worker_requests, worker_fixture_passed,
+        )
         assert fixture_origin, 'worker check requires the controlled HTTPS fixture'
         fixture_stage=ROOT/'build/ladybird-native-sites'
-        for path, labels in (('/native-worker.html', WORKER_CHECKS[-1:]),
-                             ('/native-worker-failures.html', WORKER_FAILURE_CHECKS[-1:])):
-            log=fixture_stage/'requests.jsonl'
-            offset=len(log.read_text()) if log.is_file() else 0
-            start=len(trace())
+
+        def visit(path, result_path, timeout=120):
+            offset=fixture_log_offset(fixture_stage)
             enter_address(fixture_origin+path)
-            for label in labels:
-                check='|'+label+'|ok='
-                until(lambda:serial_marker(check,trace()[start:]),90,awake=True)
-                assert serial_marker(check+'1',trace()[start:]),f'worker check failed: {label}'
-            if path=='/native-worker-failures.html':
-                verify_worker_requests(fixture_stage,offset)
+            until(lambda:worker_fixture_passed(fixture_stage, offset, result_path),
+                  timeout, awake=True)
+            return offset
+
+        visit('/native-worker.html', WORKER_ROUNDTRIP_PASS)
+        offset=visit('/native-worker-failures.html', WORKER_RECOVERY_PASS)
+        verify_worker_requests(fixture_stage,offset)
+        visit('/native-worker-parallel.html', WORKER_PARALLEL_PASS)
         for mode in WORKER_NAVIGATION_MODES:
             start=len(trace())
-            enter_address(f'{fixture_origin}/native-worker-navigation-{mode}.html')
-            marker=f'|{WORKER_CHECKS[-1]}|ok='
-            until(lambda:serial_marker(marker,trace()[start:]),180,awake=True)
-            assert serial_marker(marker+'1',trace()[start:]),f'worker navigation failed: {mode}'
+            visit(f'/native-worker-navigation-{mode}.html', WORKER_ROUNDTRIP_PASS, timeout=180)
             verify_worker_navigation_trace(trace()[start:],mode)
 
     def reopen(touch=False,worker_fixture_origin=None):
@@ -864,7 +865,7 @@ def main():
                     until(lambda:ui()[1]==18 and browser()[3]==1,120,awake=True)
                 open_browser()
                 exercise_dedicated_workers(fetch_fixture_origin)
-                print('PASS mobile worker load errors, origin policy, redirects and slot reuse', flush=True)
+                print('PASS mobile worker recovery, concurrent HTTPS, navigation cleanup and slot reuse', flush=True)
                 manual_lock()
                 restart()
                 assert not status()[1] and status()[3]==0
@@ -880,7 +881,7 @@ def main():
                 print('PASS mobile worker recovery and encrypted storage after cold locked restart', flush=True)
                 result=dict(passed=True,erasures=erasures,saved_data_used=False,
                             loader_sha256=m['loader_sha256'],
-                            scope='worker load failures, redirect policy, slot reuse, lock scrub and encrypted browser storage recovery')
+                            scope='worker load failures, redirects, concurrent HTTPS, navigation cleanup, lock scrub and encrypted browser storage recovery')
                 (out/'worker-storage-validation.json').write_text(json.dumps(result,indent=2)+'\n')
                 return
             if os.getenv('NEXATRODE_DISPLAYLIST_ONLY'):

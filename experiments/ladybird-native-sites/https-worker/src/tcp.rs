@@ -6,6 +6,10 @@ use sel4_microkit::{Channel, MessageInfo, debug_println, get_mr, memory_region_s
 const SLOT: u32 = if cfg!(feature = "desktop-tcp") { 4 } else { 2 };
 const PAGE: usize = if cfg!(feature = "desktop-tcp") { 0 } else { 2 };
 const NET: Channel = Channel::new(1);
+#[cfg(feature = "worker-client")]
+const WORKER_NET: Channel = Channel::new(7);
+#[cfg(feature = "worker-client")]
+const WORKER_SLOT: u32 = 5;
 #[repr(C)]
 struct Page {
     magic: u32,
@@ -22,18 +26,29 @@ pub struct Tcp {
     page: NonNull<Page>,
     base: *mut u8,
     wide: usize,
+    slot: u32,
+    channel: Channel,
     literal_ip: Option<[u8;4]>,
 }
 impl Tcp {
     pub fn new() -> Self {
-        let base = memory_region_symbol!(haskell_tcp_page:*mut u8).as_ptr();
-        let page = unsafe { NonNull::new_unchecked(base.cast::<Page>().add(PAGE)) };
+        Self::with_endpoint(memory_region_symbol!(haskell_tcp_page:*mut u8), PAGE, SLOT, NET)
+    }
+
+    #[cfg(feature = "worker-client")]
+    pub fn for_worker() -> Self {
+        Self::with_endpoint(memory_region_symbol!(worker_tcp_page:*mut u8), 0, WORKER_SLOT, WORKER_NET)
+    }
+
+    fn with_endpoint(base: NonNull<u8>, offset: usize, slot: u32, channel: Channel) -> Self {
+        let base = base.as_ptr();
+        let page = unsafe { NonNull::new_unchecked(base.cast::<Page>().add(offset)) };
         unsafe {
             page.as_ptr().write(Page {
                 magic: 0x31504354,
                 request_len: 0,
                 response_len: 0,
-                slot: SLOT,
+                slot,
                 ip: [0; 4],
                 port: 0,
                 pad: 0,
@@ -45,6 +60,8 @@ impl Tcp {
             page,
             base,
             wide: 0,
+            slot,
+            channel,
             literal_ip: None,
         }
     }
@@ -53,8 +70,8 @@ impl Tcp {
     }
     fn call(&mut self, label: u64) -> u64 {
         self.p().magic = 0x31504354;
-        self.p().slot = SLOT;
-        NET.pp_call(MessageInfo::new(label, 0)).label()
+        self.p().slot = self.slot;
+        self.channel.pp_call(MessageInfo::new(label, 0)).label()
     }
     pub fn cancel(&mut self) {
         self.call(0x426);
@@ -67,7 +84,7 @@ impl Tcp {
         p.request[..host.len()].copy_from_slice(host.as_bytes());
         p.request_len = host.len() as u32;
         let reply = self.call(0x440);
-        debug_println!("BROWSER_NET|DNS_START|slot={}|length={}|reply=0x{:x}", SLOT, host.len(), reply);
+        debug_println!("BROWSER_NET|DNS_START|slot={}|length={}|reply=0x{:x}", self.slot, host.len(), reply);
         match reply {
             0x430 | 0x433 => Ok(true),
             0x431 | 0x435 | 0x437 => Ok(false),
@@ -77,7 +94,7 @@ impl Tcp {
     pub fn dns_poll(&mut self) -> Result<Option<[u8; 4]>, ()> {
         if self.literal_ip.is_some(){return Ok(self.literal_ip.take());}
         let reply = self.call(0x441);
-        debug_println!("BROWSER_NET|DNS_POLL|slot={}|reply=0x{:x}", SLOT, reply);
+        debug_println!("BROWSER_NET|DNS_POLL|slot={}|reply=0x{:x}", self.slot, reply);
         match reply {
             0x433 if self.p().response_len == 4 => {
                 let mut ip = [0u8; 4];
@@ -120,7 +137,7 @@ impl PollTransport for Tcp {
     fn try_read(&mut self, out: &mut [u8]) -> Result<Option<usize>, Self::Error> {
         if self.wide == 0 && cfg!(feature = "desktop-tcp") { self.wide=128; }
         if self.wide == 0 {
-            let reply = NET.pp_call(MessageInfo::new(0x428, 0));
+            let reply = self.channel.pp_call(MessageInfo::new(0x428, 0));
             self.wide = if reply.label() == 0x438 {
                 if reply.count() == 1 {
                     (get_mr(0) as usize).clamp(128, 2048)

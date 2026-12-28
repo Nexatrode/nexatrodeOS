@@ -54,12 +54,18 @@ def attach(root, report_post=False, fetch_body=False):
   mapping(worker,'https_upload',0x6a000000,'https_upload','r')
  # A dedicated worker may fetch its own script/resources through the same
  # HTTPS protection domain, but it receives separate request/response/upload
- # pages. The shared broker serializes these requests over its one private TCP
- # slot; the browser's buffers and worker's buffers are never aliased.
+ # pages and a separate TCP slot. The browser and worker buffers never alias.
  if native_worker is not None:
-  for name,size in (('worker_https_request','0x1000'),('worker_https_response','0x205000')):
+  for name,size in (('worker_https_request','0x1000'),('worker_https_response','0x205000'),
+                    ('worker_tcp_io','0x1000')):
    if root.find(f"memory_region[@name='{name}']") is None:
     root.insert(0,ET.Element('memory_region',name=name,size=size,page_size='0x1000'))
+  mapping(worker,'worker_tcp_io',0x70001000,'worker_tcp_page','rw')
+  dhcp=root.find("protection_domain[@name='dhcp_client']")
+  mapping(dhcp,'worker_tcp_io',0x49003000,'browser_worker_tcp_page','rw')
+  c=ET.SubElement(root,'channel')
+  ET.SubElement(c,'end',pd='browser_https',id='7',pp='true',notify='false')
+  ET.SubElement(c,'end',pd='dhcp_client',id='9',notify='false')
   mapping(worker,'worker_https_request',0x6a100000,'worker_https_request','r')
   mapping(worker,'worker_https_response',0x6b000000,'worker_https_response','rw')
   mapping(native_worker,'worker_https_request',0x75000000,'https_request','rw')
@@ -220,6 +226,8 @@ def build_worker(stage):
             (['csp-report'] if os.getenv('LADYBIRD_NATIVE_INNER_HTML_CANDIDATE','1')!='0' else [])+
             (['fetch-body'] if body_feature else []),
         'worker_client_channel': 6,
+        'worker_tcp_channel': 7,
+        'worker_tcp_slot': 5,
         'linked': False,
         'sdf_requires_ladybird_worker': True,
     }, indent=2) + '\n')
@@ -238,9 +246,9 @@ def build_worker(stage):
     else:
         build_desktop_dhcp(stage,inputs)
 
-def build_desktop_dhcp(stage,inputs):
-    """Build DHCP with the browser's isolated channel-8 / TCP-slot-4 ABI."""
-    build=stage/'network';build.mkdir(exist_ok=True)
+def build_desktop_dhcp(stage,inputs,worker_clients=False):
+    """Build the base network domain or the two-lane worker probe variant."""
+    build=stage/('worker-network' if worker_clients else 'network');build.mkdir(exist_ok=True)
     sdk=build/'sdk';(sdk/'board').mkdir(parents=True,exist_ok=True)
     board_link=sdk/'board/qemu_virt_aarch64'
     if not board_link.exists():board_link.symlink_to(inputs/'sdk/board/qemu_virt_aarch64_el1')
@@ -249,12 +257,18 @@ def build_desktop_dhcp(stage,inputs):
     shutil.copyfile(ROOT/'tests/net/net.mk',build/'Makefile')
     env=dict(os.environ,PATH='/opt/homebrew/opt/llvm/bin:/opt/homebrew/bin:'+os.environ['PATH'])
     def run(cmd,log):
-        with (stage/log).open('w') as output:subprocess.run(list(map(str,cmd)),stdout=output,stderr=subprocess.STDOUT,check=True,cwd=ROOT,env=env)
-    run(['make','-C',build,'-j4','dhcp_client.elf',f'NET_SRC={ROOT}/tests/net',f'NET_INCLUDE={ROOT}/tests/net/include',f'MICROKIT_SDK={sdk.resolve()}','MICROKIT_BOARD=qemu_virt_aarch64','MICROKIT_CONFIG=smp-debug',f'SDDF={inputs.parent}/sddf-personal-os',f'MBEDTLS_DIR={inputs.parent}/mbedtls-3.6.2','EXTRA_CFLAGS=-DDNS_SERVER_PORT=53 -DDESKTOP_BROWSER_NETWORK=1 -DDESKTOP_PRIVATE_TCP=1','NEXAWAL_UTM_WIDE_RX=1','NEXAWAL_UTM_RX_NOTIFY=1','NEXAWAL_UTM_RX_AHEAD=1'],'dhcp-client-build.log')
+        with (build/log).open('w') as output:subprocess.run(list(map(str,cmd)),stdout=output,stderr=subprocess.STDOUT,check=True,cwd=ROOT,env=env)
+    flags='-DDNS_SERVER_PORT=53 -DDESKTOP_BROWSER_NETWORK=1 -DDESKTOP_PRIVATE_TCP=1'
+    if worker_clients:
+        flags+=' -DLADYBIRD_WORKER_TCP=1'
+    run(['make','-C',build,'-j4','dhcp_client.elf',f'NET_SRC={ROOT}/tests/net',f'NET_INCLUDE={ROOT}/tests/net/include',f'MICROKIT_SDK={sdk.resolve()}','MICROKIT_BOARD=qemu_virt_aarch64','MICROKIT_CONFIG=smp-debug',f'SDDF={inputs.parent}/sddf-personal-os',f'MBEDTLS_DIR={inputs.parent}/mbedtls-3.6.2',f'EXTRA_CFLAGS={flags}','NEXAWAL_UTM_WIDE_RX=1','NEXAWAL_UTM_RX_NOTIFY=1','NEXAWAL_UTM_RX_AHEAD=1'],'dhcp-client-build.log')
     obj='/opt/homebrew/opt/llvm/bin/llvm-objcopy'
     for section in ('timer_client_config','net_client_config','lib_sddf_lwip_config'):
         data=build/(section+'.data')
         run([obj,'--dump-section',f'.{section}={data}',DONOR/'dhcp_client.elf'],f'dhcp-{section}-dump.log')
         run([obj,'--update-section',f'.{section}={data}',build/'dhcp_client.elf'],f'dhcp-{section}-update.log')
+    if worker_clients:
+        shutil.copyfile(build/'dhcp_client.elf',stage/'dhcp-client-worker-probe.elf')
+        return
     shutil.copyfile(build/'dhcp_client.elf',stage/'dhcp_client.elf')
     (stage/'dhcp-network-profile.json').write_text(json.dumps({'browser_channel':8,'browser_slot':4,'private_pages':True,'desktop_browser_network':True},indent=2)+'\n')

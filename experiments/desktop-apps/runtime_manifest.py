@@ -192,6 +192,13 @@ def inventory(path, *, browser=True, maps=False, locked=False):
                 raise ValueError('Ladybird worker event channel must be a notification channel')
             if not has_notification_channel('browser_worker', 6, 'browser_https', 6):
                 raise ValueError('Ladybird worker HTTPS completion channel must be a notification channel')
+            tcp_owners = {domain.get('name') for domain in domains.values()
+                          if any(mapping.get('mr') == 'worker_tcp_io' for mapping in domain.findall('map'))}
+            if not {'browser_https', 'dhcp_client'} <= tcp_owners or tcp_owners - {
+                    'browser_https', 'dhcp_client', 'desktop_manager'}:
+                raise ValueError('Ladybird worker TCP page must be private to the broker and DHCP service')
+            if not has_protected_channel('browser_https', 7, 'dhcp_client', 9):
+                raise ValueError('Ladybird HTTPS broker needs a dedicated worker TCP endpoint')
             if 'desktop_manager' not in domains or 'browser_worker' not in managed:
                 raise ValueError('Ladybird worker must be in the browser supervisor group')
     # The lock supervisor's acknowledgement is meaningful only if the GPU

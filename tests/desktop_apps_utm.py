@@ -183,7 +183,14 @@ def main():
     # lock fixture's initially-closed network gate. Transport recovery remains.
     for name in ('dhcp_client.o','haskell_tcp_service.o','dhcp_client.elf'):(out/'network'/name).unlink(missing_ok=True)
     # Upgrade the network's wallet receive path.
-    run('make','-C',out/'network','-j4','dhcp_client.elf',f'NET_SRC={ROOT}/tests/net',f'NET_INCLUDE={ROOT}/tests/net/include',f'MICROKIT_SDK={out}/network/sdk','MICROKIT_BOARD=qemu_virt_aarch64',f'MICROKIT_CONFIG={CONFIG}',f'SDDF={inputs.parent}/sddf-personal-os',f'MBEDTLS_DIR={inputs.parent}/mbedtls-3.6.2','EXTRA_CFLAGS=-DDNS_SERVER_PORT=53'+(' -DDESKTOP_BROWSER_NETWORK=1 -DDESKTOP_PRIVATE_TCP=1' if a.browser else '')+(' -DSIMPLEX_LOCK_LIFECYCLE=1 -DDESKTOP_LOCK_NETWORK=1' if a.wrapped_session else ''),'NEXAWAL_UTM_WIDE_RX=1','NEXAWAL_UTM_RX_NOTIFY=1','NEXAWAL_UTM_RX_AHEAD=1')
+    network_flags=['-DDNS_SERVER_PORT=53']
+    if a.browser:
+        network_flags.extend(('-DDESKTOP_BROWSER_NETWORK=1','-DDESKTOP_PRIVATE_TCP=1'))
+    if a.ladybird_workers:
+        network_flags.append('-DLADYBIRD_WORKER_TCP=1')
+    if a.wrapped_session:
+        network_flags.extend(('-DSIMPLEX_LOCK_LIFECYCLE=1','-DDESKTOP_LOCK_NETWORK=1'))
+    run('make','-C',out/'network','-j4','dhcp_client.elf',f'NET_SRC={ROOT}/tests/net',f'NET_INCLUDE={ROOT}/tests/net/include',f'MICROKIT_SDK={out}/network/sdk','MICROKIT_BOARD=qemu_virt_aarch64',f'MICROKIT_CONFIG={CONFIG}',f'SDDF={inputs.parent}/sddf-personal-os',f'MBEDTLS_DIR={inputs.parent}/mbedtls-3.6.2','EXTRA_CFLAGS='+' '.join(network_flags),'NEXAWAL_UTM_WIDE_RX=1','NEXAWAL_UTM_RX_NOTIFY=1','NEXAWAL_UTM_RX_AHEAD=1')
     for section in ('timer_client_config','net_client_config','lib_sddf_lwip_config'):
         run('llvm-objcopy','--update-section',f'.{section}={out}/network/{section}.data',out/'network/dhcp_client.elf')
     shutil.copyfile(out/'network/dhcp_client.elf',out/'dhcp_client.elf')
@@ -385,7 +392,7 @@ def main():
     sources += [ROOT/'dev',ROOT/'tools/desktop.py',ROOT/'platforms/utm-desktop.json',ROOT/'tests/desktop_runtime_manifest_test.py',ROOT/'tests/desktop_command_test.py',ROOT/'tests/net/tests/desktop_tcp_isolation_test.c']
     if a.browser:
         sources += [p for p in (ROOT/'experiments/netsurf-native').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
-        sources += [ROOT/'tests/net/dhcp_client.c',ROOT/'tests/net/haskell_tcp_service.c',ROOT/'tests/net/include/haskell_tcp_protocol.h',ROOT/'tests/net/include/desktop_tcp_wire.h',ROOT/'experiments/guest-https/src/lib.rs',ROOT/'experiments/guest-https/Cargo.toml']
+        sources += [ROOT/'tests/net/dhcp_client.c',ROOT/'tests/net/haskell_tcp_service.c',ROOT/'tests/net/include/haskell_tcp_protocol.h',ROOT/'tests/net/include/desktop_tcp_wire.h',ROOT/'tests/net/include/dhcp_client.h',ROOT/'tests/net/include/dns_slot_state.h',ROOT/'experiments/guest-https/src/lib.rs',ROOT/'experiments/guest-https/Cargo.toml']
     if a.ladybird:
         sources += [p for p in (ROOT/'experiments/ladybird-native-sites').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
         sources += [ROOT/'experiments/ladybird-native-window/ticker.c']
@@ -395,7 +402,10 @@ def main():
         sources += [ROOT/'experiments/desktop-apps/ladybird.py',ROOT/'experiments/desktop-apps/runtime_manifest.py',ROOT/'tests/ladybird_desktop_input_bridge_test.c',ROOT/'tests/ladybird_desktop_surface_bridge_test.c']
     if a.ladybird_workers:
         sources += [ROOT/'experiments/desktop-apps/session.py',ROOT/'experiments/desktop-integrated/build_composer.py',ROOT/'tests/desktop_runtime_manifest_test.py']
-        sources += [ladybird_stage/name for name in ('worker-agent-browser-candidate.json','worker-agent-image-candidate.json','worker-agent-two-domain-probe.json','worker-agent-runtime-probe.json','https-worker-multiclient-candidate.json')]
+        sources += [ladybird_stage/name for name in ('worker-agent-image-candidate.json','https-worker-multiclient-candidate.json')]
+        if not a.ladybird_storage:
+            sources += [ladybird_stage/name for name in (
+                'worker-agent-browser-candidate.json','worker-agent-two-domain-probe.json','worker-agent-runtime-probe.json')]
     if a.ladybird_storage:
         sources += [p for p in (ROOT/'experiments/ladybird-native-network-next').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
         sources += [ROOT/'experiments/ladybird-native-sites/storage_profile.py',ROOT/'experiments/ladybird-native-sites/cookie_profile.py']

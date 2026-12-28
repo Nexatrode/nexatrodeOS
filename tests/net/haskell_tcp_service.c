@@ -74,13 +74,19 @@ static struct dns_slot_table dns_slots;
 #ifdef SIMPLEX_LOCK_LIFECYCLE
 static bool simplex_network_active;
 static uint64_t simplex_network_epoch;
+#endif
+#if defined(SIMPLEX_LOCK_LIFECYCLE) || defined(LADYBIRD_WORKER_TCP)
 static uintptr_t dns_generations[DNS_SLOT_COUNT];
+_Static_assert(DNS_SLOT_COUNT <= 7, "DNS callbacks encode slot + 1 in three bits");
 #endif
 
 /* Wallet/worker use per-slot wire pages; agent/shell share page 0 + reserved. */
 #ifdef DESKTOP_BROWSER_NETWORK
 /* Mapped only by this server and its browser broker, never the legacy clients. */
 uintptr_t browser_tcp_page;
+#ifdef LADYBIRD_WORKER_TCP
+uintptr_t browser_worker_tcp_page;
+#endif
 #ifdef DESKTOP_PRIVATE_TCP
 uintptr_t wallet_tcp_page;
 #include "desktop_tcp_wire.h"
@@ -140,8 +146,11 @@ static void dns_found(const char *name, const ip_addr_t *addr, void *arg)
     (void)name;
     uintptr_t encoded = (uintptr_t)arg;
 #ifdef SIMPLEX_LOCK_LIFECYCLE
+    if (!simplex_network_active) return;
+#endif
+#if defined(SIMPLEX_LOCK_LIFECYCLE) || defined(LADYBIRD_WORKER_TCP)
     uint32_t encoded_slot = encoded & 7u;
-    if (!simplex_network_active || !encoded_slot || encoded_slot > DNS_SLOT_COUNT) return;
+    if (!encoded_slot || encoded_slot > DNS_SLOT_COUNT) return;
     uint32_t slot = encoded_slot - 1;
     if ((encoded >> 3) != dns_generations[slot]) return;
 #else
@@ -192,13 +201,14 @@ unsigned haskell_dns_start(void)
         lookup->name[i] = (char)ch;
     }
     lookup->name[length] = '\0';
+#if defined(SIMPLEX_LOCK_LIFECYCLE) || defined(LADYBIRD_WORKER_TCP)
+    if (dns_generations[active_slot] == (UINTPTR_MAX >> 3)) return HASKELL_TCP_ERROR;
+    void *callback_arg = (void *)((++dns_generations[active_slot] << 3) | (active_slot + 1));
+#else
+    void *callback_arg = (void *)(uintptr_t)(active_slot + 1);
+#endif
     if (!dns_slot_begin(&dns_slots, active_slot)) return HASKELL_TCP_BUSY;
     ip_addr_t address;
-    void *callback_arg = (void *)(uintptr_t)(active_slot + 1);
-#ifdef SIMPLEX_LOCK_LIFECYCLE
-    if (dns_generations[active_slot] == (UINTPTR_MAX >> 3)) return HASKELL_TCP_ERROR;
-    callback_arg = (void *)((++dns_generations[active_slot] << 3) | (active_slot + 1));
-#endif
     sddf_printf("HASKELL_DNS|query %s via %s\n", lookup->name, ipaddr_ntoa(dns_getserver(0)));
     err_t result = dns_gethostbyname(lookup->name, &address, dns_found, callback_arg);
     /* A missing resolver calls the callback with NULL and still returns ERR_OK. */
@@ -560,6 +570,13 @@ unsigned haskell_tcp_cancel(void)
 {
     struct tcp_session *session = selected_session();
     if (session == NULL) return HASKELL_TCP_ERROR;
+#ifdef LADYBIRD_WORKER_TCP
+    if (active_slot == HASKELL_TCP_BROWSER_SLOT || active_slot == HASKELL_TCP_BROWSER_WORKER_SLOT) {
+        /* The next job can reuse this lane even if its predecessor was still
+         * resolving DNS. The next query increments the callback generation. */
+        memset(&dns_slots.slots[active_slot], 0, sizeof(dns_slots.slots[active_slot]));
+    }
+#endif
     if (session->pcb != NULL) {
         struct tcp_pcb *pcb = session->pcb;
         session->pcb = NULL;
@@ -574,6 +591,21 @@ unsigned haskell_tcp_cancel(void)
     session->rx_length = 0;
     return HASKELL_TCP_CLOSED;
 }
+
+#ifdef LADYBIRD_WORKER_TCP
+void haskell_browser_tcp_reset(void)
+{
+    /* The phone supervisor suspends the broker before issuing this request. */
+    for (unsigned slot = HASKELL_TCP_BROWSER_SLOT; slot <= HASKELL_TCP_BROWSER_WORKER_SLOT; ++slot) {
+        haskell_tcp_select(slot, true);
+        haskell_tcp_cancel();
+        memset(rx_buffer(&sessions[slot]), 0, RX_CAPACITY);
+        memset(&sessions[slot], 0, sizeof(sessions[slot]));
+        volatile uint8_t *wire = (void *)page();
+        for (unsigned i = 0; i < 4096; ++i) wire[i] = 0;
+    }
+}
+#endif
 
 #ifdef SIMPLEX_LOCK_LIFECYCLE
 #ifdef DESKTOP_LOCK_NETWORK
@@ -621,6 +653,9 @@ bool haskell_simplex_network_transition(bool unlock, uint64_t epoch)
 #ifdef DESKTOP_LOCK_NETWORK
     simplex_wipe((void*)wallet_tcp_page,4096);
     simplex_wipe((void*)browser_tcp_page,4096);
+#ifdef LADYBIRD_WORKER_TCP
+    simplex_wipe((void*)browser_worker_tcp_page,4096);
+#endif
 #endif
     simplex_network_epoch = epoch;
     if (!haskell_simplex_network_cleared()) return false;

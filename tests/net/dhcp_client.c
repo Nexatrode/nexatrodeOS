@@ -273,10 +273,21 @@ microkit_msginfo protected(microkit_channel ch, microkit_msginfo msginfo)
         return microkit_msginfo_new(HASKELL_TCP_NOT_READY, 0);
 #endif
 #endif
+#ifdef LADYBIRD_WORKER_TCP
+    if (ch == BROWSER_TCP_RESET_CHANNEL &&
+        microkit_msginfo_get_label(msginfo) == BROWSER_TCP_RESET &&
+        microkit_msginfo_get_count(msginfo) == 0) {
+        haskell_browser_tcp_reset();
+        return microkit_msginfo_new(BROWSER_TCP_RESET_OK, 0);
+    }
+#endif
     if ((ch == HASKELL_TCP_CHANNEL || ch == WALLET_TCP_CHANNEL ||
          ch == SHELL_TCP_CHANNEL || ch == WORKER_TCP_CHANNEL
 #ifdef DESKTOP_BROWSER_NETWORK
          || ch == BROWSER_TCP_CHANNEL
+#ifdef LADYBIRD_WORKER_TCP
+         || ch == BROWSER_WORKER_TCP_CHANNEL
+#endif
 #endif
          ) &&
         haskell_tcp_page != 0) {
@@ -291,7 +302,7 @@ microkit_msginfo protected(microkit_channel ch, microkit_msginfo msginfo)
 #ifdef DESKTOP_PRIVATE_TCP
         int selected=desktop_tcp_slot(ch,((volatile struct haskell_tcp_page *)haskell_tcp_page)->reserved);
         if(selected<0)return microkit_msginfo_new(HASKELL_TCP_ERROR,0);
-        haskell_tcp_select((unsigned)selected,ch==WALLET_TCP_CHANNEL||ch==WORKER_TCP_CHANNEL||ch==BROWSER_TCP_CHANNEL);
+        haskell_tcp_select((unsigned)selected, selected >= HASKELL_TCP_WALLET_SLOT);
 #else
 #ifdef DESKTOP_BROWSER_NETWORK
         if (ch == BROWSER_TCP_CHANNEL) {

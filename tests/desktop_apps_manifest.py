@@ -123,8 +123,12 @@ def validate(path, directory, browser=False, ladybird=False, browser_storage=Fal
                 assert maps('browser_worker') & {'browser_frame','browser_heap','browser_gc_pool',
                     'browser_vm_stack','browser_transfer','wallet_frame','chat_frame'} == set()
                 assert maps('browser_https') >= {
-                    'worker_https_request','worker_https_response','worker_https_upload'}
+                    'worker_https_request','worker_https_response','worker_https_upload','worker_tcp_io'}
+                assert 'worker_tcp_io' in maps('dhcp_client')
+                assert 'browser_worker_tcp_page' in symbols
+                assert edges['browser_https',7] == ('dhcp_client',9)
                 if locked:
+                    assert 'worker_tcp_io' in maps('desktop_manager')
                     assert 'browser_worker' in {pd.get('name') for pd in domains['desktop_manager'].findall('protection_domain')}
         else:
             assert edges[frontend,2]==('timer_driver',9)

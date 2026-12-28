@@ -73,6 +73,7 @@ async function run() {
         await new Promise(resolve => setTimeout(resolve, 500));
     }
     const result = await observe('/native-worker.js', true);
+    if (result === 'pong:ping') await fetch('/native-worker-recovery-pass.txt');
     __httpsCheck('native-worker-after-failure', result === 'pong:ping', result);
 }
 run();
@@ -92,6 +93,78 @@ if (mode === 'starting') {
 }
 '''
 
+WORKER_PARALLEL = b'''
+async function run() {
+    const worker = new Worker('/native-worker-parallel-held.js');
+    let timer;
+    const roundtrip = new Promise(resolve => {
+        timer = setTimeout(() => resolve('timeout'), 40000);
+        worker.onerror = () => resolve('error');
+        worker.onmessage = event => {
+            if (event.data === 'ready') worker.postMessage('ping');
+            else resolve(event.data);
+        };
+    });
+    try {
+        // The response means the server received the worker request. Its
+        // script stays gated until the server sends the independent response.
+        let started = false;
+        for (let attempt = 0; attempt < 20 && !started; ++attempt) {
+            const response = await fetch('/native-worker-parallel-started.txt?' + attempt);
+            started = await response.text() === 'started';
+            if (!started) await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (!started) throw new Error('worker script request was not observed');
+        const fast = await fetch('/native-worker-parallel-fast.txt');
+        if (!fast.ok || await fast.text() !== 'page response') throw new Error('page request did not finish during worker download');
+        const result = await roundtrip;
+        if (result !== 'pong:ping') throw new Error(result);
+        const report = await fetch('/native-worker-parallel-pass.txt');
+        if (!report.ok) throw new Error('test result could not be recorded');
+        __httpsCheck('native-worker-parallel-https', true, result);
+    } catch (error) {
+        __httpsCheck('native-worker-parallel-https', false, String(error));
+    } finally {
+        clearTimeout(timer);
+        worker.terminate();
+    }
+}
+run();
+'''
+
+
+class WorkerParallelFixture:
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.expired = threading.Event()
+
+    def response(self, path):
+        if path == '/native-worker-parallel.html':
+            self.started.clear()
+            self.release.clear()
+            self.expired.clear()
+        elif path == '/native-worker-parallel-held.js':
+            self.started.set()
+            if not self.release.wait(30):
+                self.expired.set()
+                return 504, 'text/plain', b'worker download barrier expired'
+        elif path == '/native-worker-parallel-started.txt':
+            state = b'started' if self.started.is_set() else b'pending'
+            return 200, 'text/plain', state
+        elif path == '/native-worker-parallel-fast.txt':
+            if not self.started.is_set() or self.release.is_set() or self.expired.is_set():
+                return 409, 'text/plain', b'worker script is not waiting'
+            return 200, 'text/plain', b'page response'
+        elif path == '/native-worker-parallel-pass.txt':
+            return 200, 'text/plain', b'passed'
+        return None
+
+    def response_sent(self, path, status):
+        if path == '/native-worker-parallel-fast.txt' and status == 200:
+            self.release.set()
+
+
 def hold_worker_script(path, navigation_requested):
  if path=='/native-worker-navigation-starting.html':navigation_requested.clear()
  if path=='/native-worker-navigation-result.html':navigation_requested.set()
@@ -109,7 +182,7 @@ def routes(port=443,cors_port=443):
  # Exact controlled asset bytes, never arbitrary paths from a request.
  content={'/index.html':('text/html',b'''<!doctype html><html><head><title>Native HTTPS</title><link rel="stylesheet" href="/style.css"><script defer src="/script.js"></script></head><body><h1>Ladybird native HTTPS</h1><p id="status">Loading controlled resources.</p><p>Verified TLS with external CSS, JavaScript and decoded PNG and JPEG.</p><form id="entry"><input id="name" value="Ada"><button id="tap" type="submit">Test native input</button></form><img id="png" src="/photo.png"><img id="jpeg" src="/photo.jpg"><div id="tiled"></div><p><a href="/index.html">Reload this controlled page</a></p><p>The page remains usable during background loading.</p></body></html>'''),'/style.css':('text/css',CSS),'/script.js':('text/javascript',JS),'/photo.png':('image/png',(assets/'photo.png').read_bytes()),'/photo.jpg':('image/jpeg',(assets/'photo.jpg').read_bytes())}
  content['/native-worker.html']=('text/html',b'''<!doctype html><html><head><title>Native dedicated worker probe</title><script defer src="/native-worker-parent.js"></script></head><body><h1>Native dedicated worker probe</h1><p id="result">Starting worker.</p></body></html>''')
- content['/native-worker-parent.js']=('text/javascript',b'''function startWorker(second){let worker,finished=false;const roundtrip=second?'native-worker-second-message-roundtrip':'native-worker-message-roundtrip';const fail=reason=>{if(!finished){finished=true;__httpsCheck(roundtrip,false,String(reason));}};try{worker=new Worker('/native-worker.js',{name:second?'native-worker-second':'native-worker-probe'});worker.onerror=event=>fail(event.message||'worker error');worker.onmessage=event=>{if(event.data==='ready'){__httpsCheck(second?'native-worker-second-script-executed':'native-worker-script-executed',true,event.data);worker.postMessage('ping');return;}if(event.data==='pong:ping'){finished=true;__httpsCheck(roundtrip,true,event.data);worker.terminate();if(!second)setTimeout(()=>startWorker(true),1000);}else fail('unexpected message '+String(event.data));};setTimeout(()=>fail('timeout'),12000);}catch(error){__httpsCheck(roundtrip,false,error.name+': '+error.message);}}startWorker(false);''')
+ content['/native-worker-parent.js']=('text/javascript',b'''function startWorker(second){let worker,finished=false;const roundtrip=second?'native-worker-second-message-roundtrip':'native-worker-message-roundtrip';const fail=reason=>{if(!finished){finished=true;__httpsCheck(roundtrip,false,String(reason));}};try{worker=new Worker('/native-worker.js',{name:second?'native-worker-second':'native-worker-probe'});worker.onerror=event=>fail(event.message||'worker error');worker.onmessage=event=>{if(event.data==='ready'){__httpsCheck(second?'native-worker-second-script-executed':'native-worker-script-executed',true,event.data);worker.postMessage('ping');return;}if(event.data==='pong:ping'){finished=true;__httpsCheck(roundtrip,true,event.data);worker.terminate();if(!second)setTimeout(()=>startWorker(true),1000);else fetch('/native-worker-roundtrip-pass.txt');}else fail('unexpected message '+String(event.data));};setTimeout(()=>fail('timeout'),12000);}catch(error){__httpsCheck(roundtrip,false,error.name+': '+error.message);}}startWorker(false);''')
  content['/native-worker.js']=('text/javascript',b'''
 self.onmessage = async event => {
     if (event.data === 'ping') {
@@ -126,6 +199,11 @@ self.postMessage('ready');
  content['/native-worker-navigation.js']=('text/javascript',WORKER_NAVIGATION)
  content['/native-worker-navigation-result.html']=content['/native-worker.html']
  content['/native-worker-delayed.js']=content['/native-worker.js']
+ content['/native-worker-parallel.html']=('text/html',b'<!doctype html><title>Concurrent worker HTTPS</title><script defer src="/native-worker-parallel.js"></script><p>Concurrent worker HTTPS</p>')
+ content['/native-worker-parallel.js']=('text/javascript',WORKER_PARALLEL)
+ content['/native-worker-parallel-held.js']=content['/native-worker.js']
+ for path in ('/native-worker-roundtrip-pass.txt','/native-worker-recovery-pass.txt'):
+  content[path]=('text/plain',b'passed')
  content['/native-worker-text.txt']=('text/plain',content['/native-worker.js'][1])
  for path in ('/native-worker-cross-target.js','/native-worker-redirect-target.js'):
   content[path]=content['/native-worker.js']
@@ -1078,7 +1156,7 @@ addEventListener('load',()=>__httpsCheck('webfont-fallback-ready',true));
  return content
 @contextlib.contextmanager
 def serving(stage):
- cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
+ cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=WorkerParallelFixture();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
  class Handler(http.server.BaseHTTPRequestHandler):
   protocol_version='HTTP/1.1'
   def log_message(self,*args):pass
@@ -1172,6 +1250,7 @@ __httpsCheck('cookie-return-visible',value.includes('server=visible')&&value.inc
 </script></body></html>'''
    elif (destination:=worker_fixture_redirect(path,cfg['cors_port'])) is not None:
     status=302;headers['Location']=destination;mime,body='text/plain',b'redirect'
+   elif (parallel := worker_parallel.response(path)) is not None:status,mime,body=parallel
    elif path in content:mime,body=content[path]
    else:status=404;mime,body='text/plain',b'not found'
    try:
@@ -1179,6 +1258,7 @@ __httpsCheck('cookie-return-visible',value.includes('server=visible')&&value.inc
     for k,v in headers.items():
      for value in v if isinstance(v,(list,tuple)) else (v,):self.send_header(k,value)
     self.end_headers();self.wfile.write(body)
+    worker_parallel.response_sent(path,status)
    except (BrokenPipeError,ConnectionResetError,ssl.SSLError):pass
   def do_OPTIONS(self):
    self.record_request('OPTIONS')

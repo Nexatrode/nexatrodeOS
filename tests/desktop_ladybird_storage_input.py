@@ -161,11 +161,14 @@ WORKER_FAILURE_CHECKS = ("native-worker-missing", "native-worker-mime",
                          "native-worker-cross-origin", "native-worker-cross-redirect",
                          "native-worker-same-redirect", "native-worker-after-failure")
 WORKER_BLOCKED_PATHS = {"/native-worker-cross-target.js", "/native-worker-redirect-target.js"}
+WORKER_ROUNDTRIP_PASS = "/native-worker-roundtrip-pass.txt"
+WORKER_RECOVERY_PASS = "/native-worker-recovery-pass.txt"
+WORKER_PARALLEL_PASS = "/native-worker-parallel-pass.txt"
 WORKER_NAVIGATION_MODES = ("starting", "running")
 
 
 def verify_worker_requests(stage, offset):
-    rows = (stage / "requests.jsonl").read_text()[offset:].splitlines()
+    rows = (stage / "requests.jsonl").read_bytes()[offset:].splitlines()
     requested = {json.loads(row)["path"].split("?", 1)[0] for row in rows}
     assert not requested & WORKER_BLOCKED_PATHS, "a denied worker request reached the fixture"
     expected = {"/native-worker-missing.js", "/native-worker-text.txt",
@@ -205,8 +208,7 @@ def verify_browser_workers(monitor, trace_path, stage, boot_num, life, viewport,
 def verify_browser_worker_failures(monitor, trace_path, stage, boot_num, life, viewport, app_count):
     open_browser(monitor, viewport, app_count)
     browser = make_driver(monitor, trace_path, stage, boot_num, life)
-    log = stage / "requests.jsonl"
-    offset = len(log.read_text()) if log.is_file() else 0
+    offset = fixture_log_offset(stage)
     # The fixture only runs the final successful worker if all preceding
     # cases pass. Checking that marker avoids depending on six serial lines
     # surviving simultaneous service output.
@@ -223,6 +225,34 @@ def verify_worker_navigation_trace(output, mode):
     if mode == "starting":
         assert serial_marker("/native-worker-delayed.js", output), "delayed script was never requested"
         assert "|SERVICE|CANCEL-FETCH|count=1" in output, "in-flight worker fetch was not canceled"
+
+
+def fixture_log_offset(stage):
+    log = stage / "requests.jsonl"
+    return log.stat().st_size if log.is_file() else 0
+
+
+def worker_fixture_passed(stage, offset, path):
+    request_log = stage / "requests.jsonl"
+    if not request_log.is_file():
+        return False
+    with request_log.open("rb") as log:
+        log.seek(offset)
+        # The page reports after the checks finish. Guest UART can split a
+        # pass marker across more than one intervening component's output.
+        return any(json.loads(row)["path"] == path
+                   for row in log if row.endswith(b"\n"))
+
+
+def exercise_worker_parallel_https(browser, stage):
+    offset = fixture_log_offset(stage)
+    browser.address("/native-worker-parallel.html")
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if worker_fixture_passed(stage, offset, WORKER_PARALLEL_PASS):
+            return
+        time.sleep(.1)
+    raise TimeoutError("page and worker HTTPS verification did not complete")
 
 
 def exercise_worker_navigation(browser):

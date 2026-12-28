@@ -62,6 +62,10 @@ def attach(root,system,out,mapping,region,channel,inputs,run,include_browser_sto
     region('map_session_key',4096);mapping(domains['offline_map'],'map_session_key',0x79000000,'rw','map_session_key');mapping(domains['vault'],'map_session_key',0x45002000,'rw','map_session_key')
     channel('offline_map',5,'vault',13,True)
     channel('maps_lock_manager',1,'vault',14,True);channel('slint_ui',21,'maps_lock_manager',0,True)
+    browser_worker = 'browser_worker' in domains
+    if browser_worker:
+        domains['dhcp_client'].set('priority','129')
+        channel('maps_lock_manager',2,'dhcp_client',10,True)
     # Non-dynamic SimpleX startup wakes only after the wrapped root is active.
     channel('vault',11,'simplex_agent',6)
     mapping(manager,'map_disk_regs',0x78003000,'rw',cached=False)
@@ -114,6 +118,8 @@ static const struct session_child session_children[]={
                    for c in system.findall('channel'))
         assert 'browser_transfer' in owned
         assert 'browser_tcp_io' in owned
+    if browser_worker:
+        assert 'worker_tcp_io' in owned
     endpoints=set()
     for link in system.findall('channel'):
         ends=list(link)
@@ -121,5 +127,5 @@ static const struct session_child session_children[]={
             key=(e.get('pd'),int(e.get('id')));assert key not in endpoints,key;endpoints.add(key)
             if e.get('pp')=='true':assert int(all_domains[e.get('pd')].get('priority'))<int(all_domains[ends[1-i].get('pd')].get('priority'))
     board=inputs/'sdk/board/qemu_virt_aarch64_el1/smp-debug';sysroot=root/'build/netsurf-native/sysroot'
-    run('clang','--target=aarch64-none-elf','-mcpu=cortex-a53','-mstrict-align','-ffreestanding','-fno-stack-protector','-O2','-Wall','-Wextra',f'-DSESSION_MAX_BOOT_PAGES={boot_page_capacity}',f'-DSESSION_SNAPSHOT_BYTES={boot_bytes}','-I'+str(board/'include'),'-I'+str(sysroot/'include'),'-I'+str(out),'-c',root/'experiments/mobile-browser/maps_lock.c','-o',out/'maps-lock.o')
+    run('clang','--target=aarch64-none-elf','-mcpu=cortex-a53','-mstrict-align','-ffreestanding','-fno-stack-protector','-O2','-Wall','-Wextra',*(['-DLADYBIRD_WORKER_TCP=1','-DDESKTOP_BROWSER_NETWORK=1','-DDESKTOP_PRIVATE_TCP=1','-I'+str(root/'tests/net/include')] if browser_worker else []),f'-DSESSION_MAX_BOOT_PAGES={boot_page_capacity}',f'-DSESSION_SNAPSHOT_BYTES={boot_bytes}','-I'+str(board/'include'),'-I'+str(sysroot/'include'),'-I'+str(out),'-c',root/'experiments/mobile-browser/maps_lock.c','-o',out/'maps-lock.o')
     run('ld.lld','-L',board/'lib','-L',sysroot/'lib','-T',board/'lib/microkit.ld',out/'maps-lock.o','--start-group','-lmicrokit','-lc','--end-group','-o',out/'maps-lock.elf')

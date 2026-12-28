@@ -58,6 +58,7 @@ class InventoryTest(unittest.TestCase):
             ('worker_https_request', '0x1000'),
             ('worker_https_response', '0x205000'),
             ('worker_https_upload', '0x4000'),
+            ('worker_tcp_io', '0x1000'),
         ):
             ET.SubElement(self.system, 'memory_region', name=name, size=size)
         ET.SubElement(browser, 'map', mr='worker_agent_page', vaddr='0x76000000', perms='rw')
@@ -76,6 +77,12 @@ class InventoryTest(unittest.TestCase):
             ('worker_https_upload', 'r'),
         ):
             ET.SubElement(broker, 'map', mr=name, perms=perms)
+        dhcp = ET.SubElement(self.system, 'protection_domain', name='dhcp_client')
+        for domain in (broker, dhcp):
+            ET.SubElement(domain, 'map', mr='worker_tcp_io', perms='rw')
+        transport = ET.SubElement(self.system, 'channel')
+        ET.SubElement(transport, 'end', pd='browser_https', id='7', pp='true')
+        ET.SubElement(transport, 'end', pd='dhcp_client', id='9')
         manager = ET.SubElement(self.system, 'protection_domain', name='desktop_manager')
         self.system.remove(worker)
         manager.append(worker)

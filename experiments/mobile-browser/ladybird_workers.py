@@ -18,6 +18,7 @@ def attach(system, mapping, region, channel):
         ("worker_https_request", 0x1000),
         ("worker_https_response", 0x205000),
         ("worker_https_upload", 0x4000),
+        ("worker_tcp_io", 0x1000),
     ):
         region(name, size, page_size="0x200000" if size % 0x200000 == 0 else "0x1000")
 
@@ -41,12 +42,16 @@ def attach(system, mapping, region, channel):
         ("worker_https_request", 0x6a100000, "r", "worker_https_request"),
         ("worker_https_response", 0x6b000000, "rw", "worker_https_response"),
         ("worker_https_upload", 0x6c000000, "r", "worker_https_upload"),
+        ("worker_tcp_io", 0x70001000, "rw", "worker_tcp_page"),
     ):
         mapping(broker, name, address, perms, symbol)
 
     channel("native_browser", 8, "browser_worker", 0, False, notify=True)
     channel("native_browser", 9, "browser_worker", 1, False, notify=True)
     channel("browser_worker", 6, "browser_https", 6, False, notify=True)
+    dhcp = system.find("protection_domain[@name='dhcp_client']")
+    mapping(dhcp, "worker_tcp_io", 0x49003000, "rw", "browser_worker_tcp_page")
+    channel("browser_https", 7, "dhcp_client", 9, True)
 
 
 def validate(system):
@@ -72,6 +77,19 @@ def validate(system):
                         ("worker_https_upload", "r")):
         if name not in broker_maps or broker_maps[name].get("perms") != perms:
             raise ValueError("worker HTTPS broker page has an invalid permission")
+
+    transport_owners = {name for name, domain in domains.items()
+                        if "worker_tcp_io" in maps(domain)}
+    if not {"browser_https", "dhcp_client"} <= transport_owners or transport_owners - {
+        "browser_https", "dhcp_client", "maps_lock_manager"
+    }:
+        raise ValueError("worker TCP page must be private to the broker and DHCP service")
+    endpoint_ids = {("browser_https", "7"), ("dhcp_client", "9")}
+    transport = [link for link in system.findall("channel")
+                 if {(end.get("pd"), end.get("id")) for end in link} == endpoint_ids]
+    if len(transport) != 1 or not any(end.get("pd") == "browser_https" and end.get("pp") == "true"
+                                      for end in transport[0]):
+        raise ValueError("worker broker must call the dedicated DHCP endpoint")
 
     private_names = {"vault", "wallet_app", "simplex_agent", "messages_app",
                      "offline_map", "map_store", "files_picker"}

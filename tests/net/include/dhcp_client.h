@@ -46,6 +46,9 @@ bool haskell_tcp_take_wallet_rx_wake(void);
 #endif
 unsigned haskell_tcp_close(void);
 unsigned haskell_tcp_cancel(void);
+#ifdef LADYBIRD_WORKER_TCP
+void haskell_browser_tcp_reset(void);
+#endif
 
 /* messages_net_tx.reserved: also send the datagram over the open TLS session. */
 #define MESSAGES_NET_TX_TLS 0x1u

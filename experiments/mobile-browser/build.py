@@ -212,7 +212,7 @@ def main():
     run(ROOT/'experiments/ghc-microkit/build_wallet_scan_workers.sh',inputs/'sel4-install',out,'--handoff-prime-m1-100',env=dict(env,CARGO_TARGET_DIR=str(ROOT/'build/desktop-apps-wallet')))
     if not (out/'network').exists():desktop_simplex_network.prepare(ROOT,out,inputs,run)
     for name in ('dhcp_client.o','haskell_tcp_service.o','dhcp_client.elf'):(out/'network'/name).unlink(missing_ok=True)
-    run('make','-C',out/'network','-j4','dhcp_client.elf',f'NET_SRC={ROOT}/tests/net',f'NET_INCLUDE={ROOT}/tests/net/include',f'MICROKIT_SDK={out}/network/sdk','MICROKIT_BOARD=qemu_virt_aarch64','MICROKIT_CONFIG=smp-debug',f'SDDF={inputs.parent}/sddf-personal-os',f'MBEDTLS_DIR={inputs.parent}/mbedtls-3.6.2','EXTRA_CFLAGS=-DDNS_SERVER_PORT=53 -DDESKTOP_BROWSER_NETWORK=1 -DDESKTOP_PRIVATE_TCP=1','NEXAWAL_UTM_WIDE_RX=1','NEXAWAL_UTM_RX_NOTIFY=1','NEXAWAL_UTM_RX_AHEAD=1')
+    run('make','-C',out/'network','-j4','dhcp_client.elf',f'NET_SRC={ROOT}/tests/net',f'NET_INCLUDE={ROOT}/tests/net/include',f'MICROKIT_SDK={out}/network/sdk','MICROKIT_BOARD=qemu_virt_aarch64','MICROKIT_CONFIG=smp-debug',f'SDDF={inputs.parent}/sddf-personal-os',f'MBEDTLS_DIR={inputs.parent}/mbedtls-3.6.2','EXTRA_CFLAGS=-DDNS_SERVER_PORT=53 -DDESKTOP_BROWSER_NETWORK=1 -DDESKTOP_PRIVATE_TCP=1'+(' -DLADYBIRD_WORKER_TCP=1' if a.ladybird_workers else ''),'NEXAWAL_UTM_WIDE_RX=1','NEXAWAL_UTM_RX_NOTIFY=1','NEXAWAL_UTM_RX_AHEAD=1')
     for section in ('timer_client_config','net_client_config','lib_sddf_lwip_config'):run('llvm-objcopy','--update-section',f'.{section}={out}/network/{section}.data',out/'network/dhcp_client.elf')
     shutil.copyfile(out/'network/dhcp_client.elf',out/'dhcp_client.elf')
     input_driver_build.build(ROOT,out,inputs,run)
@@ -407,6 +407,9 @@ def main():
     if a.ladybird:sources += [ladybird_stage/'build.json',ROOT/'build/ladybird-native-window/build.json',ROOT/'experiments/ladybird-native-window/ticker.c',ROOT/'experiments/mobile-browser/prepare_ladybird_sdk.py',ROOT/'tests/mobile_ladybird_input.py',ROOT/'tests/mobile_ladybird_sdk_test.py']
     if a.ladybird_workers:
         sources += [ROOT/'experiments/mobile-browser/ladybird_workers.py',image_path,broker_path]
+        sources += [ROOT/'tests/net/dhcp_client.c',ROOT/'tests/net/haskell_tcp_service.c',
+                    ROOT/'tests/net/include/haskell_tcp_protocol.h',ROOT/'tests/net/include/desktop_tcp_wire.h',
+                    ROOT/'tests/net/include/dhcp_client.h',ROOT/'tests/net/include/dns_slot_state.h']
         if not a.browser_storage:
             sources.append(candidate_path)
     if a.ladybird and not a.browser_storage and ladybird_stage != (ROOT/'build/ladybird-native-sites').resolve():
@@ -474,7 +477,7 @@ def validate(system,observe=False,ladybird=False,browser_storage=False,ladybird_
     if ladybird_workers:expected_browser.add('worker_agent_page')
     assert set(maps('native_browser'))==expected_browser
     expected_broker={'browser_https_heap','browser_request','browser_response','browser_tcp_io','rtc','https_upload'}
-    if ladybird_workers:expected_broker.update(('worker_https_request','worker_https_response','worker_https_upload'))
+    if ladybird_workers:expected_broker.update(('worker_https_request','worker_https_response','worker_https_upload','worker_tcp_io'))
     assert set(maps('browser_https'))==expected_broker
     browser_permissions=dict(mobile_browser_frame='rw',browser_heap='rw',mobile_browser_input='rw',browser_request='rw',browser_response='r',mobile_browser_state='rw',https_upload='rw')
     if ladybird:browser_permissions.update(ladybird_frame='rw',browser_gc_pool='rw',browser_vm_stack='rw',image_decode_slot='rw')
@@ -482,7 +485,7 @@ def validate(system,observe=False,ladybird=False,browser_storage=False,ladybird_
     if ladybird_workers:browser_permissions['worker_agent_page']='rw'
     assert {n:m.get('perms') for n,m in maps('native_browser').items()}==browser_permissions
     browser_https_permissions=dict(browser_https_heap='rw',browser_request='r',browser_response='rw',browser_tcp_io='rw',rtc='r',https_upload='r')
-    if ladybird_workers:browser_https_permissions.update(worker_https_request='r',worker_https_response='rw',worker_https_upload='r')
+    if ladybird_workers:browser_https_permissions.update(worker_https_request='r',worker_https_response='rw',worker_https_upload='r',worker_tcp_io='rw')
     assert {n:m.get('perms') for n,m in maps('browser_https').items()}==browser_https_permissions
     if ladybird_workers:
         spec=importlib.util.spec_from_file_location('mobile_ladybird_workers',ROOT/'experiments/mobile-browser/ladybird_workers.py')

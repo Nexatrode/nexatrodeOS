@@ -42,22 +42,21 @@ def build(root, out, stage, *, storage=False, workers=False):
     shutil.copyfile(stage / 'image_decoder.elf', out / 'image_decoder.elf')
     if workers:
         worker_stage = root / 'build/ladybird-native-sites' if storage else stage
-        browser_candidate = json.loads((worker_stage / 'worker-agent-browser-candidate.json').read_text())
-        worker_manifest_path = worker_stage / 'worker-agent-image-candidate.json'
-        probe_manifest_path = worker_stage / 'worker-agent-two-domain-probe.json'
-        runtime_path = worker_stage / 'worker-agent-runtime-probe.json'
-        worker_candidate = json.loads(worker_manifest_path.read_text())
-        probe = json.loads(probe_manifest_path.read_text())
-        runtime = json.loads(runtime_path.read_text())
-        if not (browser_candidate.get('runtime_tested') is True
-                and probe.get('runtime_tested') is True
-                and runtime.get('passed') is True
-                and probe.get('image_sha256') == runtime.get('image_sha256')):
-            raise ValueError('Ladybird worker candidates need a passing composed runtime check')
+        worker_candidate = json.loads((worker_stage / 'worker-agent-image-candidate.json').read_text())
         if storage:
+            # The unified profile has its own storage frontend and UTM checks.
+            # A standalone probe exercises a different frontend and loader.
             from storage_freshness import storage_worker_candidate
             browser_image, browser_candidate = storage_worker_candidate(stage, worker_stage, 'desktop')
         else:
+            browser_candidate = json.loads((worker_stage / 'worker-agent-browser-candidate.json').read_text())
+            probe = json.loads((worker_stage / 'worker-agent-two-domain-probe.json').read_text())
+            runtime = json.loads((worker_stage / 'worker-agent-runtime-probe.json').read_text())
+            if not (browser_candidate.get('runtime_tested') is True
+                    and probe.get('runtime_tested') is True
+                    and runtime.get('passed') is True
+                    and probe.get('image_sha256') == runtime.get('image_sha256')):
+                raise ValueError('Ladybird worker candidates need a passing composed runtime check')
             browser_image = Path(browser_candidate['artifact'])
         worker_image = Path(worker_candidate['artifact'])
         if hashlib.sha256(browser_image.read_bytes()).hexdigest() != browser_candidate['sha256']:
@@ -66,9 +65,8 @@ def build(root, out, stage, *, storage=False, workers=False):
             raise ValueError('stale Ladybird worker service candidate')
         shutil.copyfile(browser_image, out / 'ladybird_web.elf')
         shutil.copyfile(worker_image, out / 'browser-worker.elf')
-        # The worker-aware HTTPS service uses separate request and response
-        # pages for the worker domain; keep its broker image aligned with the
-        # candidate that passed the two-domain runtime check.
+        # The worker-aware broker expects separate request, response and TCP
+        # pages. Select the artifact built for this layout.
         multi_client_manifest_path = worker_stage / 'https-worker-multiclient-candidate.json'
         multi_client_manifest = json.loads(multi_client_manifest_path.read_text())
         multi_client_image = Path(multi_client_manifest['artifact'])
@@ -168,6 +166,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
             ('worker_https_request', 0x1000, 0x1000),
             ('worker_https_response', 0x205000, 0x1000),
             ('worker_https_upload', 0x4000, 0x1000),
+            ('worker_tcp_io', 0x1000, 0x1000),
         ):
             mr(name, size, page_size=hex(page))
 
@@ -189,6 +188,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
             ('worker_https_request', 0x6a100000, 'r', 'worker_https_request'),
             ('worker_https_response', 0x6b000000, 'rw', 'worker_https_response'),
             ('worker_https_upload', 0x6c000000, 'r', 'worker_https_upload'),
+            ('worker_tcp_io', 0x70001000, 'rw', 'worker_tcp_page'),
         ):
             mapping(browser_https, name, address, perms, symbol)
 
@@ -202,6 +202,11 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
             channel_node = ET.SubElement(system, 'channel')
             ET.SubElement(channel_node, 'end', pd=left, id=str(left_id), notify='true')
             ET.SubElement(channel_node, 'end', pd=right, id=str(right_id), notify='true')
+
+        mapping(pd('dhcp_client'), 'worker_tcp_io', 0x49003000, 'rw', 'browser_worker_tcp_page')
+        channel_node = ET.SubElement(system, 'channel')
+        ET.SubElement(channel_node, 'end', pd='browser_https', id='7', pp='true', notify='false')
+        ET.SubElement(channel_node, 'end', pd='dhcp_client', id='9', notify='false')
 
     # Ladybird's rendering opportunity and the native toolbar's coalesced
     # redraw both depend on recurring frame callbacks. Keep the timer source

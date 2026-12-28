@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+#ifdef LADYBIRD_WORKER_TCP
+#include "haskell_tcp_protocol.h"
+#endif
 #define ROOT_VSPACE (4UL<<58)
 static uint64_t lock_epoch=1,activation_epoch;
 static bool opened,closing;
@@ -17,6 +20,11 @@ static volatile struct status *const status=(void*)0x78000000UL;
 static void publish(void){++status->revision;__atomic_thread_fence(__ATOMIC_RELEASE);status->active=closing?2:opened;status->epoch=lock_epoch;status->activation=activation_epoch;status->failed=session_failed;__atomic_thread_fence(__ATOMIC_RELEASE);++status->revision;}
 static void stop(void){
     simplex_session_suspend();
+#ifdef LADYBIRD_WORKER_TCP
+    microkit_msginfo reset = microkit_ppcall(2, microkit_msginfo_new(BROWSER_TCP_RESET, 0));
+    if (microkit_msginfo_get_label(reset) != BROWSER_TCP_RESET_OK ||
+        microkit_msginfo_get_count(reset) != 0) fail("browser network reset", 0);
+#endif
     volatile uint32_t *regs=(void*)0x78003000UL;regs[0x70/4]=0;__asm__ volatile("dsb sy":::"memory");
     if(regs[0x70/4])fail("disk reset",0);
     /* Do not detach a donated worker SC while the passive Vault may still
