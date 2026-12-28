@@ -314,6 +314,11 @@ impl Worker {
             #[cfg(not(feature = "fetch-body"))]
             { None }
         } else { None };
+        let response = if report {
+            http::Response::with_body_limit(http::CSP_REPORT_RESPONSE_MAX)
+        } else {
+            http::Response::for_request(&method)
+        };
         self.jobs[client_index] = Some(Job {
             seq,
             url,
@@ -324,7 +329,7 @@ impl Worker {
             dns_retries: 0,
             dns_retry_at: 0,
             tls: None,
-            response: if report { http::Response::with_body_limit(http::CSP_REPORT_RESPONSE_MAX) } else { http::Response::new() },
+            response,
             csp_report_body,
             request_body,
             started: now,

@@ -193,7 +193,7 @@ def exercise(monitor,trace,temporary,evidence,browser=False,ladybird=False,ladyb
                 verify_browser_storage_initial(monitor,trace,storage_stage,lifecycle,viewport,app_count)
                 if ladybird_workers:
                     from desktop_ladybird_storage_input import (
-                        exercise_worker_module_https, exercise_worker_navigation, exercise_worker_parallel_https, make_driver,
+                        exercise_worker_fetch, exercise_worker_module_https, exercise_worker_navigation, exercise_worker_parallel_https, make_driver,
                         verify_browser_worker_failures, verify_browser_workers,
                     )
                     verify_browser_workers(monitor,trace,storage_stage,1,lifecycle,viewport,app_count)
@@ -201,8 +201,10 @@ def exercise(monitor,trace,temporary,evidence,browser=False,ladybird=False,ladyb
                     worker_browser = make_driver(monitor, trace, storage_stage, 1, lifecycle)
                     exercise_worker_parallel_https(worker_browser, storage_stage)
                     exercise_worker_module_https(worker_browser, storage_stage)
+                    exercise_worker_fetch(worker_browser, storage_stage)
                     exercise_worker_navigation(worker_browser)
                     checks.append('Ladybird completes page HTTPS while a worker loads, cancels outgoing workers and reuses the slot after failed loads')
+                    checks.append('Ladybird dedicated workers complete HTTPS Fetch with abort recovery and CORS and CSP enforcement')
                 browser_case.minimize()
                 click(chat_dock,h-72)
                 checks.append('Ladybird encrypted localStorage, cross-origin isolation, and persistent/HttpOnly/session cookies pass over HTTPS')

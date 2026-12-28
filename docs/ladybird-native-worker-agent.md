@@ -50,6 +50,23 @@ and oversized scripts, invalid MIME types, blocked destinations, and a
 failed graph with queued downloads. The module graph passed again after a
 locked reboot and passphrase unlock on both platforms.
 
+Worker `fetch()` uses LibWeb's request, response, stream, CORS, redirect,
+and abort implementations. The native loader returns one response at a time,
+including HTTP errors, so LibWeb can apply policy to each redirect. It uses
+the worker's dedicated HTTPS lane with a 16 KiB upload limit and a 2 MiB
+response limit. The worker has no cookie storage or authentication header
+access. Explicit abort cancels the broker request. Navigation and worker
+termination retire the realm before canceling its requests.
+
+The controlled Fetch fixture checks GET, HEAD, POST, HTTP errors, redirect
+modes, CORS, CSP, and successful Fetch after aborting an in-flight request.
+It uses the server log to check the exact POST body and verify that a
+CSP-blocked request never leaves the browser.
+The fixture passed on the reusable desktop and mobile UTM guests before and
+after a cold locked restart. Mobile also checked that the worker's writable
+pages were zeroed at manual lock and before the post-restart unlock, and
+confirmed encrypted browser storage recovery.
+
 Both unified build commands accept `--ladybird-workers`. Pass the combined
 storage stage through `--ladybird-storage-stage` on desktop and
 `--browser-storage-stage` on mobile. Use a composer built with the existing
@@ -81,8 +98,9 @@ messages successfully on both platforms.
 Keep this profile opt-in. It supports one dedicated worker at a time. The
 module profile is limited to same-origin JavaScript and JSON dependencies.
 Dynamic imports, cross-origin CORS module graphs, shared workers, and
-transferable messages remain future work. The next worker milestone is
-script-visible worker Fetch with the same cancellation and isolation guarantees.
+transferable messages remain future work. The next worker milestone is an
+event-driven timer source and a wakeup when the native event-loop budget is
+exhausted, so workers can keep running between network and mailbox messages.
 
 ## Upstream contract
 

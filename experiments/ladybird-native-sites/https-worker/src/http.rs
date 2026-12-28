@@ -173,6 +173,7 @@ pub struct Response {
     pub status: u16,
     length: Option<usize>,
     chunked: bool,
+    head_request: bool,
     body_limit: usize,
     pub headers: Vec<u8>,
     pub body: Vec<u8>,
@@ -187,6 +188,7 @@ impl Response {
             status: 0,
             length: None,
             chunked: false,
+            head_request: false,
             body_limit: BODY_MAX,
             headers: Vec::new(),
             body: Vec::new(),
@@ -196,6 +198,11 @@ impl Response {
     pub fn with_body_limit(body_limit: usize) -> Self {
         let mut response = Self::new();
         response.body_limit = body_limit.min(BODY_MAX);
+        response
+    }
+    pub fn for_request(method: &str) -> Self {
+        let mut response = Self::new();
+        response.head_request = method == "HEAD";
         response
     }
     pub fn complete(&self) -> bool {
@@ -351,7 +358,7 @@ impl Response {
             if self.chunked && self.length.is_some() {
                 return Err(Error::Framing);
             }
-            self.state = if matches!(self.status, 204 | 304) {
+            self.state = if self.head_request || matches!(self.status, 204 | 304) {
                 State::Done
             } else if self.chunked {
                 State::ChunkSize
@@ -374,7 +381,7 @@ impl Response {
                     return Err(Error::Framing);
                 }
                 let n = value.parse().map_err(|_| Error::Limit)?;
-                if n > self.body_limit {
+                if !self.head_request && n > self.body_limit {
                     return Err(Error::Limit);
                 }
                 self.length = Some(n);
@@ -389,7 +396,8 @@ impl Response {
                 return Err(Error::Encoding);
             }
             // The frontend receives decoded bytes, so framing headers are replaced.
-            if ![
+            let retain_head_length = self.head_request && name.eq_ignore_ascii_case("content-length");
+            if retain_head_length || ![
                 "content-length",
                 "transfer-encoding",
                 "connection",
@@ -498,6 +506,16 @@ mod tests {
         assert!(r.complete());
         assert!(r.error.is_none());
         assert_eq!(r.body, b"hello");
+    }
+    #[test]
+    fn head_content_length_describes_the_get_response() {
+        let mut response = Response::for_request("HEAD");
+        response.append(b"HTTP/1.1 200 OK\r\nContent-Length: 9000000\r\n\r\n");
+        response.eof(true);
+        assert!(response.complete());
+        assert!(response.error.is_none());
+        assert!(response.body.is_empty());
+        assert!(response.headers.ends_with(b"9000000\r\n"));
     }
     #[test]
     fn native_document_limit_accepts_responses_above_64k() {

@@ -9,6 +9,7 @@
 #include <LibGC/Root.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/WorkerAgentTypes.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -84,10 +85,29 @@ unsigned native_worker_service_pump(unsigned max_turns)
     while (turns < max_turns) {
         NativeHTTPS::poll();
         Web::HTML::MessagePort::poll_native_worker_ports();
-        auto did_work = Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+        auto& core_loop = Core::EventLoop::current();
+        auto did_work = core_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+        // Core's pump counts only callbacks present before it runs timers.
+        // A timer can dispatch a message that aborts Fetch and queues a
+        // deferred completion even when the count is zero.
+        if (!did_work)
+            did_work = core_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+        if (worker_vm_installed) {
+            auto& loop = Web::HTML::main_thread_event_loop();
+            // The host pump counts deferred callbacks, while the HTML loop
+            // can queue another task from a timer callback in that same pump.
+            // Drain that work before waiting for another Microkit notification.
+            if (loop.task_queue().has_runnable_tasks()) {
+                loop.process();
+                ++did_work;
+            } else if (!loop.microtask_queue_empty()) {
+                loop.perform_a_microtask_checkpoint();
+                ++did_work;
+            }
+        }
         if (active_client)
             active_client->flush_pending_lifecycle_events();
-        printf("NEXA-WORKER|SERVICE|PUMP-TURN|worked=%u\\n", did_work);
+        printf("NEXA-WORKER|SERVICE|PUMP-TURN|worked=%zu\\n", did_work);
         if (!did_work)
             break;
         ++turns;

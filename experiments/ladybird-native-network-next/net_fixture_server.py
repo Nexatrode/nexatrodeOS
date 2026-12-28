@@ -15,7 +15,7 @@ import base64,contextlib,hashlib,http.server,json,ssl,threading,time,os
 def serving(stage, *, trusted_secondary=False):
  import gates
  gates.configure(stage)
- cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=sites_fixture.WorkerParallelFixture();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
+ cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=sites_fixture.WorkerParallelFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
  # This server listens on the good and secondary fixture ports.
  content.update({path: response for path, response in sites_fixture.routes(cfg['good_port'],cfg['bad_port']).items()
                  if path.startswith('/native-worker')})
@@ -506,6 +506,15 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
   protocol_version='HTTP/1.1'
   def log_message(self,*args):pass
   def do_POST(self):
+   if self.path=='/native-worker-fetch/echo.txt':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<=length<=16384:self.send_error(400);return
+    body=self.rfile.read(length)
+    self.record_request('POST',body)
+    status,mime,response,headers=sites_fixture.worker_fetch_fixture_response('POST',self.path,self.headers,body)
+    self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(response)));self.send_header('Connection','close')
+    for name,value in headers.items():self.send_header(name,value)
+    self.end_headers();self.wfile.write(response);return
    if self.path!='/xhr-native-post.txt':
     self.send_error(405);return
    expected=b'xhr post body'
@@ -518,12 +527,18 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
    self.send_header('Connection','close')
    self.end_headers()
    self.wfile.write(response)
-  def do_GET(self):
-   nonlocal retry_count,cookie_vault_first_served
+  def record_request(self,method,body=b''):
    with lock:
     with log.open('a') as f:
      cookie=self.headers.get('Cookie','');pairs={p.strip() for p in cookie.split(';')}
-     f.write(json.dumps(dict(path=self.path,port=self.server.server_port,time=time.time(),origin=self.headers.get('Origin'),user_agent=self.headers.get('User-Agent'),cookie_visible='sendvisible=one' in pairs,cookie_hidden='sendhidden=two' in pairs,hop_visible='hopvisible=one' in pairs,hop_hidden='hophidden=two' in pairs,resource_hop='resourcehop=one' in pairs,anon_hop='anonhop=bad' in pairs,vault_persistent='vaultpersistent=one' in pairs,vault_hidden='vaulthidden=one' in pairs,vault_session='vaultsession=one' in pairs))+'\n')
+     f.write(json.dumps(dict(method=method,path=self.path,port=self.server.server_port,time=time.time(),origin=self.headers.get('Origin'),user_agent=self.headers.get('User-Agent'),cookie=self.headers.get('Cookie'),authorization=self.headers.get('Authorization'),body=body.decode('utf-8','replace'),cookie_visible='sendvisible=one' in pairs,cookie_hidden='sendhidden=two' in pairs,hop_visible='hopvisible=one' in pairs,hop_hidden='hophidden=two' in pairs,resource_hop='resourcehop=one' in pairs,anon_hop='anonhop=bad' in pairs,vault_persistent='vaultpersistent=one' in pairs,vault_hidden='vaulthidden=one' in pairs,vault_session='vaultsession=one' in pairs))+'\n')
+  def do_GET(self):
+   self.read_only_request('GET')
+  def do_HEAD(self):
+   self.read_only_request('HEAD')
+  def read_only_request(self,method):
+   nonlocal retry_count,cookie_vault_first_served
+   self.record_request(method)
    path=self.path.split('?',1)[0];status=200;headers={}
    # The shared XHR page also exercises custom headers, POST and timeout.
    if path=='/xhr-native-response.txt':headers['X-Nexa-Test']='xhr-header-ok'
@@ -587,6 +602,8 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
     status=302;headers['Location']='/fragments-review-static.html';mime,body='text/plain',b'redirect'
    elif path in ('/redirect','/cross','/downgrade','/loop'):
     status=302;headers['Location']={'/redirect':'/index.html','/cross':f'https://10.0.2.2:{cfg["bad_port"]}/index.html','/downgrade':f'http://10.0.2.2:{cfg["good_port"]}/index.html','/loop':'/loop'}[path];mime,body='text/plain',b'redirect'
+   elif (worker_fetch:=sites_fixture.worker_fetch_fixture_response(method,path,self.headers,slow_started=worker_fetch_slow)) is not None:
+    status,mime,body,extra=worker_fetch;headers.update(extra)
    elif (destination:=sites_fixture.worker_fixture_redirect(path,cfg['bad_port'])) is not None:
     status=302;headers['Location']=destination;mime,body='text/plain',b'redirect'
    elif path=='/oversize':mime,body='text/html',b'x'*65537
@@ -614,7 +631,8 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
     if path=='/cookie-set-hop':
      self.send_header('Set-Cookie','hopvisible=one; Path=/; Secure')
      self.send_header('Set-Cookie','hophidden=two; Path=/; Secure; HttpOnly')
-    self.end_headers();self.wfile.write(body)
+    self.end_headers()
+    if method!='HEAD':self.wfile.write(body)
     worker_parallel.response_sent(path,status)
    except (BrokenPipeError,ConnectionResetError,ssl.SSLError):pass
  class Server(http.server.ThreadingHTTPServer):

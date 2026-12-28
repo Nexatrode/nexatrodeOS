@@ -169,6 +169,8 @@ WORKER_RECOVERY_PASS = "/native-worker-recovery-pass.txt"
 WORKER_PARALLEL_PASS = "/native-worker-parallel-pass.txt"
 WORKER_MODULE_PAGE = "/native-worker-module/test.html"
 WORKER_MODULE_PASS = "/native-worker-module/pass.txt"
+WORKER_FETCH_CASES = (("test.html", "pass.txt"), ("blocked.html", "blocked-pass.txt"))
+WORKER_FETCH_BASE = "/native-worker-fetch/"
 WORKER_NAVIGATION_MODES = ("starting", "running")
 
 
@@ -286,6 +288,33 @@ def exercise_worker_parallel_https(browser, stage):
             return
         time.sleep(.1)
     raise TimeoutError("page and worker HTTPS verification did not complete")
+
+
+def verify_worker_fetch_requests(stage, offset):
+    with (stage / "requests.jsonl").open("rb") as log:
+        log.seek(offset)
+        requests = [json.loads(row) for row in log if row.endswith(b"\n")]
+    observed = [row for row in requests if row["path"].startswith(WORKER_FETCH_BASE)]
+    methods = {(row["method"], row["path"].removeprefix(WORKER_FETCH_BASE)) for row in observed}
+    assert {("HEAD", "resource.json"), ("POST", "echo.txt"), ("GET", "slow.txt"),
+            ("GET", "after-abort.txt"), ("GET", "cors.txt"), ("GET", "no-cors.txt")} <= methods
+    assert not any(row["path"].endswith(("blocked-target.txt", "?auth")) for row in observed)
+    assert all(not row.get("authorization") for row in observed)
+    post = next(row for row in observed if row["method"] == "POST")
+    assert post["body"] == "worker body" and not post.get("cookie")
+
+
+def exercise_worker_fetch(browser, stage):
+    offset = fixture_log_offset(stage)
+    for page, result in WORKER_FETCH_CASES:
+        start = browser.address(WORKER_FETCH_BASE + page)
+        deadline = time.monotonic() + 120
+        while not worker_fixture_passed(stage, offset, WORKER_FETCH_BASE + result):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(browser.output()[start:][-4500:])
+            browser.activity()
+            time.sleep(.1)
+    verify_worker_fetch_requests(stage, offset)
 
 
 def exercise_worker_navigation(browser):

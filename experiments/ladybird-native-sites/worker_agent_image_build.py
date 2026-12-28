@@ -39,7 +39,7 @@ def build() -> dict:
     if str(probe) not in command or str(raster) not in command or str(message_port) not in command:
         raise RuntimeError("desktop link command no longer has the expected runtime entry objects")
 
-    replaced = [probe, raster, message_port, STAGE / "HTTPS.o"]
+    replaced = [probe, raster, message_port, STAGE / "HTTPS.o", STAGE / "ResourceLoader.o"]
     for path in replaced:
         command.remove(str(path))
 
@@ -57,6 +57,11 @@ def build() -> dict:
     broker_command[broker_command.index("-c") + 1] = str(HERE / "broker.cpp")
     broker_command[-1] = str(worker_broker)
     subprocess.run(broker_command, check=True)
+    worker_loader = STAGE / "worker-agent-resource-loader.o"
+    loader_command = json.loads((STAGE / "ResourceLoader.command.json").read_text())
+    loader_command[loader_command.index("-c") + 1] = str(HERE / "native_worker_resource_loader.cpp")
+    loader_command[-1] = str(worker_loader)
+    subprocess.run(loader_command, check=True)
     support = worker_agent_support_build.build()
     raster_source = STAGE / "raster.o"
     if not raster_source.is_file():
@@ -78,6 +83,7 @@ def build() -> dict:
         candidate_object("worker-agent-service-dispatch-candidate.json"),
         Path(worker_fetch["object"]),
         worker_broker,
+        worker_loader,
         STAGE / "worker-agent-transport-service.o",
         candidate_object("https-worker-multiclient-candidate.json",
             "client_notify_object", "client_notify_sha256"),

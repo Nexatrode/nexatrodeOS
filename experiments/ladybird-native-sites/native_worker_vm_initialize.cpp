@@ -8,6 +8,7 @@
 #include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WorkerAgent.h>
+#include <LibWeb/Loader/ResourceLoader.h>
 
 namespace NativeDocument {
 void set_vm(JS::VM&);
@@ -23,6 +24,7 @@ void initialize_main_thread_vm(AgentType type)
     auto vm = JS::VM::create();
     vm->set_agent(HTML::WorkerAgent::create(vm->heap(), JS::Agent::CanBlock::Yes));
     NativeDocument::set_vm(*vm);
+    ResourceLoader::initialize_packaged(vm->heap());
     install_native_worker_module_hooks(*vm);
 
     // Follow LibWeb's HostEnqueuePromiseJob path in the standalone worker VM.

@@ -27,6 +27,7 @@ public:
  unsigned id;URL::URL url,initial;size_t cap;GC::Ref<Completion> done;Optional<ByteString> origin;ByteString method;ByteString request_headers;ByteBuffer request_body;ByteBuffer body;NonnullRefPtr<HTTP::HeaderList> headers=HTTP::HeaderList::create();unsigned seq=0,hops=0,length=0;unsigned status=0;bool snapshot=false;bool csp_report=false;bool top_level_navigation=false;
 #ifdef NATIVE_WORKER_BROKER
  GC::Ptr<WorkerRedirectCheck> worker_redirect_check;
+ bool worker_single_response { false };
 #endif
 private:
  void visit_edges(Visitor& v) override
@@ -117,6 +118,17 @@ unsigned fetch_worker_script(URL::URL url, size_t cap, GC::Ref<Completion> callb
  }
  return ticket;
 }
+
+unsigned fetch_worker_resource(URL::URL url, GC::Ref<Completion> callback,
+    Optional<ByteString> origin, StringView method, ByteString headers, ReadonlyBytes body)
+{
+ auto ticket = fetch(move(url), MAX_RESPONSE_BYTES, callback, move(origin), method, move(headers), body);
+ if (ticket) {
+  VERIFY(!queue.is_empty() && queue.last()->id == ticket);
+  queue.last()->worker_single_response = true;
+ }
+ return ticket;
+}
 #endif
 unsigned fetch(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin){return fetch(move(url),cap,callback,move(origin),"GET"sv,{});}
 unsigned fetch_navigation(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin,StringView method,ByteString headers,ReadonlyBytes request_body){
@@ -153,6 +165,9 @@ void poll(){
    if(name.is_empty()||value.contains('\r')){finish(false);return;}
    job->headers->append({name,value});
   }
+#ifdef NATIVE_WORKER_BROKER
+  if (!job->worker_single_response) {
+#endif
   if(HTTPSPolicy::redirect(r->status)){
    auto location=job->headers->get("Location"sv);auto target=location.has_value()?URL::Parser::basic_parse(*location,job->url):Optional<URL::URL>{};
    auto next_hop=job->hops+1;
@@ -170,6 +185,9 @@ void poll(){
    job->url=target.release_value();send(1,job.ptr());return;
   }
   if(r->status<200||r->status>=300){printf("NHTTPS|HTTP-ERROR|status=%u\n",r->status);finish(false);return;}
+#ifdef NATIVE_WORKER_BROKER
+  }
+#endif
   job->status=r->status;job->length=r->body_len;job->snapshot=true;
  }
  auto remaining=job->length-job->body.size();auto n=min(size_t(16384),remaining);

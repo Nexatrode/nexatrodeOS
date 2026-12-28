@@ -19,6 +19,9 @@ using Completion=GC::Function<void(bool,URL::URL const&,HTTP::HeaderList const&,
 using WorkerRedirectCheck = GC::Function<bool(URL::URL const&, u8 redirect_count)>;
 unsigned fetch_worker_script(URL::URL, size_t, GC::Ref<Completion>,
     GC::Ref<WorkerRedirectCheck>, ByteString headers);
+// Hand one HTTP response back to LibWeb, including redirects and HTTP errors.
+unsigned fetch_worker_resource(URL::URL, GC::Ref<Completion>, Optional<ByteString> origin,
+    StringView method, ByteString headers, ReadonlyBytes body);
 bool allowed(URL::URL const&);
 bool same_origin(URL::URL const&,URL::URL const&);
 unsigned fetch(URL::URL,size_t,GC::Ref<Completion>,Optional<ByteString> origin = {});

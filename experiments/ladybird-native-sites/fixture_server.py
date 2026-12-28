@@ -177,6 +177,93 @@ run();
 '''
 
 
+WORKER_FETCH_PAGE = b'''
+const worker = new Worker(location.pathname.endsWith('/blocked.html') ? 'blocked.js' : 'worker.js');
+worker.onmessage = async ({data}) => {
+    if (data === 'abort-ready') {
+        for (let attempt = 0; attempt < 30; ++attempt) {
+            const state = await fetch('slow-started.txt?' + attempt);
+            if (await state.text() === 'started') {
+                worker.postMessage('abort');
+                return;
+            }
+        }
+        __httpsCheck('native-worker-fetch', false, 'slow request did not start');
+        worker.terminate();
+        return;
+    }
+    if (data === 'ok') await fetch(location.pathname.endsWith('/blocked.html') ? 'blocked-pass.txt' : 'pass.txt');
+    __httpsCheck('native-worker-fetch', data === 'ok', String(data));
+    worker.terminate();
+};
+worker.onerror = () => __httpsCheck('native-worker-fetch', false, 'worker start failed');
+'''
+
+WORKER_FETCH_SCRIPT = b'''
+function check(condition, reason) {
+    if (!condition) throw new Error(reason);
+}
+async function rejects(promise, name) {
+    try { await promise; }
+    catch (error) { check(error.name === name, String(error)); return; }
+    throw new Error('Expected ' + name);
+}
+async function run() {
+    const request = new Request('resource.json', {headers: new Headers({'X-Nexa-Test': 'worker'})});
+    const response = await fetch(request);
+    check(response instanceof Response && response.ok && response.headers.get('X-Nexa-Test') === 'worker', 'GET and headers');
+    check((await response.json()).answer === 42, 'JSON body');
+    const missing = await fetch('missing.txt');
+    check(missing.status === 404 && !missing.ok, 'HTTP error status');
+    const head = await fetch('resource.json', {method: 'HEAD'});
+    check(head.ok && (await head.text()) === '', 'HEAD body');
+    const post = await fetch('echo.txt', {method: 'POST', body: 'worker body'});
+    check(await post.text() === 'worker body', 'POST body');
+    const redirect = await fetch('redirect.txt');
+    check(redirect.redirected && redirect.url.endsWith('/resource.json') && redirect.ok, 'upstream redirect');
+    await rejects(fetch('redirect.txt', {redirect: 'error'}), 'TypeError');
+    const manual = await fetch('redirect.txt', {redirect: 'manual'});
+    check(manual.type === 'opaqueredirect' && manual.status === 0, 'manual redirect');
+    await rejects(fetch('resource.json?auth', {headers: {Authorization: 'Bearer fixture'}}), 'TypeError');
+    const cors = await fetch('__CROSS_ORIGIN__/native-worker-fetch/cors.txt');
+    check(cors.type === 'cors' && await cors.text() === 'cross-origin worker', 'CORS response');
+    await rejects(fetch('__CROSS_ORIGIN__/native-worker-fetch/no-cors.txt'), 'TypeError');
+    const controller = new AbortController();
+    const slow = fetch('slow.txt', {signal: controller.signal});
+    self.onmessage = ({data}) => { if (data === 'abort') controller.abort(); };
+    postMessage('abort-ready');
+    await rejects(slow, 'AbortError');
+    check((await fetch('after-abort.txt')).ok, 'recovery after abort');
+    postMessage('ok');
+}
+run().catch(error => postMessage(String(error)));
+'''
+
+
+def worker_fetch_fixture_response(method, path, request_headers, body=b'', *, slow_started=None):
+    base = '/native-worker-fetch/'
+    if not path.startswith(base):
+        return None
+    name = path[len(base):]
+    if name == 'resource.json' and method in ('GET', 'HEAD'):
+        return 200, 'application/json', b'{"answer":42}', {'X-Nexa-Test': request_headers.get('X-Nexa-Test', '')}
+    if name == 'echo.txt' and method == 'POST':
+        return 200, 'text/plain', body, {}
+    if name == 'redirect.txt' and method == 'GET':
+        return 302, 'text/plain', b'redirect', {'Location': base + 'resource.json'}
+    if name == 'cors.txt' and method == 'GET':
+        return 200, 'text/plain', b'cross-origin worker', {'Access-Control-Allow-Origin': '*'}
+    if name == 'worker.js' and slow_started is not None:
+        slow_started.clear()
+    if name == 'slow-started.txt' and method == 'GET':
+        return 200, 'text/plain', b'started' if slow_started.is_set() else b'pending', {}
+    if name == 'slow.txt' and method == 'GET':
+        slow_started.set()
+        time.sleep(12)
+        return 200, 'text/plain', b'late response', {}
+    return None
+
+
 class WorkerParallelFixture:
     def __init__(self):
         self.started = threading.Event()
@@ -223,6 +310,8 @@ def worker_fixture_policy_headers(path):
   return {'Content-Security-Policy': "connect-src 'none'"}
  if path=='/native-worker-module/csp-redirect.js':
   return {'Content-Security-Policy': "script-src 'self'"}
+ if path=='/native-worker-fetch/blocked.js':
+  return {'Content-Security-Policy': "connect-src 'none'"}
  return {}
 
 
@@ -288,6 +377,14 @@ self.postMessage('ready');
  for name in ('cross-entry.js','cross-dep.js','blocked/csp.js','blocked/redirect.js'):
   content[module+name]=('text/javascript',b"self.postMessage('should not run');")
  content[module+'pass.txt']=('text/plain',b'passed')
+ worker_fetch='/native-worker-fetch/'
+ for page in ('test.html','blocked.html'):
+  content[worker_fetch+page]=('text/html',b'<!doctype html><title>Worker Fetch</title><script defer src="page.js"></script><p>Worker Fetch</p>')
+ content[worker_fetch+'page.js']=('text/javascript',WORKER_FETCH_PAGE)
+ content[worker_fetch+'worker.js']=('text/javascript',WORKER_FETCH_SCRIPT.replace(b'__CROSS_ORIGIN__',f'https://10.0.2.2:{cors_port}'.encode()))
+ content[worker_fetch+'blocked.js']=('text/javascript',b"fetch('blocked-target.txt').then(()=>postMessage('CSP allowed request'),error=>postMessage(error.name==='TypeError'?'ok':String(error)))")
+ for name in ('pass.txt','blocked-pass.txt','after-abort.txt','blocked-target.txt','no-cors.txt'):
+  content[worker_fetch+name]=('text/plain',b'worker fetch fixture')
  content['/native-worker-parallel.html']=('text/html',b'<!doctype html><title>Concurrent worker HTTPS</title><script defer src="/native-worker-parallel.js"></script><p>Concurrent worker HTTPS</p>')
  content['/native-worker-parallel.js']=('text/javascript',WORKER_PARALLEL)
  content['/native-worker-parallel-held.js']=content['/native-worker.js']
@@ -1245,7 +1342,7 @@ addEventListener('load',()=>__httpsCheck('webfont-fallback-ready',true));
  return content
 @contextlib.contextmanager
 def serving(stage):
- cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=WorkerParallelFixture();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
+ cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=WorkerParallelFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
  class Handler(http.server.BaseHTTPRequestHandler):
   protocol_version='HTTP/1.1'
   def log_message(self,*args):pass
@@ -1260,8 +1357,12 @@ def serving(stage):
     with log.open('a') as f:f.write(json.dumps(dict(method=method,path=self.path,port=self.server.server_port,origin=self.headers.get('Origin'),cookie=self.headers.get('Cookie'),authorization=self.headers.get('Authorization'),acr_method=self.headers.get('Access-Control-Request-Method'),acr_headers=self.headers.get('Access-Control-Request-Headers'),test_header=self.headers.get('X-Nexa-Test'),content_type=self.headers.get('Content-Type'),body=body.decode('utf-8','replace'),time=time.time()))+'\n')
    return body
   def do_GET(self):
+   self.read_only_request('GET')
+  def do_HEAD(self):
+   self.read_only_request('HEAD')
+  def read_only_request(self,method):
    nonlocal retry_count
-   self.record_request('GET')
+   self.record_request(method)
    path=self.path.split('?',1)[0];status=200;headers={}
    if path in ('/fetch-api-slow.txt','/xhr-native-slow.txt'):time.sleep(3)
    hold_worker_script(path,worker_navigation)
@@ -1338,6 +1439,8 @@ __httpsCheck('cookie-resource-visible',globalThis.cookieResourceLoaded===true&&v
 const value=document.cookie;
 __httpsCheck('cookie-return-visible',value.includes('server=visible')&&value.includes('script=written')&&value.includes('resource=returned')&&!value.includes('secret=hidden'),value);
 </script></body></html>'''
+   elif (worker_fetch:=worker_fetch_fixture_response(method,path,self.headers,slow_started=worker_fetch_slow)) is not None:
+    status,mime,body,extra=worker_fetch;headers.update(extra)
    elif (destination:=worker_fixture_redirect(path,cfg['cors_port'])) is not None:
     status=302;headers['Location']=destination;mime,body='text/plain',b'redirect'
    elif (parallel := worker_parallel.response(path)) is not None:status,mime,body=parallel
@@ -1347,7 +1450,8 @@ __httpsCheck('cookie-return-visible',value.includes('server=visible')&&value.inc
     self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(body)));self.send_header('Connection','close')
     for k,v in headers.items():
      for value in v if isinstance(v,(list,tuple)) else (v,):self.send_header(k,value)
-    self.end_headers();self.wfile.write(body)
+    self.end_headers()
+    if method!='HEAD':self.wfile.write(body)
     worker_parallel.response_sent(path,status)
    except (BrokenPipeError,ConnectionResetError,ssl.SSLError):pass
   def do_OPTIONS(self):
@@ -1366,6 +1470,11 @@ __httpsCheck('cookie-return-visible',value.includes('server=visible')&&value.inc
    body=b'Preflighted CORS response';self.send_response(200);self.send_header('Content-Type','text/plain');self.send_header('Access-Control-Allow-Origin',self.headers.get('Origin',''));self.send_header('Content-Length',str(len(body)));self.send_header('Connection','close');self.end_headers();self.wfile.write(body)
   def do_POST(self):
    body=self.record_request('POST');path=self.path.split('?',1)[0]
+   if (worker_fetch:=worker_fetch_fixture_response('POST',path,self.headers,body)) is not None:
+    status,mime,response,headers=worker_fetch
+    self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(response)));self.send_header('Connection','close')
+    for name,value in headers.items():self.send_header(name,value)
+    self.end_headers();self.wfile.write(response);return
    if path.startswith('/post-redirect-') and path.rsplit('-',1)[-1] in ('301','302','303','307','308'):
     redirect_status=int(path.rsplit('-',1)[-1])
     valid=self.headers.get('Content-Type','').split(';',1)[0].strip().lower()=='application/x-www-form-urlencoded' and body==b'secret=Ladybird+native'
