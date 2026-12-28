@@ -16,7 +16,13 @@ pages and channels.
 The combined desktop image has passed the controlled HTTPS message round
 trip and sequential reuse of the worker slot in the reusable UTM VM. On the
 same image, localStorage remained available across same-origin navigation and
-isolated from a second origin. The native worker admission path checks for
+isolated from a second origin. The mobile fixture passed those Worker round
+trips before and after a cold locked restart. The physical-memory check
+included the Worker domain at initial boot, manual lock, and locked restart.
+Authenticated localStorage and persistent cookies recovered after unlock,
+while the session cookie was evicted.
+
+The native worker admission path checks for
 a secure caller, a same-origin HTTPS script URL without embedded credentials,
 and a classic dedicated worker.
 
@@ -32,8 +38,10 @@ or `--mobile-ladybird-workers`, respectively. The mobile composer also needs
 Keep the combined profile opt-in while verifying worker script origin and
 redirect handling, failed loads, termination and reuse, and cleanup across
 navigation, device lock, and restart. Run those checks alongside the existing
-storage and cookie tests on the two reusable UTM VMs. The historical notes
-below describe how the isolated worker candidate was brought up.
+storage and cookie tests on the two reusable UTM VMs. The remaining desktop
+checks include Worker recovery after a locked restart and the complete cookie
+suite. The historical notes below describe how the isolated worker candidate
+was brought up.
 
 ## Upstream contract
 
