@@ -47,6 +47,8 @@ def default_template(inputs=None):
 
 
 def cmd_build(args):
+    if args.ladybird_workers and (args.netsurf or args.unlocked):
+        raise ValueError("--ladybird-workers requires the wrapped Ladybird profile")
     platform = json.loads(PLATFORM.read_text())
     assert platform["schema"] == 1 and platform["root_cnode_size_bits"] == 18
     inputs = (args.inputs or default_inputs()).resolve()
@@ -79,6 +81,8 @@ def cmd_build(args):
     if not args.netsurf:
         storage_stage = (args.browser_storage_stage or (ROOT / "build/ladybird-native-storage-profile")).resolve()
         cmd.extend(["--ladybird", "--browser-storage", "--browser-storage-stage", storage_stage])
+    if args.ladybird_workers:
+        cmd.append("--ladybird-workers")
     if not args.unlocked:
         gated_agent = (args.gated_agent or (ROOT / "build/mobile-browser/gated-agent/agentstore_probe.elf")).resolve()
         cmd.extend(["--maps-os-unlock", "--gated-agent", gated_agent])
@@ -216,6 +220,7 @@ def main(argv=None):
     b.add_argument("--storage", type=Path)
     b.add_argument("--composer", type=Path)
     b.add_argument("--browser-storage-stage", type=Path)
+    b.add_argument("--ladybird-workers", action="store_true", help="include the opt-in Ladybird dedicated-worker candidate")
     b.add_argument("--gated-agent", type=Path)
     b.add_argument("--netsurf", action="store_true", help="select legacy NetSurf fallback instead of Ladybird")
     b.add_argument("--unlocked", action="store_true", help="omit passphrase-wrapped OS lock supervision")

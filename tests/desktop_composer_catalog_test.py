@@ -28,6 +28,14 @@ class DesktopComposerCatalogTests(unittest.TestCase):
             "photo_worker", "transcript_worker", "native_browser", "browser_https", "image_decoder",
         ])
 
+    def test_mobile_worker_joins_the_storage_session_catalog(self):
+        normal = build_composer.mobile_service_names(files_picker=True, browser_storage=True)
+        self.assertEqual(build_composer.mobile_service_names(
+            files_picker=True, browser_storage=True, ladybird_workers=True),
+            [*normal, "browser_worker"])
+        with self.assertRaisesRegex(ValueError, "requires Ladybird"):
+            build_composer.mobile_service_names(ladybird_workers=True)
+
     def test_ladybird_replaces_netsurf_in_managed_catalog(self):
         self.assertEqual(build_composer.desktop_service_names(ladybird=True), [
             "chat_ui", "messages_app", "simplex_agent", "transcript_worker",

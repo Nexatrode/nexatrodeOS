@@ -41,13 +41,11 @@ def build(root, out, stage, *, storage=False, workers=False):
     shutil.copyfile(stage / 'https-worker.elf', out / 'https-worker.elf')
     shutil.copyfile(stage / 'image_decoder.elf', out / 'image_decoder.elf')
     if workers:
-        if storage:
-            raise ValueError('the isolated worker candidate does not yet include encrypted browser storage')
-        browser_manifest_path = stage / 'worker-agent-browser-candidate.json'
-        worker_manifest_path = stage / 'worker-agent-image-candidate.json'
-        probe_manifest_path = stage / 'worker-agent-two-domain-probe.json'
-        runtime_path = stage / 'worker-agent-runtime-probe.json'
-        browser_candidate = json.loads(browser_manifest_path.read_text())
+        worker_stage = root / 'build/ladybird-native-sites' if storage else stage
+        browser_candidate = json.loads((worker_stage / 'worker-agent-browser-candidate.json').read_text())
+        worker_manifest_path = worker_stage / 'worker-agent-image-candidate.json'
+        probe_manifest_path = worker_stage / 'worker-agent-two-domain-probe.json'
+        runtime_path = worker_stage / 'worker-agent-runtime-probe.json'
         worker_candidate = json.loads(worker_manifest_path.read_text())
         probe = json.loads(probe_manifest_path.read_text())
         runtime = json.loads(runtime_path.read_text())
@@ -56,7 +54,11 @@ def build(root, out, stage, *, storage=False, workers=False):
                 and runtime.get('passed') is True
                 and probe.get('image_sha256') == runtime.get('image_sha256')):
             raise ValueError('Ladybird worker candidates need a passing composed runtime check')
-        browser_image = Path(browser_candidate['artifact'])
+        if storage:
+            from storage_freshness import storage_worker_candidate
+            browser_image, browser_candidate = storage_worker_candidate(stage, worker_stage, 'desktop')
+        else:
+            browser_image = Path(browser_candidate['artifact'])
         worker_image = Path(worker_candidate['artifact'])
         if hashlib.sha256(browser_image.read_bytes()).hexdigest() != browser_candidate['sha256']:
             raise ValueError('stale worker-enabled Ladybird browser candidate')
@@ -67,7 +69,7 @@ def build(root, out, stage, *, storage=False, workers=False):
         # The worker-aware HTTPS service uses separate request and response
         # pages for the worker domain; keep its broker image aligned with the
         # candidate that passed the two-domain runtime check.
-        multi_client_manifest_path = stage / 'https-worker-multiclient-candidate.json'
+        multi_client_manifest_path = worker_stage / 'https-worker-multiclient-candidate.json'
         multi_client_manifest = json.loads(multi_client_manifest_path.read_text())
         multi_client_image = Path(multi_client_manifest['artifact'])
         if hashlib.sha256(multi_client_image.read_bytes()).hexdigest() != multi_client_manifest['sha256']:
@@ -154,8 +156,6 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
     worker.find(f"map[@mr='{rtc}']").set('cached', 'false')
 
     if workers:
-        if storage:
-            raise ValueError('worker runtime and encrypted browser storage need a combined build profile')
         if system.find("protection_domain[@name='browser_worker']") is not None:
             raise ValueError('browser worker domain is already attached')
         # One separately protected JS worker at a time. The mailbox is shared

@@ -400,6 +400,9 @@ def main():
               ('native_browser','browser.elf'),('browser_https','https-worker.elf')]
     if m.get('map_files'):
         programs.append(('files_picker','files-picker.elf'))
+    if m.get('ladybird_workers'):
+        assert 'browser_worker' in session_children
+        programs.append(('browser_worker','browser-worker.elf'))
     for pd,image in programs:
         _,segments=program(stage/image);seq=0
         for kind,flags,_,va,_,_,length,_ in segments:
@@ -446,7 +449,17 @@ def main():
         click_word_until('Privacy',lambda:ui()[1]==13)
         click_word_until('NOW',lambda:not status()[1] and status()[2]>old,timeout=60)
         erased();screenshot('manual-lock',['swipe'])
-    def reopen(touch=False):
+    def exercise_dedicated_workers(fixture_origin):
+        from desktop_ladybird_storage_input import WORKER_CHECKS
+        assert fixture_origin, 'worker check requires the controlled HTTPS fixture'
+        start=len(trace())
+        enter_address(fixture_origin+'/native-worker.html')
+        for label in WORKER_CHECKS:
+            check='NHTTPS|CHECK|'+label+'|ok='
+            until(lambda:serial_marker(check,trace()[start:]),90,awake=True)
+            assert serial_marker(check+'1',trace()[start:]),f'worker check failed: {label}'
+
+    def reopen(touch=False,worker_fixture_origin=None):
         trace_before=len(trace())
         unlock(touch=touch);open_maps();saved();assert st()[851]==1;screenshot('recovered-'+str(status()[3]),[NAME,'Saved places'],awake=True)
         if m.get('map_files'):
@@ -461,6 +474,9 @@ def main():
             assert not serial_marker('BROWSER_STORAGE|PROFILE-LOAD-FAILED',recovered_trace)
             recovery_msg='after OS unlock Ladybird recovers origin localStorage and persistent cookies from the wrapped vault, while session cookies are evicted'
             if recovery_msg not in checks:checks.append(recovery_msg)
+            if worker_fixture_origin:
+                exercise_dedicated_workers(worker_fixture_origin)
+                checks.append('dedicated workers execute and exchange messages after cold locked reboot')
             home();open_maps();saved()
     def exercise_unified_apps(fetch_fixture_origin):
         close_saved();home()
@@ -922,6 +938,11 @@ def main():
             checks.append('OS enrollment and wrong/correct unlock; saved places opens without a second passphrase; save/rename produces v2 ciphertext')
             if m.get('ladybird'):
                 exercise_unified_apps(fetch_fixture_origin)
+                if m.get('ladybird_workers'):
+                    home();ltap(300,190)
+                    until(lambda:ui()[1]==18 and browser()[3]==1,120,awake=True)
+                    exercise_dedicated_workers(fetch_fixture_origin)
+                    checks.append('Ladybird loads a dedicated worker over HTTPS, exchanges messages and reuses its slot')
                 if m.get('encrypted_browser_storage'):
                     checks.append('browser storage is initialized only after OS unlock; localStorage and persistent cookies are saved, with session cookies kept in memory')
             manual_lock();reopen(touch=True);checks.append('manual OS lock wipes Maps/store/Files/Ladybird pages and derived keys; touch passphrase unlock recovers private state')
@@ -934,7 +955,8 @@ def main():
             for x,y in ((240,960),(330,1040),(420,1120)):pos(x,y);time.sleep(.08)
             pos(420,1120,False);until(lambda:st()[5:8]!=pointer_before,35,awake=True);tap(325,35);until(lambda:st()[8]==0,35,awake=True)
             tap(85,26);tap(85,140);manual_lock();reopen(touch=False);checks.append('native pan/zoom/Fit and region-load restart recover after repeated OS locks')
-            manual_lock();restart();assert not status()[1] and status()[3]==0;erased();screenshot('cold-boot-locked',['swipe']);reopen(touch=False)
+            manual_lock();restart();assert not status()[1] and status()[3]==0;erased();screenshot('cold-boot-locked',['swipe'])
+            reopen(touch=False,worker_fixture_origin=fetch_fixture_origin if m.get('ladybird_workers') else None)
             checks.append('cold restart starts managed apps stopped, then the OS passphrase restores authenticated saved places, imported maps and browser storage')
             manual_lock();disk=(data/'maps.img').read_bytes();root=(data/'blank.img').read_bytes();tr=trace()
             secrets=(NAME,PASSWORD,'browser-vault-persisted','other-origin-value')

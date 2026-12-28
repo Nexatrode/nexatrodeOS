@@ -274,6 +274,7 @@ def main():
         b.add_argument('--' + name, type=Path, required=True)
     b.add_argument('--composer-sdk', type=Path, help='CNode-18 Microkit SDK for Ladybird composition')
     b.add_argument('--ladybird-storage-stage', type=Path, help='verified vault-backed Ladybird storage stage')
+    b.add_argument('--ladybird-workers', action='store_true', help='include the opt-in Ladybird dedicated-worker candidate')
     b.add_argument('--netsurf', action='store_true', help='explicit fallback to windowed NetSurf instead of Ladybird')
     b.add_argument('--unlocked', action='store_true', help='explicit fallback to development-key unlocked session')
     b.add_argument('--three-app', action='store_true', help='explicit fallback to three-app desktop without Maps/Files')
@@ -317,6 +318,10 @@ def main():
             '--ladybird' if use_ladybird else '--browser',
             '--virgl', '--desktop-resize',
         ]
+        if a.ladybird_workers:
+            if not use_ladybird or not use_locked:
+                p.error('--ladybird-workers requires the wrapped Ladybird profile')
+            command.append('--ladybird-workers')
         for name in ('inputs', 'storage', 'shell_base', 'composer', 'output'):
             command += ['--' + name.replace('_', '-'), getattr(a, name)]
         composer_sdk = a.composer_sdk or (DEFAULT_CNODE18_SDK if use_ladybird and DEFAULT_CNODE18_SDK.is_dir() else None)
@@ -452,6 +457,7 @@ def main():
                     lifecycle=lifecycle,
                     app_count=len(manifest.get('apps', [])) or 3,
                     bounded_wallet_scan=a.bounded_wallet_scan,
+                    ladybird_workers=bool(manifest.get('ladybird_workers')),
                 )
             finally:
                 try:

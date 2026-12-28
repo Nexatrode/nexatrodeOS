@@ -32,3 +32,22 @@ def validate_storage_freshness(stage: Path, current_base: Path) -> None:
             raise ValueError(f"current Ladybird stage has a stale or missing artifact: {name}")
         if not isinstance(source_artifacts, dict) or source_artifacts.get(name) != current:
             raise ValueError(f"browser-storage stage has a stale source artifact: {name}")
+
+
+def storage_worker_candidate(stage: Path, current_base: Path, target: str) -> tuple[Path, dict]:
+    """Verify the worker-enabled counterpart to this exact storage profile."""
+    validate_storage_freshness(stage, current_base)
+    if target not in ("desktop", "mobile"):
+        raise ValueError("invalid Ladybird worker platform")
+    manifest_path = stage / f"worker-agent-{target}-storage-candidate.json"
+    candidate = json.loads(manifest_path.read_text())
+    image = stage / f"ladybird_{target}_worker_candidate.elf"
+    if (candidate.get("target") != target or candidate.get("encrypted_storage") is not True
+            or candidate.get("linked_candidate") is not True
+            or candidate.get("base_build_manifest_sha256") != sha(current_base / "build.json")
+            or candidate.get("storage_manifest_sha256") != sha(stage / "browser-storage-build.json")
+            or Path(candidate.get("artifact", "")).resolve() != image.resolve()
+            or not image.resolve().is_relative_to(stage.resolve())
+            or candidate.get("sha256") != sha(image)):
+        raise ValueError("stale or incompatible Ladybird worker-enabled storage candidate")
+    return image, candidate

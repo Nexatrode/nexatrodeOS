@@ -1,7 +1,39 @@
 # Ladybird worker-agent port boundary
 
-This note records the next runtime boundary for the native Ladybird port. It
-does not claim that Web Workers are implemented.
+The native port has a one-slot dedicated-worker candidate. The isolated
+two-domain runtime has exercised loading a classic script over HTTPS,
+bidirectional messages, termination, and sequential slot reuse. The standard
+desktop and mobile images still use the vault-backed browser profile without
+the Worker constructor.
+
+The next step is to run both features together. The storage builder's
+`--worker-candidate` option links the Worker bindings and mailbox lifecycle
+against the vault-backed PageClient for both frontends. The combined images
+retain the ordinary browser storage and cookie adapters. The worker service
+requires only its private memory, the browser mailbox, and the HTTPS broker
+pages and channels.
+
+The combined desktop image has passed the controlled HTTPS message round
+trip and sequential reuse of the worker slot in the reusable UTM VM. On the
+same image, localStorage remained available across same-origin navigation and
+isolated from a second origin. The native worker admission path checks for
+a secure caller, a same-origin HTTPS script URL without embedded credentials,
+and a classic dedicated worker.
+
+Both unified build commands accept `--ladybird-workers`. Pass the combined
+storage stage through `--ladybird-storage-stage` on desktop and
+`--browser-storage-stage` on mobile. Use a composer built with the existing
+session, Maps, Files and Ladybird options plus `--desktop-ladybird-workers`
+or `--mobile-ladybird-workers`, respectively. The mobile composer also needs
+`--mobile-browser-storage`. Use the unified stages in
+[the desktop and mobile guide](unified-desktop.md) with `--resume` and
+`install` to reuse their registered disposable VMs.
+
+Keep the combined profile opt-in while verifying worker script origin and
+redirect handling, failed loads, termination and reuse, and cleanup across
+navigation, device lock, and restart. Run those checks alongside the existing
+storage and cookie tests on the two reusable UTM VMs. The historical notes
+below describe how the isolated worker candidate was brought up.
 
 ## Upstream contract
 
@@ -26,7 +58,7 @@ The relevant upstream implementation is in `Worker.cpp`,
 `WorkerAgentParent.cpp`, `WorkerAgentTypes.h`, `WorkerAgentTypes.cpp`,
 `LibWebView/WorkerProcessManager.cpp`, and `LibWebView/WebWorkerClient.ipc`.
 
-## NexatrodeOS boundary today
+## Initial NexatrodeOS boundary
 
 The browser profile compiles a selected set of upstream `LibWeb` units and
 uses `HeadlessPageClient` as its page adapter. The client currently overrides

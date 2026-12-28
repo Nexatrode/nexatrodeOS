@@ -119,7 +119,8 @@ def main():
         sdk_overlay_manifest_sha256=hashlib.sha256(sdk_overlay_path.read_bytes()).hexdigest()
     if a.browser_storage and not a.ladybird:p.error('--browser-storage requires --ladybird')
     if a.ladybird_workers and not a.ladybird:p.error('--ladybird-workers requires --ladybird')
-    if a.ladybird_workers and a.browser_storage:p.error('--ladybird-workers currently needs a non-persistent browser profile')
+    if a.ladybird_workers and a.browser_storage and not a.maps_os_unlock:
+        p.error('the worker-enabled storage profile requires OS unlock supervision')
     if a.browser_storage and not a.browser_storage_stage:p.error('--browser-storage requires --browser-storage-stage')
     if a.browser_storage_stage and not a.browser_storage:p.error('--browser-storage-stage requires --browser-storage')
     browser_storage_manifest=None
@@ -256,12 +257,21 @@ def main():
         cookie_profile_candidate=ladybird_manifest.get('cookie_profile')
         assert ladybird_manifest.get('mobile_window_adapter') and ladybird_manifest.get('mobile_css_width')==360 and ladybird_manifest.get('mobile_scale')==3
         if a.ladybird_workers:
-            candidate_path=ladybird_stage/'worker-agent-mobile-browser-candidate.json'
             image_path=ladybird_stage/'worker-agent-image-candidate.json'
             broker_path=ladybird_stage/'https-worker-multiclient-candidate.json'
-            if not candidate_path.is_file() or not image_path.is_file() or not broker_path.is_file():
+            if not image_path.is_file() or not broker_path.is_file():
                 p.error('build the mobile worker candidate and service images before packaging')
-            mobile_worker_candidate=json.loads(candidate_path.read_text())
+            if a.browser_storage:
+                from storage_freshness import storage_worker_candidate
+                try:
+                    _, mobile_worker_candidate=storage_worker_candidate(browser_storage_stage,ladybird_stage,'mobile')
+                except (OSError,ValueError) as error:
+                    p.error(str(error))
+            else:
+                candidate_path=ladybird_stage/'worker-agent-mobile-browser-candidate.json'
+                if not candidate_path.is_file():
+                    p.error('build the mobile worker browser candidate before packaging')
+                mobile_worker_candidate=json.loads(candidate_path.read_text())
             mobile_worker_image_candidate=json.loads(image_path.read_text())
             mobile_worker_broker_candidate=json.loads(broker_path.read_text())
             if (mobile_worker_candidate.get('target')!='mobile' or
@@ -396,7 +406,9 @@ def main():
     sources += [x for x in (ROOT/('experiments/ladybird-native-sites' if a.ladybird else 'experiments/netsurf-native')).rglob('*') if x.is_file() and '__pycache__' not in str(x)]
     if a.ladybird:sources += [ladybird_stage/'build.json',ROOT/'build/ladybird-native-window/build.json',ROOT/'experiments/ladybird-native-window/ticker.c',ROOT/'experiments/mobile-browser/prepare_ladybird_sdk.py',ROOT/'tests/mobile_ladybird_input.py',ROOT/'tests/mobile_ladybird_sdk_test.py']
     if a.ladybird_workers:
-        sources += [ROOT/'experiments/mobile-browser/ladybird_workers.py',ladybird_stage/'worker-agent-mobile-browser-candidate.json',ladybird_stage/'worker-agent-image-candidate.json',ladybird_stage/'https-worker-multiclient-candidate.json']
+        sources += [ROOT/'experiments/mobile-browser/ladybird_workers.py',image_path,broker_path]
+        if not a.browser_storage:
+            sources.append(candidate_path)
     if a.ladybird and not a.browser_storage and ladybird_stage != (ROOT/'build/ladybird-native-sites').resolve():
         sources += [p for p in (ROOT/'experiments/ladybird-native-fragments').rglob('*') if p.is_file() and '__pycache__' not in str(p)]
     if a.browser_storage:
@@ -408,7 +420,8 @@ def main():
         sources += [ROOT/'experiments/desktop-apps/maps.py',ROOT/'experiments/slint-notes/src/mobile_maps_utm.rs',ROOT/'experiments/slint-notes/assets/icons/maps.svg',ROOT/'tests/mobile_maps_input.py',ROOT/'tests/mobile_maps_contract_test.py']
         sources += [ROOT/'tests/comaps_details_utm.py',ROOT/'tests/comaps_interaction_test.c']
         sources += [ROOT/'tests/comaps_search_utm.py',ROOT/'tests/comaps_search_test.c',ROOT/'tests/comaps_catalogue_test.c',ROOT/'tests/comaps_region_search_host.py',ROOT/'tests/comaps_regions_utm.py',ROOT/'tests/comaps_io_utm.py',ROOT/'tests/comaps_loading_input.py',ROOT/'tests/comaps_spatial_host.py',ROOT/'tests/comaps_spatial_test.c']
-    profile=('mobile-ladybird-workers-os-unlock' if a.ladybird_workers and a.maps_os_unlock else
+    profile=('mobile-ladybird-workers-storage-os-unlock' if a.ladybird_workers and a.browser_storage else
+             'mobile-ladybird-workers-os-unlock' if a.ladybird_workers and a.maps_os_unlock else
              'mobile-ladybird-workers' if a.ladybird_workers else
              'mobile-ladybird-storage-os-unlock' if a.browser_storage and a.maps_os_unlock else
              'mobile-ladybird-storage' if a.browser_storage else
@@ -440,6 +453,10 @@ def main():
         candidate_manifest=browser_storage_stage/'browser-storage-build.json'
         shutil.copyfile(candidate_manifest,out/'browser-storage-source.json')
         manifest['browser_storage_candidate']={'manifest_sha256':digest(candidate_manifest),'mobile_elf_sha256':digest(browser_storage_stage/'ladybird_mobile_storage.elf'),'mobile_https_worker_sha256':digest(browser_storage_stage/'https-worker-mobile.elf'),'profile':browser_storage_manifest['profile']}
+        if a.ladybird_workers:
+            worker_manifest=browser_storage_stage/'worker-agent-mobile-storage-candidate.json'
+            shutil.copyfile(worker_manifest,out/'browser-worker-storage-source.json')
+            manifest['browser_storage_candidate']['worker_storage_manifest_sha256']=digest(worker_manifest)
     (out/'build.json').write_text(json.dumps(manifest,indent=2)+'\n');print('PASS mobile browser with existing phone apps; disposable '+('wrapped OS vault' if a.maps_os_unlock else 'development key'),flush=True)
 
 def validate(system,observe=False,ladybird=False,browser_storage=False,ladybird_workers=False):

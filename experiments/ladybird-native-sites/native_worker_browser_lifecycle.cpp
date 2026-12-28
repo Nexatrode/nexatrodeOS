@@ -1,12 +1,17 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 
+#include "native_worker_browser_lifecycle.h"
+#include "broker.h"
 #include "worker_agent_microkit_transport.h"
 #include "worker_agent_wire.h"
 
 #include <LibWeb/HTML/WorkerAgentParent.h>
+#include <LibWeb/HTML/WorkerAgentTypes.h>
 #include <stdio.h>
 
 namespace NativeWeb {
+
+int encode_native_worker_start_request(Web::HTML::WorkerAgentStartRequest const&, u8*, u32, u32*);
 
 static u64 active_agent_id;
 static u64 active_owner_token;
@@ -14,12 +19,12 @@ static u64 last_received_sequence;
 static u64 next_agent_id = 1;
 static bool termination_pending;
 
-bool native_worker_browser_slot_available()
+static bool native_worker_browser_slot_available()
 {
     return active_agent_id == 0 && active_owner_token == 0;
 }
 
-u64 native_worker_browser_allocate_agent_id()
+static u64 native_worker_browser_allocate_agent_id()
 {
     auto agent_id = next_agent_id++;
     if (agent_id == 0 || next_agent_id == 0) {
@@ -29,7 +34,7 @@ u64 native_worker_browser_allocate_agent_id()
     return agent_id;
 }
 
-void native_worker_browser_track_worker(u64 agent_id, u64 owner_token)
+static void native_worker_browser_track_worker(u64 agent_id, u64 owner_token)
 {
     if (agent_id == 0 || owner_token == 0 || !native_worker_browser_slot_available())
         return;
@@ -37,6 +42,29 @@ void native_worker_browser_track_worker(u64 agent_id, u64 owner_token)
     active_owner_token = owner_token;
     last_received_sequence = 0;
     termination_pending = false;
+}
+
+Web::HTML::WorkerAgentId native_worker_browser_start(Web::HTML::WorkerAgentStartRequest&& request)
+{
+    static u8 payload[LADYBIRD_WORKER_PAYLOAD_BYTES];
+    if (native_worker_browser_slot_available() && request.owner_token != 0
+        && request.agent_type == Web::Bindings::AgentType::DedicatedWorker
+        && request.type == Web::Bindings::WorkerType::Classic
+        && request.caller_is_secure_context && !request.url.includes_credentials()
+        && NativeHTTPS::allowed(request.url)
+        && request.outside_settings.origin.is_same_origin(request.url.origin())) {
+        auto agent_id = native_worker_browser_allocate_agent_id();
+        u32 payload_length = 0;
+        if (agent_id != 0 && encode_native_worker_start_request(
+                request, payload, sizeof(payload), &payload_length) == LADYBIRD_WORKER_STATUS_OK
+            && native_worker_agent_publish(LADYBIRD_WORKER_START, LADYBIRD_WORKER_STATUS_OK,
+                agent_id, request.owner_token, 1, 1, payload, payload_length) == LADYBIRD_WORKER_STATUS_OK) {
+            native_worker_browser_track_worker(agent_id, request.owner_token);
+            return agent_id;
+        }
+    }
+    Web::HTML::WorkerAgentParent::did_fail_loading_worker_script(request.owner_token);
+    return {};
 }
 
 void native_worker_browser_terminate_worker(u64 agent_id, u64 owner_token)

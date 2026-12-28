@@ -58,7 +58,6 @@ def main():
         p.error('--ladybird-stage requires --ladybird')
     if a.ladybird_storage and not (a.ladybird and a.wrapped_session):p.error('--ladybird-storage requires --ladybird --wrapped-session')
     if a.ladybird_workers and not (a.ladybird and a.wrapped_session):p.error('--ladybird-workers requires --ladybird --wrapped-session')
-    if a.ladybird_workers and a.ladybird_storage:p.error('--ladybird-workers is not yet compatible with --ladybird-storage')
     if a.ladybird_storage_stage and not a.ladybird_storage:p.error('--ladybird-storage-stage requires --ladybird-storage')
     if a.ladybird_storage_stage and not a.ladybird_storage_stage.resolve().is_relative_to(ROOT/'build'):
         p.error('--ladybird-storage-stage must be inside this worktree build directory')
@@ -145,9 +144,9 @@ def main():
                     subprocess.run([
                         sys.executable,
                         str(ROOT/'experiments/ladybird-native-sites/storage_profile.py'),
-                        '--output', str(storage_stage),
+                        '--output', str(storage_stage), *(['--worker-candidate'] if a.ladybird_workers else []),
                     ],cwd=ROOT,env=env,check=True)
-                desktop_ladybird.build(ROOT,out,storage_stage,storage=True)
+                desktop_ladybird.build(ROOT,out,storage_stage,storage=True,workers=a.ladybird_workers)
             else:
                 desktop_ladybird.build(ROOT,out,ladybird_stage,workers=a.ladybird_workers)
             tick_stage=ROOT/'build/ladybird-native-window'
@@ -405,6 +404,8 @@ def main():
         if not storage_build.is_file():
             raise FileNotFoundError(f'Ladybird storage provenance missing: {storage_build}')
         sources += [storage_build]
+        if a.ladybird_workers:
+            sources += [storage_stage/'worker-agent-desktop-storage-candidate.json']
     manifest={'system_sha256':sha(out/'desktop-apps.system'),'runtime_sha256':sha(out/'runtime.json') if a.browser else None,'desktop_resize':a.desktop_resize,'resize_bounds':[[1600,1200],[3840,2160]] if a.desktop_resize else None,'virgl':a.virgl,'gpu_verify':a.gpu_verify,'browser':a.browser,'ladybird':a.ladybird,'ladybird_storage':a.ladybird_storage,'ladybird_workers':a.ladybird_workers,'maps':a.maps,'apps':['SimpleX','NexaWal']+(['Ladybird' if a.ladybird else 'NetSurf'] if a.browser else [])+(['Maps'] if a.maps else []),'scale':2,'resolution':[2560,1600],'vcpus':4,'saved_data_used':False,'development_storage_key':not a.ladybird_storage,'static_services':True,'sources':{str(x.relative_to(ROOT)):sha(x) for x in sources if x.is_file()},'artifacts':{x.name:sha(x) for x in out.glob('*.elf')},'loader_sha256':sha(out/'loader.img')}
     if a.ladybird_storage:
         storage_manifest=json.loads(storage_build.read_text())

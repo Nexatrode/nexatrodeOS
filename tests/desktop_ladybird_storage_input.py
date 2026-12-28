@@ -141,6 +141,8 @@ COOKIE_RECOVERY_CHECKS = ("storage-cookie-second",)
 SRI_CHECKS = ("module-script-sri",)
 XHR_CHECKS = ("xhr-global", "xhr-get", "xhr-event-order", "xhr-post", "xhr-response-type-json", "xhr-abort", "xhr-after-abort", "xhr-timeout", "xhr-timeout-event-order")
 TEXT_ENCODING_CHECKS = ("text-encoding-global", "text-encoder-utf8", "text-encoder-encodeinto", "text-decoder-utf8", "text-decoder-label", "text-decoder-fatal", "text-decoder-bom")
+WORKER_CHECKS = ("native-worker-script-executed", "native-worker-message-roundtrip",
+                 "native-worker-second-script-executed", "native-worker-second-message-roundtrip")
 
 
 def verify_browser_storage_initial(monitor, trace_path, stage, life, viewport=(2560, 1600), app_count=3):
@@ -163,6 +165,12 @@ def verify_browser_storage_recovery(monitor, trace_path, stage, boot_num, life, 
     browser = make_driver(monitor, trace_path, stage, boot_num, life)
     navigate_checked(browser, "/session-storage-next.html", NEXT_CHECKS)
     navigate_checked(browser, "/cookie-vault-persist-second.html", COOKIE_RECOVERY_CHECKS)
+
+
+def verify_browser_workers(monitor, trace_path, stage, boot_num, life, viewport, app_count):
+    open_browser(monitor, viewport, app_count)
+    browser = make_driver(monitor, trace_path, stage, boot_num, life)
+    navigate_checked(browser, "/native-worker.html", WORKER_CHECKS, timeout=90)
 
 
 def exercise(monitor, trace_path, data, evidence):

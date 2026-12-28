@@ -95,7 +95,7 @@ def prepare_windows(monitor,temporary,viewport,app_count=3):
     finally:
         monitor.send('input-send-event',{'events':[{'type':'btn','data':{'button':'left','down':False}}]})
 
-def exercise(monitor,trace,temporary,evidence,browser=False,ladybird=False,ladybird_storage=False,storage_stage=None,maps=False,map_files=False,gpu=False,viewport=(2560,1600),lifecycle=None,ladybird_smoke_only=False,ladybird_wasm_smoke=False,ladybird_cookie_smoke=False,cookie_fixture_origin=None,app_count=3,bounded_wallet_scan=False):
+def exercise(monitor,trace,temporary,evidence,browser=False,ladybird=False,ladybird_storage=False,storage_stage=None,maps=False,map_files=False,gpu=False,viewport=(2560,1600),lifecycle=None,ladybird_smoke_only=False,ladybird_wasm_smoke=False,ladybird_cookie_smoke=False,cookie_fixture_origin=None,app_count=3,bounded_wallet_scan=False,ladybird_workers=False):
     checks=[];peer=None;samples=[];browser_case=None;maps_case=None;resize_mode=None
     if browser and gpu and ladybird_smoke_only:
         viewport=gpu_viewport(monitor,temporary)
@@ -191,6 +191,10 @@ def exercise(monitor,trace,temporary,evidence,browser=False,ladybird=False,ladyb
                 from desktop_ladybird_storage_input import verify_browser_storage_initial
                 browser_case.open()
                 verify_browser_storage_initial(monitor,trace,storage_stage,lifecycle,viewport,app_count)
+                if ladybird_workers:
+                    from desktop_ladybird_storage_input import verify_browser_workers
+                    verify_browser_workers(monitor,trace,storage_stage,1,lifecycle,viewport,app_count)
+                    checks.append('Ladybird loads a dedicated worker over HTTPS, exchanges messages and reuses its slot')
                 browser_case.minimize()
                 click(chat_dock,h-72)
                 checks.append('Ladybird encrypted localStorage, cross-origin isolation, and persistent/HttpOnly/session cookies pass over HTTPS')

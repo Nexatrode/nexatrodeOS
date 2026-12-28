@@ -27,7 +27,7 @@ def desktop_service_names(*, ladybird=False, ladybird_workers=False, desktop_map
     return names
 
 
-def mobile_service_names(*, files_picker=False, browser_storage=False, ladybird=False):
+def mobile_service_names(*, files_picker=False, browser_storage=False, ladybird=False, ladybird_workers=False):
     names=["offline_map", "map_store"]
     if files_picker:
         names.append("files_picker")
@@ -38,6 +38,10 @@ def mobile_service_names(*, files_picker=False, browser_storage=False, ladybird=
         ladybird = True
     if ladybird:
         names.extend(("native_browser", "browser_https", "image_decoder"))
+    if ladybird_workers:
+        if not ladybird:
+            raise ValueError("mobile Worker supervision requires Ladybird")
+        names.append("browser_worker")
     return names
 
 
@@ -48,7 +52,7 @@ def replace(path, before, after):
     path.write_text(text.replace(before, after))
 
 
-def build(source, output, pool_bits=24, simplex_session=False, desktop_session=False, desktop_maps=False, mobile_maps_session=False, files_picker=False, desktop_ladybird=False, mobile_browser_storage=False, mobile_ladybird=False, desktop_ladybird_workers=False):
+def build(source, output, pool_bits=24, simplex_session=False, desktop_session=False, desktop_maps=False, mobile_maps_session=False, files_picker=False, desktop_ladybird=False, mobile_browser_storage=False, mobile_ladybird=False, desktop_ladybird_workers=False, mobile_ladybird_workers=False):
     if desktop_ladybird and not desktop_session:
         raise ValueError("--desktop-ladybird requires --desktop-session")
     if desktop_ladybird_workers and not (desktop_ladybird and desktop_session):
@@ -59,6 +63,8 @@ def build(source, output, pool_bits=24, simplex_session=False, desktop_session=F
         mobile_ladybird = True
     if mobile_ladybird and not mobile_maps_session:
         raise ValueError("--mobile-ladybird requires --mobile-maps-session")
+    if mobile_ladybird_workers and not (mobile_ladybird and mobile_maps_session):
+        raise ValueError("--mobile-ladybird-workers requires mobile Ladybird supervision")
     if output.is_relative_to(source.resolve()):
         raise ValueError("composer output must be outside the shared source checkout")
     output.mkdir(parents=True, exist_ok=True)
@@ -130,7 +136,8 @@ def build(source, output, pool_bits=24, simplex_session=False, desktop_session=F
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         if mobile_maps_session:
-            managed_names=mobile_service_names(files_picker=files_picker,browser_storage=mobile_browser_storage,ladybird=mobile_ladybird)
+            managed_names=mobile_service_names(files_picker=files_picker,browser_storage=mobile_browser_storage,
+                                               ladybird=mobile_ladybird,ladybird_workers=mobile_ladybird_workers)
             module.patch(builder,replace,service_names=tuple(managed_names),parent_name="maps_lock_manager")
         elif desktop_session:
             names=tuple(desktop_service_names(ladybird=desktop_ladybird,
@@ -158,6 +165,7 @@ def build(source, output, pool_bits=24, simplex_session=False, desktop_session=F
         "mobile_maps_session": mobile_maps_session,
         "mobile_browser_storage": mobile_browser_storage,
         "mobile_ladybird": mobile_ladybird,
+        "mobile_ladybird_workers": mobile_ladybird_workers,
         "files_picker": files_picker,
         "service_names": managed_names,
         "patch_sha256": hashlib.sha256(patch).hexdigest(),
@@ -180,9 +188,10 @@ if __name__ == "__main__":
     parser.add_argument("--mobile-maps-session",action="store_true")
     parser.add_argument("--mobile-browser-storage",action="store_true",help="include Ladybird, HTTPS and image decoding in the mobile OS-lock session group")
     parser.add_argument("--mobile-ladybird",action="store_true",help="include Ladybird, HTTPS and its isolated image decoder in the mobile OS-lock session group")
+    parser.add_argument("--mobile-ladybird-workers",action="store_true",help="add the dedicated-worker service to mobile OS-lock supervision")
     parser.add_argument("--files-picker",action="store_true")
     arguments = parser.parse_args()
     if sum((arguments.simplex_session,arguments.desktop_session,arguments.mobile_maps_session))>1:parser.error("choose one managed service catalog")
     if arguments.simplex_session and arguments.desktop_session:parser.error('choose one managed service catalog')
     if arguments.desktop_maps and not arguments.desktop_session:parser.error('--desktop-maps requires --desktop-session')
-    print(build(arguments.source, arguments.output.resolve(), arguments.pool_bits, arguments.simplex_session,arguments.desktop_session,arguments.desktop_maps,arguments.mobile_maps_session,arguments.files_picker,arguments.desktop_ladybird,arguments.mobile_browser_storage,arguments.mobile_ladybird,arguments.desktop_ladybird_workers))
+    print(build(arguments.source, arguments.output.resolve(), arguments.pool_bits, arguments.simplex_session,arguments.desktop_session,arguments.desktop_maps,arguments.mobile_maps_session,arguments.files_picker,arguments.desktop_ladybird,arguments.mobile_browser_storage,arguments.mobile_ladybird,arguments.desktop_ladybird_workers,arguments.mobile_ladybird_workers))

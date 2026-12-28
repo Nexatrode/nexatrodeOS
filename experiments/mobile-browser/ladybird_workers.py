@@ -21,7 +21,8 @@ def attach(system, mapping, region, channel):
     ):
         region(name, size, page_size="0x200000" if size % 0x200000 == 0 else "0x1000")
 
-    mapping(browser, "worker_agent_page", 0x76000000, "rw", "browser_worker_agent_page")
+    # The storage transfer page occupies 0x76000000 in the same browser.
+    mapping(browser, "worker_agent_page", 0x78000000, "rw", "browser_worker_agent_page")
     worker = ET.SubElement(system, "protection_domain", name="browser_worker",
                            priority="99", budget="4500", period="10000",
                            stack_size="0x100000")

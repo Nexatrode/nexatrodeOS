@@ -198,10 +198,16 @@ def expected_fixture_paths(environment, manifest):
 def stage(path):
     path=path.resolve();assert path.is_relative_to(ROOT/'build/mobile-browser') and (path/'.disposable-build').is_file()
     manifest=json.loads((path/'build.json').read_text())
-    assert manifest['profile'] in ('mobile-netsurf','mobile-netsurf-maps','mobile-maps-os-unlock','mobile-ladybird','mobile-ladybird-maps','mobile-ladybird-storage','mobile-ladybird-storage-os-unlock') and manifest['saved_data_used'] is False
+    storage_profiles=('mobile-ladybird-storage','mobile-ladybird-storage-os-unlock',
+                      'mobile-ladybird-workers-storage-os-unlock')
+    worker_profiles=('mobile-ladybird-workers','mobile-ladybird-workers-os-unlock',
+                     'mobile-ladybird-workers-storage-os-unlock')
+    assert manifest['profile'] in ('mobile-netsurf','mobile-netsurf-maps','mobile-maps-os-unlock','mobile-ladybird','mobile-ladybird-maps',*storage_profiles,*worker_profiles) and manifest['saved_data_used'] is False
     assert manifest.get('ladybird',False)==(manifest.get('browser_engine')=='Ladybird'),'browser engine/profile mismatch'
     validate_cnode_manifest(manifest)
-    assert manifest.get('encrypted_browser_storage',False)==(manifest.get('profile') in ('mobile-ladybird-storage','mobile-ladybird-storage-os-unlock')),'browser storage profile mismatch'
+    assert manifest.get('encrypted_browser_storage',False)==(manifest['profile'] in storage_profiles),'browser storage profile mismatch'
+    workers=manifest.get('ladybird_workers',False)
+    assert workers==(manifest['profile'] in worker_profiles),'browser worker profile mismatch'
     assert manifest['development_storage_key'] is (not manifest.get('maps_os_unlock',False))
     digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     if manifest.get('ladybird'):
@@ -224,8 +230,22 @@ def stage(path):
         assert source_manifest.get('artifacts',{}).get('ladybird_mobile_storage.elf')==candidate.get('mobile_elf_sha256')
         assert source_manifest.get('mobile_https_worker',{}).get('tcp_layout')=='private-slot-4'
         assert source_manifest.get('artifacts',{}).get('https-worker-mobile.elf')==candidate.get('mobile_https_worker_sha256')
-        assert digest(path/'browser.elf')==candidate.get('mobile_elf_sha256')
-        assert digest(path/'https-worker.elf')==candidate.get('mobile_https_worker_sha256')
+        if workers:
+            worker_source=path/'browser-worker-storage-source.json'
+            assert digest(worker_source)==candidate.get('worker_storage_manifest_sha256')
+            worker_manifest=json.loads(worker_source.read_text())
+            assert worker_manifest.get('encrypted_storage') is True and worker_manifest.get('target')=='mobile'
+            assert worker_manifest.get('storage_manifest_sha256')==candidate.get('manifest_sha256')
+            assert worker_manifest.get('sha256')==manifest['ladybird_worker_runtime']['browser_candidate_sha256']
+        else:
+            assert digest(path/'browser.elf')==candidate.get('mobile_elf_sha256')
+            assert digest(path/'https-worker.elf')==candidate.get('mobile_https_worker_sha256')
+    if workers:
+        runtime=manifest['ladybird_worker_runtime']
+        for artifact,key in (('browser.elf','browser_candidate_sha256'),
+                             ('browser-worker.elf','worker_image_sha256'),
+                             ('https-worker.elf','broker_image_sha256')):
+            assert digest(path/artifact)==runtime[key],f'worker profile artifact mismatch: {artifact}'
     assert not (path/'loader.img').is_symlink(),'linked loader forbidden'
     assert digest(path/'loader.img')==manifest['loader_sha256']
     for name,sha in manifest['sources'].items():assert digest(ROOT/name)==sha,'rebuild changed source: '+name

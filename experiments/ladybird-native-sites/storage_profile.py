@@ -82,6 +82,8 @@ def compile_storage_page_client(cookie):
     virtual void page_did_remove_storage_item(Web::StorageAPI::StorageEndpointType, String const&, String const&) override;
     virtual Vector<String> page_did_request_storage_keys(Web::StorageAPI::StorageEndpointType, String const&) override;
     virtual void page_did_clear_storage(Web::StorageAPI::StorageEndpointType, String const&) override;
+    virtual Web::HTML::WorkerAgentId start_worker_agent(Web::HTML::WorkerAgentStartRequest&&) override;
+    virtual void close_worker_agent(Web::HTML::WorkerAgentId, Web::HTML::WorkerAgentOwnerToken) override;
 '''
     if header.count(anchor) != 1:
         raise RuntimeError("CookiePageClient storage override insertion point changed")
@@ -117,6 +119,17 @@ def compile_storage_page_client(cookie):
     command[command.index("-c") + 1] = str(generated)
     command[command.index("-o") + 1] = str(OUT / "StorageCookiePage.o")
     run(command, OUT / "StorageCookiePage.log")
+
+
+def compile_storage_worker_hooks(enabled=False):
+    name = "StorageWorkerHooksEnabled" if enabled else "StorageWorkerHooksDisabled"
+    command = json.loads((BASE / "WindowHost.command.json").read_text())
+    command[1:1] = ["-I", str(OUT)]
+    if enabled:
+        command.insert(1, "-DLADYBIRD_STORAGE_WORKERS=1")
+    command[command.index("-c") + 1] = str(COOKIE.with_name("storage_worker_hooks.cpp"))
+    command[command.index("-o") + 1] = str(OUT / (name + ".o"))
+    run(command, OUT / (name + ".log"))
 
 
 def compile_storage_window_host():
@@ -458,8 +471,10 @@ def link_with_storage(cookie, kind):
         command = [target if value == source else value for value in command]
     command.extend(str(cookie.COOKIE_INVENTORY / name) for name in ("ParsedCookie.o", "CookieJar.o"))
     command.extend((str(OUT / "StorageCookiePage.o"), str(OUT / "BrowserStorageRPC.o"), str(OUT / f"BrowserStorageIPC-{kind}.o")))
+    command.append(str(OUT / "StorageWorkerHooksDisabled.o"))
     output = OUT / f"ladybird_{kind}.elf"
     command[command.index("-o") + 1] = str(output)
+    (OUT / f"{kind}-storage-link-command.json").write_text(json.dumps(command, indent=2) + "\n")
     run(command, OUT / f"{kind}-link.log")
     return output
 
@@ -482,7 +497,8 @@ def link_probe(cookie):
             raise RuntimeError(f"expected one {source} in probe link command")
         command = [target if value == source else value for value in command]
     command.extend(str(cookie.COOKIE_INVENTORY / name) for name in ("ParsedCookie.o", "CookieJar.o"))
-    command.extend((str(OUT / "StorageCookiePage.o"), str(OUT / "BrowserStorageRPC.o"), str(OUT / "BrowserStorageIPC-desktop.o")))
+    command.extend((str(OUT / "StorageCookiePage.o"), str(OUT / "BrowserStorageRPC.o"),
+                    str(OUT / "BrowserStorageIPC-desktop.o"), str(OUT / "StorageWorkerHooksDisabled.o")))
     output = OUT / "libweb_probe.elf"
     command[command.index("-o") + 1] = str(output)
     run(command, OUT / "probe-link.log")
@@ -571,6 +587,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cookie-only", action="store_true", help="build a probe that checks cookies without touching localStorage")
     parser.add_argument("--template", type=Path, help="sanitized public UTM config.plist template")
+    parser.add_argument("--worker-candidate", action="store_true",
+        help="also link worker-enabled desktop and mobile images with vault-backed storage")
     parser.add_argument("--strip-existing-runtime-images", action="store_true",
         help="strip non-loadable DWARF from the already linked storage-profile images")
     parser.add_argument("--output", type=Path, default=OUT,
@@ -598,6 +616,7 @@ def main():
         raise RuntimeError("base manifest is missing the mobile HTTPS worker contract")
     cookie.ensure_cookie_inventory()
     compile_storage_page_client(cookie)
+    compile_storage_worker_hooks()
     compile_storage_window_host()
     compile_storage_window_impl()
     compile_storage_window_binding()
@@ -679,6 +698,12 @@ def main():
     }
     (OUT / "storage-candidate.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"PASS vault-backed browser stage linked for desktop and mobile: {OUT}")
+    if args.worker_candidate:
+        from worker_agent_browser_candidate_build import build as build_worker_browser
+        compile_storage_worker_hooks(enabled=True)
+        for target in ("desktop", "mobile"):
+            build_worker_browser(target, storage_link=OUT / f"{target}-storage-link-command.json")
+        print(f"PASS worker-enabled storage frontends linked for desktop and mobile: {OUT}")
 
 
 if __name__ == "__main__":

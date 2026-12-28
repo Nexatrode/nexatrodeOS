@@ -103,6 +103,10 @@ bool native_worker_service_start_dedicated_agent(
 {
     if (agent_id == 0 || request.owner_token == 0
         || request.agent_type != Web::Bindings::AgentType::DedicatedWorker
+        || request.type != Web::Bindings::WorkerType::Classic
+        || !request.caller_is_secure_context || request.url.includes_credentials()
+        || !NativeHTTPS::allowed(request.url)
+        || !request.outside_settings.origin.is_same_origin(request.url.origin())
         || worker_slot_used)
         return false;
     worker_slot_used = true;

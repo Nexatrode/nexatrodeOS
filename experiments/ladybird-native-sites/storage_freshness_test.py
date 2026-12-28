@@ -4,10 +4,44 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from storage_freshness import SOURCE_NAMES, validate_storage_freshness
+from storage_freshness import SOURCE_NAMES, sha, storage_worker_candidate, validate_storage_freshness
 
 
 class StorageFreshnessTests(unittest.TestCase):
+    def test_worker_image_requires_the_matching_storage_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = root / "base"
+            stage = root / "storage"
+            base.mkdir()
+            stage.mkdir()
+            artifacts = {}
+            for name in SOURCE_NAMES:
+                path = base / name
+                path.write_bytes(name.encode())
+                artifacts[name] = sha(path)
+            base_manifest = base / "build.json"
+            base_manifest.write_text(json.dumps({"artifacts": artifacts}))
+            storage_manifest = stage / "browser-storage-build.json"
+            storage_manifest.write_text(json.dumps({
+                "base_manifest": str(base_manifest),
+                "base_manifest_sha256": sha(base_manifest),
+                "base_artifacts": artifacts,
+            }))
+            image = stage / "ladybird_mobile_worker_candidate.elf"
+            image.write_bytes(b"worker and storage")
+            candidate = {
+                "artifact": str(image), "target": "mobile",
+                "linked_candidate": True, "encrypted_storage": True,
+                "sha256": sha(image), "base_build_manifest_sha256": sha(base_manifest),
+                "storage_manifest_sha256": sha(storage_manifest),
+            }
+            (stage / "worker-agent-mobile-storage-candidate.json").write_text(json.dumps(candidate))
+            self.assertEqual(storage_worker_candidate(stage, base, "mobile"), (image, candidate))
+            storage_manifest.write_text(storage_manifest.read_text() + "\n")
+            with self.assertRaisesRegex(ValueError, "stale or incompatible"):
+                storage_worker_candidate(stage, base, "mobile")
+
     def test_accepts_stage_linked_from_current_base(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
