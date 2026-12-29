@@ -1586,11 +1586,20 @@ def exercise(q,trace,stage,boot,*args,qmp_only=False,pointer_capture_only=False)
   (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n')
   return result
  if os.getenv('LADYBIRD_SITE_PAGE_LIMITS_ONLY'):
+  start=address(origin+'/node-limit.html')
+  wait(r'SITE\|PAGE-ERROR\|reason=HTML exceeds the native page limit\|url='+re.escape(origin+'/node-limit.html'),start)
+  start=address(origin+'/large-tree.html')
+  wait(r'NHTTPS\|CHECK\|large-tree-layout\|ok=1',start)
+  wait(r'SITE\|IDLE\|pending=0',start,timeout=120)
+  before_scroll=len(output());key('end')
+  wait(r'PAINT\|FRAME\|[^\n]*scroll=[1-9][0-9]{4,}',before_scroll)
+  assert_no_page_error_for(origin+'/large-tree.html',start)
   start=address(origin+'/oversize')
   wait(r'SITE\|PAGE-ERROR\|reason=HTML text exceeds the native page limit',start)
   assert '|url='+origin+'/oversize' in output()[start:]
   wait(r'PAINT\|FRAME\|phase=100',start)
   result.update(passed=True,development=True,oversized_text_recovery=True)
+  result['checks'].append('A node-limit error recovers to a document with more than 512 styled elements that can be scrolled to its last section')
   result['checks'].append('Oversized parser text produces a bounded recoverable page error without shaping a giant text run or faulting the guest')
   (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n')
   return result

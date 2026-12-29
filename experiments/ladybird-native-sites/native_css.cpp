@@ -50,7 +50,7 @@ static AttributeFingerprint attribute_fingerprint(Web::DOM::Document& document)
     size_t elements = 0;
     bool within_limits = true;
     document.for_each_in_inclusive_subtree_of_type<Web::DOM::Element>([&](auto& element) {
-        if (++elements > 512) {
+        if (++elements > PageLimits::nodes) {
             within_limits = false;
             return Web::TraversalDecision::Break;
         }
@@ -202,9 +202,7 @@ void flush(Web::DOM::Document& document) {
     if(document.navigable())document.set_needs_full_layout_tree_update(true);
     unsigned count=0;
     document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](auto& element){
-        if(++count>512){NativePage::fail("Too many styled elements");return TraversalDecision::Break;}
-        auto tag_name=element.local_name().bytes_as_string_view();
-        printf("NATIVE-CSS|ELEMENT-BEGIN|index=%u|tag=%.*s\n",count,int(tag_name.length()),tag_name.characters_without_null_termination());
+        if(++count>PageLimits::nodes){NativePage::fail("Too many styled elements");return TraversalDecision::Break;}
         if(auto inline_css=element.attribute("style"_fly_string);inline_css.has_value()){
             auto view=inline_css->bytes_as_string_view();
             auto oversized_grid_repeat=NativeGrid::contains_oversized_repeat(view.characters_without_null_termination(),view.length());
@@ -216,7 +214,6 @@ void flush(Web::DOM::Document& document) {
         }
         auto abstract_element=DOM::AbstractElement{element,{}};
         auto style=document.style_computer().compute_style_with_seeded_ancestors(abstract_element);
-        printf("NATIVE-CSS|ELEMENT-STYLE|index=%u\n",count);
         if(NativePage::failure)return TraversalDecision::Break;
         auto display=style->display();
         if(!display.is_none() && !display.is_contents() && !display.is_flow_inside() && !display.is_flow_root_inside()){printf("SITE|UNSUPPORTED-DISPLAY|%s\n",display.to_string().to_byte_string().characters());NativePage::fail("This CSS display mode is not supported yet");return TraversalDecision::Break;}

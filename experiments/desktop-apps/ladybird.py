@@ -108,7 +108,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
         ('browser_frame', 0x400000, 0x200000),
         ('browser_input', 4096, 4096),
         ('ladybird_frame', 0x800000, 0x200000),
-        ('browser_heap', 0x2000000, 0x200000),
+        ('browser_heap', 0x4000000, 0x200000),
         ('browser_gc_pool', 0x2000000, 0x200000),
         ('browser_vm_stack', 0x800000, 0x200000),
         ('browser_https_heap', 0x1000000, 0x200000),

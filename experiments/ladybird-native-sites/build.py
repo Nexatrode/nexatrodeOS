@@ -132,6 +132,9 @@ def refresh_generated_manifest_inputs():
    if interface in binding_profile.get('interfaces',{}):
     raise RuntimeError(f'XHR overlay is declared by the active binding profile but missing: {key}')
    manifest['inputs'].pop(key)
+ runtime=ROOT/'experiments/ladybird-native'
+ for path in (runtime/'runtime.c',runtime/'vm_runtime.c',STAGE/'window_vm_runtime.o'):
+  manifest['inputs'][str(path)]=hashlib.sha256(path.read_bytes()).hexdigest()
  for group in ('inputs','port_sources'):
   for key in manifest[group]:
    path=Path(key)
@@ -3118,10 +3121,12 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  if str(native_anonymous_buffer) not in link:
   insert_at=link.index('--start-group') if '--start-group' in link else 1
   link.insert(insert_at,str(native_anonymous_buffer))
- # The upstream CSS tokenizer and HTML encoding detector call into
- # LibWeb's Rust FFI archive. Keep the archive after all native objects so
- # those new references participate in static archive extraction.
- link=[x for x in link if x!=rust_archive]+[rust_archive]
+ # Put the Rust archive first in the library group so its allocator owns
+ # the C allocation symbols before the linker visits Picolibc. Retain malloc
+ # even if an earlier object calls only an aligned allocation entry point.
+ link=[x for x in link if x!=rust_archive]
+ link.insert(link.index('--start-group')+1,rust_archive)
+ link.insert(1,'--undefined=malloc')
  # WOFF 1 table inflation is handled by the small bounded C adapter above;
  # keep its zlib archive after that object so it is extracted only as needed.
  link.append(str(woff_archive))
@@ -3147,23 +3152,25 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  (STAGE/'link-command.json').write_text(json.dumps(link,indent=2)+'\n')
  with (STAGE/'link.log').open('w') as log:r=subprocess.run(link,stdout=log,stderr=subprocess.STDOUT)
  if r.returncode:raise RuntimeError((STAGE/'link.log').read_text()[-14000:])
+ # The windowed guests have a 64 MiB browser heap. Keep the original
+ # runtime for the standalone probes with smaller mappings.
+ runtime=ROOT/'experiments/ladybird-native'
+ window_runtime=STAGE/'window_vm_runtime.o'
+ subprocess.run([CLANG,'--target=aarch64-none-elf','-mcpu=cortex-a53','-O2',
+                 '-D_GNU_SOURCE','-DLADYBIRD_DESKTOP_WINDOW','-ffreestanding',
+                 '-fno-stack-protector','-I',runtime/'vm-include',
+                 '-I',ROOT/'build/ladybird-native/overlay',
+                 '-I',ROOT/'build/netsurf-native/sysroot/include','-I',board/'include',
+                 '-c',runtime/'vm_runtime.c','-o',window_runtime],check=True)
+ standalone_runtime=str(ROOT/'build/ladybird-native-vm/vm_runtime.c.o')
  desktop_link=link.copy();desktop_link=[str(STAGE/'desktop_raster.o') if x==str(STAGE/'raster.o') else str(STAGE/'desktop_painter.o') if x==str(STAGE/'painter.o') else str(byname['BrowserRuntimeProbe']) if x==str(byname['Probe']) else x for x in desktop_link]
+ desktop_link[desktop_link.index(standalone_runtime)]=str(window_runtime)
  desktop_link[desktop_link.index('-o')+1]=str(STAGE/'ladybird_desktop.elf')
  (STAGE/'desktop-link-command.json').write_text(json.dumps(desktop_link,indent=2)+'\n')
  with (STAGE/'desktop-link.log').open('w') as log:r=subprocess.run(desktop_link,stdout=log,stderr=subprocess.STDOUT)
  if r.returncode:raise RuntimeError((STAGE/'desktop-link.log').read_text()[-14000:])
  mobile_link=link.copy();mobile_link=[str(STAGE/'mobile_raster.o') if x==str(STAGE/'raster.o') else str(STAGE/'mobile_painter.o') if x==str(STAGE/'painter.o') else str(byname['UpstreamWindowAnimationFramesMobile']) if x==str(byname['UpstreamWindowAnimationFrames']) else str(byname['BrowserRuntimeProbe']) if x==str(byname['Probe']) else x for x in mobile_link]
- # Only the phone has a 64 MiB browser heap. Keep the original runtime
- # for the desktop and standalone probes with smaller mappings.
- runtime=ROOT/'experiments/ladybird-native'
- mobile_runtime=STAGE/'mobile_vm_runtime.o'
- subprocess.run([CLANG,'--target=aarch64-none-elf','-mcpu=cortex-a53','-O2',
-                 '-D_GNU_SOURCE','-DLADYBIRD_MOBILE_WINDOW','-ffreestanding',
-                 '-fno-stack-protector','-I',runtime/'vm-include',
-                 '-I',ROOT/'build/ladybird-native/overlay',
-                 '-I',ROOT/'build/netsurf-native/sysroot/include','-I',board/'include',
-                 '-c',runtime/'vm_runtime.c','-o',mobile_runtime],check=True)
- mobile_link[mobile_link.index(str(ROOT/'build/ladybird-native-vm/vm_runtime.c.o'))]=str(mobile_runtime)
+ mobile_link[mobile_link.index(standalone_runtime)]=str(window_runtime)
  mobile_link[mobile_link.index('-o')+1]=str(STAGE/'ladybird_mobile.elf')
  (STAGE/'mobile-link-command.json').write_text(json.dumps(mobile_link,indent=2)+'\n')
  with (STAGE/'mobile-link.log').open('w') as log:r=subprocess.run(mobile_link,stdout=log,stderr=subprocess.STDOUT)

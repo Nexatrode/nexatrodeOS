@@ -116,6 +116,18 @@ def enable_native_svg_raster(stage):
 
 def build(stage):
  enable_native_libweb_rust(stage)
+ crate=stage/'port/Libraries/LibJS/Rust'
+ package=crate/'Cargo.toml'
+ dependency='dlmalloc = { version = "=0.2.14", default-features = false }'
+ package_text=package.read_text()
+ if dependency not in package_text:
+  package.write_text(package_text.replace('[dependencies]\n','[dependencies]\n'+dependency+'\n',1))
+ root=Path(__file__).resolve().parents[2]
+ source=crate/'src/lib.rs'
+ source_text=source.read_text()
+ if 'mod native_allocator;' not in source_text:
+  source.write_text(source_text+'\nmod native_allocator;\n')
+ shutil.copyfile(root/'experiments/ladybird-native-sites/native_allocator.rs',crate/'src/native_allocator.rs')
  if os.getenv('LADYBIRD_NATIVE_SVG_IMAGES_CANDIDATE','1')!='0':
   enable_native_svg_raster(stage)
  if os.getenv('LADYBIRD_NATIVE_INNER_HTML_CANDIDATE','1')!='0':

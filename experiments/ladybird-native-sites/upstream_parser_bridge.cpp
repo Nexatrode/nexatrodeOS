@@ -63,7 +63,7 @@ void retire_stale(Web::HTML::HTMLParser& parser){
  parser.abort();
  if(document->parser().ptr()==&parser)document->detach_parser();
 }
-void created(){VERIFY(state().nodes<512);++state().nodes;}
+void created(){VERIFY(state().nodes<PageLimits::nodes);++state().nodes;}
 void prepared(){++state().scripts;}
 AK::String string(u8 const* p,size_t n){
  if(!PageLimits::admit_text(state().text_bytes,n)||((n&&!p)||state().bytes>PageLimits::bytes||n>PageLimits::bytes-state().bytes)){
@@ -131,7 +131,10 @@ void finish(Web::HTML::HTMLParser& parser){
 }
 extern "C" bool ladybird_html_parser_admit_token(void* parser,size_t depth,size_t formatting,unsigned unsupported,size_t attrs){
  VERIFY(state().parser.ptr()==parser);
- if(!NativePage::failure&&!PageLimits::admit(state().nodes,state().bytes,depth,formatting,unsupported,attrs))NativePage::fail(unsupported?"This HTML feature is not supported yet":"HTML exceeds the native page limit");
+ if(!NativePage::failure&&!PageLimits::admit(state().nodes,state().bytes,depth,formatting,unsupported,attrs)){
+  printf("PARSER|LIMIT|nodes=%zu|bytes=%zu|depth=%zu|formatting=%zu|unsupported=%u|attributes=%zu\n",state().nodes,state().bytes,depth,formatting,unsupported,attrs);
+  NativePage::fail(unsupported?"This HTML feature is not supported yet":"HTML exceeds the native page limit");
+ }
  return !NativePage::failure;
 }
 namespace NativeHTML {

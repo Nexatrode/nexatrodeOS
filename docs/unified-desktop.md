@@ -22,8 +22,10 @@ Scope and non-claims:
   for setup and current limits.
 - Ladybird uses upstream ownership and invalidation for shadow-root
   stylesheets. Full shadow-tree styling and imports inside shadow roots
-  still need coverage. Larger pages such as MDN's Worker reference and the
-  GNU homepage can reach the current HTML limits.
+  still need coverage. Both disposable profiles lay out and scroll a
+  controlled 541-paragraph page after recovering from an oversized HTML
+  tree. Real sites can still hit independent limits on link geometry and
+  long parser strings.
 - Maps is a bounded offline viewer/router over curated/selected map packs.
 - The UTM passphrase-wrapped session lock is software key wrapping and managed
   PD/page scrubbing inside QEMU/HVF — it is **not** Titan M / hardware security

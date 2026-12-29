@@ -2,19 +2,9 @@
 
 Upstream source updates are pinned and require an integration review; see the
 [`Ladybird update path`](../../docs/ladybird-upstream-update.md).
-Web Worker support is not exposed in the current Window profile. The build
-compiles upstream `WorkerHost`, a byte-only start-request codec, and a
-dedicated-worker VM/Page bootstrap as unlinked candidates; there is still no
-worker domain, fetch dispatcher, or running Worker. The bootstrap candidate now
-constructs Ladybird's event loop and compiles a bounded pump, but it is not yet
-wired to Microkit notifications. Its concrete
-upstream and Microkit boundary, native agent contract, and runtime verification
-gate are recorded in the
-[`worker-agent port note`](../../docs/ladybird-native-worker-agent.md).
-The isolated HTTPS service also has an optional second-client build candidate
-with distinct worker request/response/upload pages and channel 6. It queues
-worker fetches behind the service's existing private TCP slot; it remains
-unlinked until a `ladybird_worker` domain is composed.
+The opt-in unified desktop and mobile builds run two isolated dedicated
+workers. The native worker profile and its recovery checks are documented in
+the [worker-agent port note](../../docs/ladybird-native-worker-agent.md).
 
 The current shared desktop/mobile profile also links Ladybird's upstream WebAssembly validator, bytecode interpreter, and WebIDL API. It runs without JIT, WASI, guest threads, or host filesystem access. The bounded native profile caps one memory at 16 MiB, total vector-backed Wasm memory at 16 MiB process-wide, and each invocation at 1 Mi interpreted instructions. Budgeted calls use LibWasm's counted dispatch loop so a compiled direct-dispatch path cannot reset the counter during a loop. The mobile OS-lock integration run now verifies valid/invalid modules, exported calls, JavaScript function imports, memory growth and both memory limits, an infinite-loop trap, Promise-based compile/instantiate, memory/global/table imports, wrapper identity and shared state, and incompatible import rejection in the same reused blank-data mobile VM. The desktop UTM fixture also verifies per-kind export indices and reused its existing blank-data desktop VM. These checks do not establish broad Wasm conformance or bound CPU across separate calls. See the [mobile](../../docs/ladybird-native-mobile-wasm-verification.json) and [desktop](../../docs/ladybird-native-desktop-wasm-verification.json) records.
 
@@ -31,6 +21,14 @@ The Window realm exposes upstream `DOMParser` and `XMLSerializer`. `text/html` p
 The native profile provides upstream `Web::load_error_page` without Ladybird's stock `Core::Resource`/`Core::System` generated-page implementation. It renders a bounded self-contained error document, HTML-escapes the failing URL and message, and has no host filesystem or `netdb` dependency. This provider is included in the shared desktop/mobile strict-link build for upstream navigation work.
 
 Expected unsupported HTML and quota failures produce a safe page error. A token-boundary admission callback reserves capacity for the upstream Rust tree builder before callbacks; it does not throw or longjmp across Rust. Partial documents are retired before cancellation callbacks drain. Reload retries a failed URL; Back/address/Stop remain available. Parser text, CSS rules, controls, link hits and painting have explicit bounds. Ordinary script errors remain page errors. Internal invariant failures remain assertions.
+
+HTML tree construction reserves space within a 2,048-node budget. The parser
+still bounds document bytes, per-token attributes, nesting depth, and text
+runs. The browser and worker processes use dlmalloc over fixed private
+heap mappings. Both windowed browser profiles have a 64 MiB heap, and
+address-bar edits repaint the toolbar without forcing document layout.
+The page-limit fixture checks error recovery, layout of 541 paragraphs,
+and scrolling to the last section.
 
 The default desktop and mobile page path now uses Ladybird's upstream `HTML::HTMLParser` and `HTMLTokenizer` as its parser controller. `ParserBoundary` adds the native profile's bounded token admission, byte/node accounting, and safe retirement callbacks; DOM construction, parser state, source locations, and parser-created classic-script handling remain upstream. The duplicate Rust-tree-builder bridge is no longer linked into this profile. Parser-blocking external classic scripts now pause and resume the upstream parser through the native resource path; a disposable desktop UTM check verified that a following inline script does not run early and that parsing resumes after the external script executes. Stylesheet-blocked inline classic scripts also wait for the parser's stylesheet gate. Ordinary HTML templates use upstream `HTMLTemplateElement` creation and Rust tree-builder callbacks, with the native bridge rooting the real inert `DocumentFragment` under the existing node budget. `HTMLTemplateElement` and `DocumentFragment` are exposed as Window interface constructors. The navigation document enables upstream declarative shadow-root parsing, with open and closed roots attached through Ladybird's `Element::attach_a_shadow_root`; `Element.shadowRoot`, `ShadowRoot.mode`, and `ShadowRoot.host` use upstream bindings, and the same token and node quotas apply. A controlled HTTPS page in disposable desktop UTM verified open-root exposure, mode, light/shadow-tree separation, and closed-root hiding; full declarative shadow DOM conformance is not claimed. The latest current-source one-boot regression passed 126 interaction groups, including the 301-rule stylesheet geometry check and the 39.9 KiB text-page scroll check; see [`docs/ladybird-native-sites-one-boot-verification.json`](../../docs/ladybird-native-sites-one-boot-verification.json). Evidence is in [`docs/ladybird-native-shadow-dom-verification.json`](../../docs/ladybird-native-shadow-dom-verification.json). `Document.write` and `Document.writeln` expose upstream parser insertion-point behavior for parser-time scripts; each insertion is capped at 64 Ki UTF-16 code units before tokenizer expansion. Writes without a live parser insertion point return `NotSupportedError`. Native parser EOF wakes Ladybird's `HTMLParserEndState`, which owns readiness transitions and `DOMContentLoaded`, `load`, and `pageshow`. The desktop and mobile ELFs link this shared parser profile. A focused mobile run verified document replacement and ordered readiness alongside CSS, JavaScript, PNG and JPEG resources; a later regression found the script-session initializer rewinding readiness, now fixed and rechecked on desktop and in the current-source mobile OS-lock run. That mobile run verifies editable forms, HTTPS GET/POST, visibility transitions, WebAssembly, encrypted browser-storage recovery, and cold locked restart in the unified phone image; see [`docs/ladybird-native-mobile-current-source-verification.json`](../../docs/ladybird-native-mobile-current-source-verification.json). The mobile build still uses the four-core CNode-18 SDK overlay because the CNode-17 CapDL root runs out of slots.
 

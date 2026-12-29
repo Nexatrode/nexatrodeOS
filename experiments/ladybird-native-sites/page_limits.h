@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 namespace PageLimits {
-constexpr size_t nodes=512,bytes=512*1024;
+constexpr size_t nodes=2048,bytes=512*1024;
 // The native shaper currently admits at most 4,096 UTF-16 code units per run.
 // Reject a larger parser text node before layout and display a bounded page
 // error instead of letting shaping hit an assertion or silently mismeasure it.

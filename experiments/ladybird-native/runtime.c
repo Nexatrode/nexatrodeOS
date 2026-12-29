@@ -12,8 +12,8 @@
 #include <string.h>
 uintptr_t native_heap, native_gc_pool;
 static size_t used;
-#ifdef LADYBIRD_MOBILE_WINDOW
-// The mobile composer validates a private 64 MiB browser_heap mapping.
+#if defined(LADYBIRD_DESKTOP_WINDOW) || defined(LADYBIRD_MOBILE_WINDOW)
+// Both windowed profiles map a private 64 MiB browser heap.
 #define NATIVE_HEAP_BYTES 0x4000000u
 #else
 #define NATIVE_HEAP_BYTES 0x2000000u

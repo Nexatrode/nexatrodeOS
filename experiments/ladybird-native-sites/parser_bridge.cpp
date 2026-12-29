@@ -35,7 +35,7 @@
 #include <stdlib.h>
 using namespace Web;
 namespace {
-constexpr size_t max_nodes=512,max_bytes=512*1024;
+constexpr size_t max_nodes=PageLimits::nodes,max_bytes=PageLimits::bytes;
 struct State {
     GC::Root<DOM::Node> nodes[max_nodes];size_t count=0,bytes=0;DOM::Document* document=nullptr;
     bool stopped=false;unsigned scripts=0;bool started[max_nodes]{};

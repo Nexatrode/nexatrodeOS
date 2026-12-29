@@ -1445,7 +1445,23 @@ __httpsCheck('large-text-content',document.getElementById('large-text').textCont
 </script></body></html>''')
  content['/input-targets.html']=('text/html',b"<html><head><style>input,button{width:240px;height:32px}</style></head><body><input id='field' value='Ada'><button id='idless' type='button'>Idless</button><button id='first' type='button'>First duplicate</button><button id='second' type='button'>Second duplicate</button><script>let field=document.getElementById('field');field.removeAttribute('id');field.addEventListener('input',()=>__httpsCheck('idless-typed',true,field.value));let button=document.getElementById('idless');button.removeAttribute('id');button.addEventListener('click',()=>__httpsCheck('idless-click',true));let second=document.getElementById('second');second.id='duplicate';document.getElementById('first').id='duplicate';second.addEventListener('click',()=>__httpsCheck('duplicate-click',true));__httpsCheck('input-targets-ready',true);</script></body></html>")
  content['/async-error.html']=('text/html',b"<html><head><script>let failures=0;window.addEventListener('error',e=>{e.preventDefault();if(++failures===2)__httpsCheck('async-errors',true)});setTimeout(()=>{throw new Error('timer')},1);queueMicrotask(()=>{throw new Error('microtask')});Promise.resolve().then(()=>{throw new Error('reaction')}).catch(()=>__httpsCheck('promise-error-handled',true));</script></head><body><h1>Async errors recover</h1></body></html>")
- content['/node-limit.html']=('text/html',b'<html><body>'+b'<p>x</p>'*500+b'</body></html>')
+ content['/large-tree.html']=('text/html',b'''<!doctype html><title>Large document</title>
+<style>main p { margin: 0; height: 28px } #last-section { width: 180px; color: rgb(17, 136, 68) }</style>
+<h1>Large document</h1><main>'''+b'<p>A paragraph in the document.</p>'*540+b'''
+<p id="last-section">Last section of the document.</p></main><script>
+addEventListener('load', () => {
+ const last = document.getElementById('last-section');
+ const count = document.querySelectorAll('main p').length;
+ const top = last.getBoundingClientRect().top;
+ const width = getComputedStyle(last).width;
+ __httpsCheck('large-tree-layout', count === 541 && top > 10000 && width === '180px',
+     count + '/' + top + '/' + width);
+});
+addEventListener('scroll', () => {
+ if (window.scrollY > 10000) __httpsCheck('large-tree-scroll', true, String(window.scrollY));
+});
+</script>''')
+ content['/node-limit.html']=('text/html',b'<html><body>'+b'<p>x</p>'*1200+b'</body></html>')
  content['/deep-limit.html']=('text/html',b'<html><body>'+b'<div>'*80+b'x'+b'</div>'*80+b'</body></html>')
  content['/attribute-limit.html']=('text/html',b'<html><body><p '+b' '.join(b'a'+str(i).encode()+b"='v'" for i in range(65))+b'>attributes</p></body></html>')
  content['/paint-limit.html']=('text/html',b'<html><body><p>'+b'a '*12000+b'</p></body></html>')

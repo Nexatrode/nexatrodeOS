@@ -1438,10 +1438,8 @@ void input(unsigned kind,int a,int b,int flags){
 void frame_tick(){
  if(address_redraw_pending&&++address_redraw_quiet_frames>=6){
   address_redraw_pending=false;address_redraw_quiet_frames=0;
-  // Address editing changes only the native toolbar. Delay the document's
-  // layout pass until the coalesced toolbar redraw is ready instead of
-  // forcing a Web layout check on every frame while the user types.
-  if(active_document)active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
+  // Address editing changes only the native toolbar. The document pump
+  // handles actual layout invalidations independently of this repaint.
   render(100,scroll_y);
  }
 }

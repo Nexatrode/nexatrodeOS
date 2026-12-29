@@ -18,7 +18,7 @@ def serving(stage, *, trusted_secondary=False):
  cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=sites_fixture.WorkerParallelFixture();worker_pool=sites_fixture.WorkerPoolFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
  # This server listens on the good and secondary fixture ports.
  content.update({path: response for path, response in sites_fixture.routes(cfg['good_port'],cfg['bad_port']).items()
-                 if path.startswith(('/native-worker', '/shadow-stylesheet.'))})
+                 if path.startswith('/native-worker') or path in {'/shadow-stylesheet.html', '/large-tree.html', '/node-limit.html'}})
  content['/domtokenlist.html']=('text/html',b"<html class='seed'><head><script>let c=document.documentElement.classList;let a=(c.contains('seed')&&!c.contains('missing'));c.add('one','two');let b=c.contains('one')&&c.contains('two');let d=c.replace('one','three')&&!c.contains('one')&&c.contains('three');let e=c.toggle('four')&&c.contains('four')&&!c.toggle('four')&&!c.contains('four');c.remove('seed','two','three');let f=c.length===0;__httpsCheck('domtokenlist',a&&b&&d&&e&&f)</script></head><body>DOMTokenList</body></html>")
  good=b'globalThis.sriGood=true;';bad=b'globalThis.sriBad=true;';plain=b'globalThis.sriPlain=true;'
  token='sha256-'+base64.b64encode(hashlib.sha256(good).digest()).decode()
