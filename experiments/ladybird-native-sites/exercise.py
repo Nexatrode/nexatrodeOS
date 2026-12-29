@@ -1947,6 +1947,11 @@ def exercise(q,trace,stage,boot,*args,qmp_only=False,pointer_capture_only=False)
  assert 'NHTTPS|CHECK|declarative-shadow-exception|ok=0' not in output()[start:],output()[start:][-2000:]
  wait(r'SITE\|IDLE\|pending=0',start)
  result['checks'].append('Upstream declarative shadow-root parsing preserves open/closed mode and keeps shadow descendants out of the light DOM')
+ start=address(origin+'/shadow-stylesheet.html')
+ for check in ('shadow-stylesheet-replaced','shadow-stylesheet-detached'):
+  wait(r'NHTTPS\|CHECK\|'+check+r'\|ok=1',start)
+ wait(r'SITE\|IDLE\|pending=0',start)
+ result['checks'].append('A shadow stylesheet can be replaced and its host detached')
  start=address(origin+'/native.xhtml')
  wait(r'NHTTPS\|PAGE\|url='+re.escape(origin+'/native.xhtml'),start)
  for check in ('xml-document-instance','xml-content-type','xml-namespaces','xml-text-content','xml-layout'):

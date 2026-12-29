@@ -1509,9 +1509,18 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
  stylesheet_source=STAGE/'profile/CSSStyleSheet.cpp'
  stylesheet_text=stylesheet_source.read_text()
  upstream_stylesheet=(STAGE/'source/Libraries/LibWeb/CSS/CSSStyleSheet.cpp').read_text()
- pending_images_signature='void CSSStyleSheet::load_pending_image_resources(DOM::Document& document)'
- pending_images=extract_upstream_function(upstream_stylesheet,pending_images_signature)
- stylesheet_text=stylesheet_text.replace(extract_upstream_function(stylesheet_text,pending_images_signature),pending_images,1)
+ # The inherited stylesheet experiment only owned sheets on a Document.
+ # Native shadow roots and bounded @import now need upstream ownership and
+ # imported-sheet propagation, including font registration and teardown.
+ for signature in (
+  'void CSSStyleSheet::load_pending_image_resources(DOM::Document& document)',
+  'void CSSStyleSheet::add_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root)',
+  'void CSSStyleSheet::remove_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root)',
+  'void CSSStyleSheet::invalidate_owners(DOM::StyleInvalidationReason reason, ShadowRootStylesheetEffects const* previous_sheet_effects)',
+ ):
+  adapted=extract_upstream_function(stylesheet_text,signature)
+  original=extract_upstream_function(upstream_stylesheet,signature)
+  stylesheet_text=stylesheet_text.replace(adapted,original,1)
  stylesheet_source.write_text(stylesheet_text)
  # The native image request key includes CORS mode and credential policy.
  # Match the staged declaration so each request variant gets its own fetch.

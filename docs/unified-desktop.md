@@ -20,6 +20,10 @@ Scope and non-claims:
 - The opt-in Ladybird worker profile runs two isolated dedicated workers on
   both UTM guests. See [worker support and recovery checks](ladybird-native-worker-agent.md)
   for setup and current limits.
+- Ladybird uses upstream ownership and invalidation for shadow-root
+  stylesheets. Full shadow-tree styling and imports inside shadow roots
+  still need coverage. Larger pages such as MDN's Worker reference and the
+  GNU homepage can reach the current HTML limits.
 - Maps is a bounded offline viewer/router over curated/selected map packs.
 - The UTM passphrase-wrapped session lock is software key wrapping and managed
   PD/page scrubbing inside QEMU/HVF — it is **not** Titan M / hardware security

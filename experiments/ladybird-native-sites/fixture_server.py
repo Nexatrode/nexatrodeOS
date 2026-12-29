@@ -1564,6 +1564,21 @@ window.addEventListener('load',()=>{
 </script></head><body><div id="css-import-nested"></div><div id="css-import-depth-9"></div><div id="css-import-depth-10"></div><div id="css-import-not-css"></div></body></html>''')
  content['/css-import-root.css']=('text/css',b'@import url("/css-import-child.css");')
  content['/css-import-child.css']=('text/css',b'#css-import-nested{width:123px;height:20px}')
+ content['/shadow-stylesheet.html']=('text/html',b'''<!doctype html><title>Shadow stylesheet ownership</title>
+<div id="host"><template shadowrootmode="open"><style>#target { height: 23px }</style><div id="target">Shadow content</div></template></div>
+<script>
+const host = document.getElementById('host');
+const root = host.shadowRoot;
+const style = root.firstChild;
+const target = root.childNodes[1];
+window.addEventListener('load', () => {
+ const replacement = '#target { height: 29px }';
+ style.textContent = replacement;
+ __httpsCheck('shadow-stylesheet-replaced', target.isConnected && style.textContent === replacement);
+ host.parentNode.removeChild(host);
+ __httpsCheck('shadow-stylesheet-detached', !target.isConnected);
+});
+</script>''')
  content['/css-import-not-css.css']=('text/html',b'#css-import-not-css{width:103px;height:20px}')
  content['/css-import-quirks.html']=('text/html',b'''<html><head><link rel="stylesheet" href="/css-import-not-css.css"><script>addEventListener('load',()=>{const width=getComputedStyle(document.getElementById('css-import-not-css')).width;__httpsCheck('css-import-quirks-same-origin-exception',width==='103px',width)})</script></head><body><div id="css-import-not-css"></div></body></html>''')
  content['/css-import-cross-origin-quirks.html']=('text/html',f'''<html><head><link rel="stylesheet" href="https://10.0.2.2:{cors_port}/css-import-not-css.css"><script>addEventListener('load',()=>{{const width=getComputedStyle(document.getElementById('css-import-not-css')).width;__httpsCheck('css-import-quirks-cross-origin-rejected',width!=='103px',width)}})</script></head><body><div id="css-import-not-css"></div></body></html>'''.encode())
