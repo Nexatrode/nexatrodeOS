@@ -99,6 +99,9 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 extern "C" {
 void paint_clip(int,int,int,int);void paint_rect(float,float,float,float,uint32_t);
 void paint_glyph(float,float,float,unsigned,uint32_t,unsigned,uint8_t const*,uint32_t);void paint_begin();unsigned paint_end();uint64_t paint_hash();
+#ifdef LADYBIRD_MOBILE_WINDOW
+unsigned paint_end_mobile_toolbar(unsigned);
+#endif
 void paint_alpha_mask(float,float,float,float,uint32_t,uint32_t const*,unsigned,unsigned);
 unsigned paint_present();
 int paint_reject_invalid();
@@ -116,10 +119,13 @@ static unsigned capture_count;
 #ifdef LADYBIRD_MOBILE_WINDOW
 static float viewport_width=360;
 static float mobile_height=600;
+static float mobile_page_height=600;
+static float mobile_painted_height;
 static constexpr float mobile_toolbar_height=70;
 static bool mobile_keyboard_dismissed;
 static bool mobile_rendering_update_pending;
 static float content_height(){return max(120.f,mobile_height-mobile_toolbar_height);}
+static float page_content_height(){return max(120.f,mobile_page_height-mobile_toolbar_height);}
 int mobile_content_height(){return static_cast<int>(content_height());}
 #else
 static float viewport_width=696;
@@ -424,6 +430,7 @@ static unsigned page_id,generation;
 static bool address_focused,select_all,address_escape_keyup;
 static int browser_shortcut_keyup=-1;
 static bool address_redraw_pending;
+static bool input_scroll_redraw_pending;
 static unsigned pending_redraw_phase;
 static unsigned presented_capture;
 static Optional<MonotonicTime> dirty_layout_since;
@@ -433,6 +440,9 @@ static GC::Weak<Web::DOM::Document> scheduled_document;
 static char address_text[2048]="resource://ladybird-demo/first-page";
 static unsigned address_debug_keys;
 static const char* status_text="Click a link, scroll, or type a local address";
+#ifdef LADYBIRD_MOBILE_WINDOW
+extern "C" unsigned native_browser_mobile_keyboard_visible(void);
+#endif
 static void load_page(unsigned,bool,NavKind=NavKind::Replace,int=-1);
 static bool https_document;
 struct ClickHit { Web::DOM::Element* element; String href; };
@@ -585,8 +595,8 @@ static bool is_viewport_fixed(Web::Layout::Node const& node)
 void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& viewport){
  if(!enabled)return;commands.clear();hits.clear();controls.clear();control_tab_order.clear();pointer_hits.clear();unsigned boxes=0,glyphs=0;bool inline_child_reported=false;
 #ifdef LADYBIRD_MOBILE_WINDOW
- float bottom=content_height();
- float visible_text_height=content_height();
+ float bottom=page_content_height();
+ float visible_text_height=page_content_height();
 #else
  float bottom=346;
  float visible_text_height=346;
@@ -695,7 +705,7 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
  });
  for(size_t index=0;index<controls.size();++index)control_tab_order.append(index);
 #ifdef LADYBIRD_MOBILE_WINDOW
- maximum_scroll=max(0.f,bottom-content_height());
+ maximum_scroll=max(0.f,bottom-page_content_height());
 #else
  maximum_scroll=max(0.f,bottom-346);
 #endif
@@ -845,6 +855,12 @@ static bool layout_frame_due(MonotonicTime now)
     // network activity or input cannot postpone a page update indefinitely.
     if (!dirty_layout_since.has_value())
         dirty_layout_since = now;
+    // A brief typing burst gets the toolbar first. Keep a deadline so a
+    // continuously edited address cannot starve the page behind it.
+    if (address_focused && last_input.has_value()
+        && (now - *last_input) < AK::Duration::from_milliseconds(250)
+        && (now - *dirty_layout_since) < AK::Duration::from_seconds(2))
+        return false;
     if ((now - *dirty_layout_since) >= AK::Duration::from_milliseconds(850))
         return true;
     return (now - *dirty_layout_since) >= AK::Duration::from_milliseconds(200)
@@ -852,16 +868,9 @@ static bool layout_frame_due(MonotonicTime now)
         && (!last_input.has_value() || (now - *last_input) >= AK::Duration::from_milliseconds(160));
 }
 
-static uint64_t render(unsigned phase,float scroll){
- pending_redraw_phase=0;
- presented_capture=capture_count;
- auto started=MonotonicTime::now();
-#ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
- if(last_upstream_scroll_step>=0)remember_upstream_scroll(last_upstream_scroll_step,scroll);
-#endif
 #ifdef LADYBIRD_MOBILE_WINDOW
- if(address_focused)printf("BROWSER|FOCUS-RENDER|begin|height=%.0f|commands=%zu\n",mobile_height,commands.size());
- paint_begin();paint_rect(0,0,360,mobile_height,0xff071521);
+static void paint_mobile_toolbar()
+{
  paint_rect(0,0,360,mobile_toolbar_height,0xff102b40);
  text(4,22,10,"Back"sv,can_back()?0xffe6f4fa:0xff9aabb9);
  text(43,22,10,"Fwd"sv,can_forward()?0xffe6f4fa:0xff9aabb9);
@@ -879,6 +888,33 @@ static uint64_t render(unsigned phase,float scroll){
  paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);
  text(316,22,10,"Stop"sv,0xffe6f4fa);
  paint_rect(0,40,360,1,0xff275165);
+}
+
+static void render_mobile_toolbar()
+{
+ auto started=MonotonicTime::now();
+ paint_begin();
+ paint_mobile_toolbar();
+ auto revision=paint_end_mobile_toolbar(static_cast<unsigned>(mobile_toolbar_height)*PAINT_SCALE);
+ printf("PAINT|MOBILE-FRAME|phase=102|revision=%u|width=%u|height=%.0f|scroll=%.0f|render_us=%lld\n",
+     revision,PAINT_WIDTH,mobile_height,scroll_y,
+     static_cast<long long>((MonotonicTime::now()-started).to_microseconds()));
+}
+#endif
+
+static uint64_t render(unsigned phase,float scroll){
+ pending_redraw_phase=0;
+ address_redraw_pending=false;
+ input_scroll_redraw_pending=false;
+ presented_capture=capture_count;
+ auto started=MonotonicTime::now();
+#ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
+ if(last_upstream_scroll_step>=0)remember_upstream_scroll(last_upstream_scroll_step,scroll);
+#endif
+#ifdef LADYBIRD_MOBILE_WINDOW
+ if(address_focused)printf("BROWSER|FOCUS-RENDER|begin|height=%.0f|commands=%zu\n",mobile_height,commands.size());
+ paint_begin();paint_rect(0,0,360,mobile_height,0xff071521);
+ paint_mobile_toolbar();
  float oy=mobile_toolbar_height;
  Gfx::FloatRect viewport{0,oy,360,content_height()};
   set_page_clip(viewport,{},0);
@@ -927,6 +963,7 @@ static uint64_t render(unsigned phase,float scroll){
  set_page_clip(viewport,{},0);
  paint_select_picker(0,oy);
  paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);
+ mobile_painted_height=mobile_height;
  auto revision=paint_end();if(address_focused)printf("BROWSER|FOCUS-RENDER|published|revision=%u\n",revision);VERIFY(paint_present()==0);
  // paint_end already publishes the full RGB frame. Hashing every ARGB pixel
  // here adds another 2.5 million-pixel pass to every mobile keystroke/frame.
@@ -1075,7 +1112,7 @@ static void load_page(unsigned id,bool remember,NavKind mode,int target){
  if(script_trial==22){VERIFY(parser_pending);printf("BLOCK|EXPECTED-PAUSE\n");}
  printf("PARSER|LOCAL-AFTER-UA-CSS\n");
 #ifdef LADYBIRD_MOBILE_WINDOW
- doc.navigable()->set_viewport_size({360.f,content_height()});
+ doc.navigable()->set_viewport_size({360.f,page_content_height()});
 #else
  doc.navigable()->set_viewport_size({696,346});
 #endif
@@ -1143,7 +1180,7 @@ static void install_https(StringView html,URL::URL const& url
  if(!parser_pending)collect_inline_css(doc);
  if(NativePage::failure){auto error=NativePage::failure;show_page_error(url,error);return;}
 #ifdef LADYBIRD_MOBILE_WINDOW
- doc.navigable()->set_viewport_size({360.f,content_height()});
+ doc.navigable()->set_viewport_size({360.f,page_content_height()});
 #else
  doc.navigable()->set_viewport_size({696,346});
 #endif
@@ -1564,7 +1601,7 @@ void input(unsigned kind,int a,int b,int flags){
    if(x<81){forward();return;}
    if(x<130){reload();return;}
    if(x>=309){stop_loading();return;}
-   mobile_keyboard_dismissed=false;address_redraw_pending=false;address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");request_redraw();return;
+   mobile_keyboard_dismissed=false;address_redraw_pending=true;address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");return;
   }
   address_focused=select_all=false;mouse_down_href={};mouse_down_element=nullptr;mouse_control_click_dispatched=false;if(y>=mobile_toolbar_height){auto cx=x,cy=y-mobile_toolbar_height,page_y=cy+scroll_y;dispatch_pointer_down(cx,cy,page_y);}
   Web::DOM::Element* control_target=nullptr;for(auto const& hit:controls){bool matches=page_hit_contains(x,y-mobile_toolbar_height+scroll_y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed);if(hit.id=="position-fixed-button"sv)printf("BROWSER|FIXED-HIT|phase=down|x=%.1f|client_y=%.1f|page_y=%.1f|scroll=%.1f|fixed=%u|match=%u\n",x,y-mobile_toolbar_height,y-mobile_toolbar_height+scroll_y,scroll_y,hit.viewport_fixed,matches);if(matches)control_target=hit.target.ptr();}if(control_target){if(is<Web::HTML::HTMLInputElement>(*control_target)||is<Web::HTML::HTMLTextAreaElement>(*control_target))mobile_keyboard_dismissed=false;press_control(*control_target);return;}
@@ -1655,13 +1692,14 @@ void input(unsigned kind,int a,int b,int flags){
  else if(a==108 || a==109)scroll_y=min(maximum_scroll,scroll_y+(a==109?220:35));
  else if(a==102)scroll_y=0;else if(a==107)scroll_y=maximum_scroll;else return;
  cancel_scroll_restore();
- synchronize_upstream_viewport_scroll(scroll_y);update_pointer_boundary_after_scroll();printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();
+ synchronize_upstream_viewport_scroll(scroll_y);update_pointer_boundary_after_scroll();printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);
+ input_scroll_redraw_pending=true;request_redraw();
 }
 #ifdef LADYBIRD_MOBILE_WINDOW
 extern "C" void native_browser_set_system_visibility(unsigned);
 extern "C" void native_browser_mobile_active(unsigned active){
  native_browser_set_system_visibility(active);
- if(!active){NativeHTTPS::cancel_all();return;}
+ if(!active){mobile_painted_height=0;NativeHTTPS::cancel_all();return;}
  mobile_keyboard_dismissed=false;
  // Lock scrubs the shared frame and session heap. Repainting here would keep
  // the mobile input dispatcher inside a synchronous layout/paint pass before
@@ -1669,10 +1707,26 @@ extern "C" void native_browser_mobile_active(unsigned active){
  // frame perform the restored-surface paint instead.
  if(active_document)mobile_rendering_update_pending=true;
 }
+static void resize_mobile_page()
+{
+ if(!active_document || mobile_page_height==mobile_height)
+  return;
+ mobile_page_height=mobile_height;
+ active_document->navigable()->set_viewport_size({360.f,page_content_height()});
+ active_document->set_needs_media_query_evaluation();
+ active_document->invalidate_style(Web::DOM::StyleInvalidationReason::NavigableSetViewportSize);
+ mobile_rendering_update_pending=true;
+ request_redraw();
+}
 extern "C" void native_browser_mobile_resize(unsigned height){
  if(height<240||height>720||height==(unsigned)mobile_height)return;
  mobile_height=height;
- if(active_document){active_document->navigable()->set_viewport_size({360.f,content_height()});active_document->set_needs_media_query_evaluation();active_document->invalidate_style(Web::DOM::StyleInvalidationReason::NavigableSetViewportSize);mobile_rendering_update_pending=true;request_redraw();}
+ // The address keyboard belongs to browser chrome. Crop the page behind it
+ // without invalidating document styles, viewport units or media queries.
+ if(address_focused || mobile_page_height==height)
+  address_redraw_pending=true;
+ else
+  resize_mobile_page();
 }
 extern "C" unsigned native_browser_mobile_keyboard_visible(void){
  bool wants_keyboard=address_focused;
@@ -1717,7 +1771,7 @@ extern "C" void native_browser_mobile_text(unsigned value){
  input(3,code,1,shifted?1:0);input(3,code,0,shifted?1:0);
 }
 extern "C" void native_browser_mobile_clear(void){
- if(address_focused){address_text[0]=0;select_all=false;request_redraw();return;}
+ if(address_focused){address_text[0]=0;select_all=false;address_redraw_pending=true;return;}
  if(active_document&&active_document->active_element()){
   input(3,30,1,2);input(3,30,0,2);input(3,14,1,0);input(3,14,0,0);
  }
@@ -1879,11 +1933,36 @@ extern "C" void native_browser_pump(){
  if(scrolled)NativePaint::request_redraw(101);
  if(trace_pump)printf("BROWSER|PUMP-END|sequence=%u|pending=%u|layout=%u\n",pump_sequence,NativeHTTPS::pending()?1u:0u,NativePaint::active_document->layout_is_up_to_date()?1u:0u);
 }
+#ifdef LADYBIRD_MOBILE_WINDOW
+extern "C" void native_browser_flush_mobile_toolbar()
+{
+ using namespace NativePaint;
+ if(address_redraw_pending && mobile_painted_height>=mobile_height){
+    address_redraw_pending=false;
+    render_mobile_toolbar();
+ }
+}
+#endif
+
 extern "C" void native_browser_frame(){
  using namespace NativePaint;
  if (!active_document)
     return;
 
+#ifdef LADYBIRD_MOBILE_WINDOW
+ // A focused webpage control may take ownership of an already-open keyboard.
+ if(!address_focused && native_browser_mobile_keyboard_visible())
+    resize_mobile_page();
+ native_browser_flush_mobile_toolbar();
+#endif
+ // Present the scroll against the current page before running loading tasks.
+ if(input_scroll_redraw_pending && resources_loading){
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+    if(active_document->layout_is_up_to_date() && active_document->url().scheme()!="about"sv)
+        NativeLayout::record_page_display_list(*active_document);
+#endif
+    render(100,scroll_y);
+ }
  auto previous_capture = capture_count;
  auto due = layout_frame_due(MonotonicTime::now());
  bool page_requested_frame = due && NativeWindow::consume_frame_request();

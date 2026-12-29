@@ -112,6 +112,7 @@ static void mobile_debug_hex(uint32_t value){
 }
 extern void native_browser_mobile_active(unsigned);
 extern void native_browser_mobile_resize(unsigned);
+extern void native_browser_flush_mobile_toolbar(void);
 extern void native_browser_mobile_text(unsigned);
 extern void native_browser_mobile_clear(void);
 extern void native_browser_mobile_dismiss_keyboard(void);
@@ -177,6 +178,7 @@ static void mobile_input_poll(void) {
  }
  __atomic_store_n(queue+3,mobile_input_tail,__ATOMIC_RELEASE);
  mobile_publish_state();
+ if(mobile_active)native_browser_flush_mobile_toolbar();
 }
 static bool mobile_input_pending(void) {
  uint32_t *queue=(void*)mobile_browser_input;
@@ -882,7 +884,7 @@ void paint_rgba_repeated(float x,float y,float w,float h,uint32_t const* image,u
  }
 }
 void paint_begin(void){struct paint_frame* f=(void*)paint_frame;uint32_t rev=__atomic_load_n(&f->revision,__ATOMIC_RELAXED);__atomic_store_n(&f->revision,rev+1,__ATOMIC_RELEASE);f->width=PAINT_WIDTH;f->height=PAINT_HEIGHT;f->stride=PAINT_WIDTH*4;paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);}
-unsigned paint_end(void){
+static unsigned finish_paint(unsigned mobile_rows){
  struct paint_frame* f=(void*)paint_frame;uint32_t rev=__atomic_load_n(&f->revision,__ATOMIC_RELAXED);
  __atomic_store_n(&f->revision,rev+1,__ATOMIC_RELEASE);
 #ifdef LADYBIRD_DESKTOP_WINDOW
@@ -910,14 +912,24 @@ unsigned paint_end(void){
 #endif
 #ifdef LADYBIRD_MOBILE_WINDOW
  if(!mobile_active)return rev+1;
- if(!ladybird_publish_mobile_rgb888((const struct ladybird_mobile_argb_frame*)f,sizeof(*f),
-       (struct ladybird_mobile_rgb_frame*)mobile_browser_frame,0x800000u,mobile_height*3u))return rev+1;
+ if(!ladybird_publish_mobile_rgb888_rows((const struct ladybird_mobile_argb_frame*)f,sizeof(*f),
+       (struct ladybird_mobile_rgb_frame*)mobile_browser_frame,0x800000u,mobile_height*3u,mobile_rows))return rev+1;
  static unsigned mobile_publish_probe_logs;
  if(mobile_publish_probe_logs++<8){struct ladybird_mobile_rgb_frame const* output=(const struct ladybird_mobile_rgb_frame*)mobile_browser_frame;unsigned const probes[][2]={{108,330},{612,330},{63,510},{357,510}};microkit_dbg_puts("PAINT|MOBILE-PUBLISH-PROBE");for(unsigned i=0;i<4;++i){unsigned x=probes[i][0],y=probes[i][1];size_t pixel=(size_t)y*output->width+x;microkit_dbg_puts("|");mobile_debug_hex(x);microkit_dbg_puts(",");mobile_debug_hex(y);microkit_dbg_puts("=");mobile_debug_hex((uint32_t)output->pixels[pixel*3]<<16|(uint32_t)output->pixels[pixel*3+1]<<8|output->pixels[pixel*3+2]);}microkit_dbg_puts("\n");}
  mobile_publish_state();microkit_notify(0);
 #endif
  return rev+1;
 }
+unsigned paint_end(void){
+#ifdef LADYBIRD_MOBILE_WINDOW
+ return finish_paint(mobile_height*3u);
+#else
+ return finish_paint(0);
+#endif
+}
+#ifdef LADYBIRD_MOBILE_WINDOW
+unsigned paint_end_mobile_toolbar(unsigned rows){return finish_paint(rows);}
+#endif
 uint64_t paint_hash(void){uint64_t hash=1469598103934665603ULL;for(unsigned i=0;i<PAINT_WIDTH*PAINT_HEIGHT;++i){hash^=pixels()[i];hash*=1099511628211ULL;}return hash;}
 unsigned paint_present(void){
 #ifdef LADYBIRD_DESKTOP_WINDOW
