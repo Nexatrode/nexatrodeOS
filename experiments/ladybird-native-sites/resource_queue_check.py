@@ -51,6 +51,12 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker):
     until(lambda: marker("SITE|IDLE|pending=0", trace()[start:]), 90)
     print("PASS 96 KiB classic script, 128 KiB module, 256 KiB dependency, and recovery from oversized import", flush=True)
 
+    start = len(trace())
+    address("/queue-tree.html")
+    for check in ("queue-tree-walker", "queue-node-iterator"):
+        until(lambda: marker(f"|{check}|ok=1", trace()[start:]), 90)
+    print("PASS DOM walkers filter nodes, traverse in both directions, and stay within their root", flush=True)
+
     for mode in ("stop", "replace"):
         offset = checkpoint()
         start = len(trace())

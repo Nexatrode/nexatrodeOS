@@ -49,12 +49,18 @@ Scope and non-claims:
   charges the budget before decoding and parsing source, including failed
   parses. Both reusable UTM VMs executed a 96 KiB classic script, a 128 KiB
   module and a 256 KiB dependency, rejected a dependency one byte over the
-  limit, and imported another module afterward. Desktop MDN now downloads
-  and begins executing the 75,755-byte dependency,
-  and all 23 recorded script and stylesheet transfers completed. The
-  dependency reaches a missing `Document.createTreeWalker` binding at
-  runtime. Some SVGs still fail to decode, and the profile still limits
-  how many script elements it admits per document.
+  limit, and imported another module afterward. Some SVGs still fail to
+  decode, and the profile still limits how many script elements it admits
+  per document.
+- Both reusable UTM VMs passed upstream `Document.createTreeWalker` and
+  `Document.createNodeIterator` checks in the encrypted-storage browser
+  profile. The fixture covers node-type masks, callback functions and
+  objects, filtering and pruning, and traversal in both directions. The
+  MDN Worker page now gets past the missing traversal binding on both
+  profiles and aborts when JavaScript reaches the unimplemented
+  `Unicode::current_time_zone()`.
+  The next compatibility step is to supply the guest timezone to LibJS and
+  verify date handling with the existing native clock service.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

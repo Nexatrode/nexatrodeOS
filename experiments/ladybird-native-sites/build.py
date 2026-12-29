@@ -967,6 +967,7 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
   # SVGElement is already emitted by the existing MediaRuleIntrinsics unit.
   # Defining it again here would duplicate its prototype factory at link time.
   names += ('SVGAnimatedInteger','SVGAnimatedLength','SVGAnimatedNumberList','SVGAnimatedRect','SVGAnimatedTransformList','SVGTransform','SVGTransformList','SVGClipPathElement','SVGImageElement','SVGTextContentElement','SVGTextPositioningElement','SVGTextElement','SVGTextPathElement','SVGDescElement','SVGLength','SVGNumber','SVGNumberList','SVGTitleElement','SVGUseElement','SVGGraphicsElement','SVGGeometryElement','SVGSVGElement','SVGPathElement','SVGDefsElement','SVGGradientElement','SVGLinearGradientElement','SVGStopElement')
+ names+=('NodeFilter','NodeIterator','TreeWalker')
  for name in names:
   found=re.findall(r'template<>\nWEB_API void Intrinsics::create_web_prototype_and_constructor<'+name+r'Prototype>\(JS::Realm& realm\)\n\{.*?^\}',text,re.M|re.S);assert len(found)==1;blocks+=[found[0]]
  inherited_names=set(re.findall(r'\b([A-Za-z0-9]+)(?:Prototype|Constructor)\b','\n'.join(blocks))) - set(names)
@@ -1049,6 +1050,9 @@ bool reserve_external_source(Web::DOM::Document const& document, size_t size)
  script_text=script_text.replace(script_include,script_include+'\n#include <LibWeb/Bindings/XMLSerializer.h>',1)
  script_text=script_text.replace(script_include,script_include+'\n#include <LibWeb/Bindings/PageTransitionEvent.h>',1)
  script_text=script_text.replace(script_include,script_include+'\n#include <LibWeb/Bindings/WheelEvent.h>',1)
+ for name in ('NodeFilter','NodeIterator','TreeWalker'):
+  script_text=script_text.replace(script_include,script_include+'\n#include <LibWeb/Bindings/'+name+'.h>',1)
+  script_text=script_text.replace(script_marker,'doc.realm().global_object().define_intrinsic_accessor("'+name+'"_utf16_fly_string,JS::Attribute::Configurable,[](auto& realm)->JS::Value{return &Bindings::ensure_web_constructor<Bindings::'+name+'Prototype>(realm,"'+name+'"_fly_string);});\n'+script_marker,1)
  script_text=script_text.replace(script_marker,'NativeModules::install(doc);\n'+script_marker,1)
  script_text=script_text.replace(script_marker,'doc.realm().global_object().define_intrinsic_accessor("WheelEvent"_utf16_fly_string,JS::Attribute::Configurable,[](auto& realm)->JS::Value{return &Bindings::ensure_web_constructor<Bindings::WheelEventPrototype>(realm,"WheelEvent"_fly_string);});\n'+script_marker,1)
  script_text=script_text.replace(script_marker,'doc.realm().global_object().define_intrinsic_accessor("HTMLTemplateElement"_utf16_fly_string,JS::Attribute::Configurable,[](auto& realm)->JS::Value{return &Bindings::ensure_web_constructor<Bindings::HTMLTemplateElementPrototype>(realm,"HTMLTemplateElement"_fly_string);});\ndoc.realm().global_object().define_intrinsic_accessor("DocumentFragment"_utf16_fly_string,JS::Attribute::Configurable,[](auto& realm)->JS::Value{return &Bindings::ensure_web_constructor<Bindings::DocumentFragmentPrototype>(realm,"DocumentFragment"_fly_string);});\n'+script_marker,1)
@@ -2084,7 +2088,8 @@ bool is_exposed(InterfaceName name, JS::Realm& realm)
  if os.getenv('LADYBIRD_CLASS_COLLECTION_CANDIDATE'):
   jobs += [('HTMLEmbedElement',STAGE/'source/Libraries/LibWeb/HTML/HTMLEmbedElement.cpp')]
  site_bindings=('Window','HTMLLinkElement','StyleSheetList','HTMLScriptElement','HTMLTemplateElement','HTMLDocument','XMLDocument','DOMParser','XMLSerializer','CDATASection','ProcessingInstruction','ShadowRoot','ErrorEvent','Document','Element','Attr','NamedNodeMap','HTMLImageElement','HTMLPictureElement','HTMLSourceElement','MutationObserver','MutationRecord','ResizeObserver','ResizeObserverEntry','ResizeObserverSize','IntersectionObserver','IntersectionObserverEntry')
- site_bindings += ('HTMLInputElement',)
+ site_bindings += ('HTMLInputElement','NodeFilter','NodeIterator','TreeWalker')
+ jobs += [(f'DOM_{name}',STAGE/'source/Libraries/LibWeb/DOM'/f'{name}.cpp') for name in ('NodeFilter','TreeWalker')]
  if not FETCH_API_ENABLED:site_bindings += ('AbortSignal','AbortController')
  jobs += [('binding_'+n,STAGE/'generated/LibWeb/Bindings'/(n+'.cpp')) for n in site_bindings]
  # Inline SVG needs its generated interface-prototype chain. Without these

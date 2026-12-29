@@ -291,7 +291,7 @@ def enable_native_inner_html_bindings():
  generator=importlib.util.module_from_spec(spec);spec.loader.exec_module(generator)
  generator.STAGE=STAGE;generator.PROFILES=interfaces
  generator.main()
-def enable_native_document_visibility_bindings():
+def enable_native_document_bindings():
  profile_path=STAGE/'binding-profile.json'
  profile=json.loads(profile_path.read_text())
  interfaces=profile['interfaces']
@@ -300,6 +300,11 @@ def enable_native_document_visibility_bindings():
   if declaration not in document:document+=' '+declaration
  for declaration in ('[CEReactions] undefined write((TrustedHTML or Utf16DOMString)... text);','[CEReactions] undefined writeln((TrustedHTML or Utf16DOMString)... text);'):
   if declaration not in document:document+=' '+declaration
+ upstream_document=(STAGE/'source/Libraries/LibWeb/DOM/Document.idl').read_text()
+ for name in ('createTreeWalker','createNodeIterator'):
+  declarations=re.findall(r'^\s*(\[NewObject\] \w+ '+name+r'\([^\n]+\);)$',upstream_document,re.M)
+  assert len(declarations)==1,name
+  if declarations[0] not in document:document+=' '+declarations[0]
  interfaces['DOM/Document']=document
  profile_path.write_text(json.dumps(profile,indent=2)+'\n')
  spec=importlib.util.spec_from_file_location('ladybird_layout_visibility_bindings_generator',ROOT/'experiments/ladybird-native-layout/generate.py')
@@ -1124,7 +1129,7 @@ WEB_SET_PROTOTYPE_FOR_INTERFACE(Window);'''
  from form_navigation_profile import prepare as prepare_form_navigation
  prepare_form_navigation(STAGE)
  enable_native_element_geometry_bindings()
- enable_native_document_visibility_bindings()
+ enable_native_document_bindings()
  enable_native_mutation_observer_bindings()
  enable_native_resize_observer_bindings()
  for name in ('assets','idl','licenses'):sync_tree(BASE/name,STAGE/name)

@@ -1559,6 +1559,43 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ content['/queue-tree.html'] = ('text/html', b'''
+<!doctype html><title>DOM traversal</title>
+<div id="root"><section id="skip"><span id="first">one</span></section>
+<section id="reject"><span id="pruned">two</span></section><span id="last">three</span></div>
+<p id="outside">outside</p>
+<script>
+const root = document.getElementById('root');
+const first = document.getElementById('first');
+const last = document.getElementById('last');
+const filter = {
+    acceptNode(node) {
+        if (node.id === 'skip') return NodeFilter.FILTER_SKIP;
+        if (node.id === 'reject') return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+    }
+};
+const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+const structureOK = walker instanceof TreeWalker && walker.root === root &&
+    walker.currentNode === root && walker.whatToShow === NodeFilter.SHOW_ELEMENT;
+const walkOK = walker.nextNode() === first && walker.nextNode() === last &&
+    walker.nextNode() === null && walker.previousNode() === first;
+walker.currentNode = root;
+const relativeOK = walker.firstChild() === first && walker.parentNode() === root &&
+    walker.lastChild() === last && walker.parentNode() === root;
+const text = document.createTreeWalker(root, NodeFilter.SHOW_TEXT,
+    node => node.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP);
+const textOK = text.nextNode().data === 'one' && text.nextNode().data === 'two' &&
+    text.nextNode().data === 'three' && text.nextNode() === null;
+const iterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT, filter);
+const ids = [];
+for (let node; (node = iterator.nextNode());) ids.push(node.id);
+const iteratorOK = iterator instanceof NodeIterator && iterator.root === root &&
+    ids.join(',') === 'root,first,pruned,last' && iterator.previousNode() === last;
+__httpsCheck('queue-tree-walker', structureOK && walkOK && relativeOK && textOK);
+__httpsCheck('queue-node-iterator', iteratorOK);
+</script>
+''')
  content['/queue-pseudo.html'] = ('text/html', b'''
 <!doctype html><title>Pseudo-element selectors</title>
 <link rel="stylesheet" href="/queue-pseudo.css">
