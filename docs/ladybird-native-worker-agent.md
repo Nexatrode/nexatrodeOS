@@ -130,6 +130,13 @@ checks after a cold restart into the locked screen and a passphrase unlock.
 The mobile run also verified worker memory clearing, recovery of encrypted
 localStorage and persistent cookies, and eviction of session cookies.
 
+The follow-up recovery runs reused the existing disposable desktop and mobile
+UTM VMs with their enrolled test disks. On desktop, stopping and starting UTM
+restored the locked screen. After passphrase unlock, dynamic imports, pool
+reuse, timers and Fetch passed again. Mobile repeated the full worker suite
+after a cold restart and checked that writable pages for both worker domains
+were cleared at lock and before unlocking the restarted VM.
+
 The worker-enabled profile assigns the page and each dedicated worker a separate
 TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock
