@@ -722,10 +722,11 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
 #endif
  VERIFY(https_document || navigation_transition || navigation_job || navigation_starting || NativeHTTPS::pending() || (active_document && (!active_document->layout_is_up_to_date() || active_document->url().serialize()=="about:blank"sv)) || (active_document && NativeHTML::pending(*active_document)) || (boxes>3 && glyphs>40));
 }
-static void text(float x,float baseline,float size,StringView utf8,uint32_t c){
+static void text(float x,float baseline,float size,StringView utf8,uint32_t c,Optional<float> right_edge={}){
  // FontPlugin accepts points; this host decoration requests CSS pixel sizes.
  auto font=Web::Platform::FontPlugin::the().default_font(size*.75f);auto string=Utf16String::from_utf8(utf8);
  auto run=Gfx::shape_text({},0,string.utf16_view(),*font,Gfx::GlyphRun::TextType::Ltr);
+ if(right_edge.has_value())x=min(x,*right_edge-run->width());
  size_t font_data_size=0;auto* font_data=NativeDocument::font_data_for_typeface(font->typeface(),font_data_size);
  for(auto const& g:run->glyphs())paint_glyph(x+g.position.x(),baseline+g.position.y()+font->pixel_metrics().ascent,font->pixel_size(),g.glyph_id,c,raster_font_style(*font),font_data,static_cast<uint32_t>(font_data_size));
 }
@@ -865,8 +866,17 @@ static uint64_t render(unsigned phase,float scroll){
  text(4,22,10,"Back"sv,can_back()?0xffe6f4fa:0xff9aabb9);
  text(43,22,10,"Fwd"sv,can_forward()?0xffe6f4fa:0xff9aabb9);
  text(82,22,10,"Reload"sv,0xffe6f4fa);
- paint_rect(132,7,171,31,address_focused?0xff38b8c9:0xff385569);
- text(138,26,9,StringView{address_text,__builtin_strlen(address_text)},0xfff4f9fc);
+ constexpr int address_left=132,address_top=7,address_width=171,address_height=31,address_padding=6;
+ constexpr int address_text_left=address_left+address_padding;
+ constexpr int address_text_right=address_left+address_width-address_padding;
+ paint_rect(address_left,address_top,address_width,address_height,address_focused?0xff38b8c9:0xff385569);
+ paint_clip(address_text_left*PAINT_SCALE,address_top*PAINT_SCALE,
+     (address_text_right-address_text_left)*PAINT_SCALE,address_height*PAINT_SCALE);
+ // The keyboard edits at the end of the URL. Keep that end in view while typing.
+ Optional<float> editing_right_edge;
+ if(address_focused&&!select_all)editing_right_edge=address_text_right;
+ text(address_text_left,26,9,StringView{address_text,__builtin_strlen(address_text)},0xfff4f9fc,editing_right_edge);
+ paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);
  text(316,22,10,"Stop"sv,0xffe6f4fa);
  paint_rect(0,40,360,1,0xff275165);
  float oy=mobile_toolbar_height;
@@ -1255,7 +1265,10 @@ static void stop_loading(){cancel_scroll_restore();pending_kind=NavKind::None;pe
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
  upstream_navigation_pending=false;
 #endif
- resources_loading=false;++navigation_request;navigation_job=0;NativeHTTPS::cancel_all();status_text="Stopped - current page kept";printf("NHTTPS|STOPPED\n");render(100,scroll_y);}
+ resources_loading=false;++navigation_request;navigation_job=0;NativeHTTPS::cancel_all();
+ address_focused=select_all=address_redraw_pending=false;
+ __builtin_strcpy(address_text,https_document?committed_url:page_url(page_id));
+ status_text="Stopped - current page kept";printf("NHTTPS|STOPPED\n");render(100,scroll_y);}
 static void reload(){auto entry=history.current();if(!entry)return;char location[2048];__builtin_strcpy(location,retry_url[0]?retry_url:entry->url);auto mode=retry_kind==NavKind::Traverse&&history.get(retry_target)?NavKind::Traverse:!__builtin_strcmp(location,entry->url)?NavKind::Replace:NavKind::Push;open_location(location,mode,retry_target);}
 static bool adopt_committed_document(){
  auto committed=NativeWindow::current_document();
