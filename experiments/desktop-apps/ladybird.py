@@ -79,7 +79,7 @@ def build(root, out, stage, *, storage=False, workers=False):
         shutil.copyfile(stage / 'ladybird_desktop.elf', out / 'ladybird_web.elf')
     require_initialized_setvar_symbols(out / 'ladybird_web.elf', (
         'paint_frame', 'browser_window_frame', 'browser_input_queue',
-        'desktop_display_mode', 'https_upload', 'image_decode_slot', 'native_gc_pool_size'))
+        'desktop_display_mode', 'https_upload', 'image_decode_slot', 'native_gc_pool_size', 'native_heap_size'))
     if workers:
         require_initialized_setvar_symbols(out / 'ladybird_web.elf', (
             'paint_frame', 'browser_window_frame', 'browser_input_queue',
@@ -108,7 +108,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
         ('browser_frame', 0x400000, 0x200000),
         ('browser_input', 4096, 4096),
         ('ladybird_frame', 0x800000, 0x200000),
-        ('browser_heap', 0x4000000, 0x200000),
+        ('browser_heap', 0x8000000, 0x200000),
         ('browser_gc_pool', 0x4000000, 0x200000),
         ('browser_vm_stack', 0x800000, 0x200000),
         ('browser_https_heap', 0x1000000, 0x200000),
@@ -124,7 +124,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
     for name, address, perms, symbol in (
         ('ladybird_frame', 0x50000000, 'rw', 'paint_frame'),
         ('browser_frame', 0x60000000, 'rw', 'browser_window_frame'),
-        ('browser_heap', 0x64000000, 'rw', 'native_heap'),
+        ('browser_heap', 0x80000000, 'rw', 'native_heap'),
         ('browser_gc_pool', 0x68000000, 'rw', 'native_gc_pool'),
         ('browser_vm_stack', 0x6c000000, 'rw', 'native_vm_stack'),
         ('browser_input', 0x70000000, 'rw', 'browser_input_queue'),
@@ -135,6 +135,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
     ):
         mapping(frontend, name, address, perms, symbol)
     frontend.find("map[@mr='browser_gc_pool']").set('setvar_size', 'native_gc_pool_size')
+    frontend.find("map[@mr='browser_heap']").set('setvar_size', 'native_heap_size')
 
     decoder = domain('image_decoder', 'image_decoder.elf', 108, 3000, 0x4000)
     mapping(decoder, 'image_decode_slot', 0x52000000, 'rw', 'image_decode_slot')

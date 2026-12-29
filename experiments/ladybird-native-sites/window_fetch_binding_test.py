@@ -37,7 +37,7 @@ class WindowFetchBindingTest(unittest.TestCase):
         page = fixture["/large-rule-sheet.html"][1]
         oversized = fixture["/rule-limit.html"][1]
         self.assertIn("author_rule_visits = 512", limits)
-        self.assertIn("if(!NativeCSSLimits::admits_rules(visited,1))", css)
+        self.assertIn("if(!NativeCSSLimits::admits_rules(visited,1,rule_limit))", css)
         self.assertEqual(css.count("size_t visited=0;"), 1)
         self.assertIn("large-css-rule-sheet", page.decode())
         self.assertGreater(page.count(b"color:#123456"), 300)

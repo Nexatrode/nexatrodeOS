@@ -74,7 +74,7 @@ def adapt_stylesheet(source):
 
 static bool native_css_text_allowed(StringView text)
 {
-    return NativeCSSLimits::admits_inline_stylesheet_text(0, text.length())
+    return text.length() <= NativeCSSLimits::constructed_stylesheet_bytes
         && !NativeGrid::contains_oversized_repeat(text.characters_without_null_termination(), text.length());
 }''', 1)
     return '#include "css_limits.h"\n#include "grid_limits.h"\n#include <LibWeb/WebIDL/QuotaExceededError.h>\n' + source

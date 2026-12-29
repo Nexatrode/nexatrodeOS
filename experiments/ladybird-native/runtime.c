@@ -11,22 +11,23 @@
 #include <pthread.h>
 #include <string.h>
 uintptr_t native_heap, native_gc_pool;
+// Unified browser builds set this from the same region that supplies the
+// heap address. Older standalone profiles retain their original defaults.
+#if defined(LADYBIRD_DESKTOP_WINDOW) || defined(LADYBIRD_MOBILE_WINDOW)
+uintptr_t native_heap_size = 0x4000000u;
+#else
+uintptr_t native_heap_size = 0x2000000u;
+#endif
 // Older isolated profiles map 32 MiB. The browser composer supplies the
 // actual mapped size alongside the base address.
 uintptr_t native_gc_pool_size = 0x2000000u;
 static size_t used;
-#if defined(LADYBIRD_DESKTOP_WINDOW) || defined(LADYBIRD_MOBILE_WINDOW)
-// Both windowed profiles map a private 64 MiB browser heap.
-#define NATIVE_HEAP_BYTES 0x4000000u
-#else
-#define NATIVE_HEAP_BYTES 0x2000000u
-#endif
 uint64_t native_us(void) {
     uint64_t ticks,hz;__asm__ volatile("mrs %0,cntpct_el0":"=r"(ticks));
     __asm__ volatile("mrs %0,cntfrq_el0":"=r"(hz));return ticks/hz*1000000+(ticks%hz)*1000000/hz;
 }
 void *sbrk(ptrdiff_t n) {
-    if(n<0||(size_t)n>NATIVE_HEAP_BYTES-used){errno=ENOMEM;return(void*)-1;}
+    if(n<0||used>native_heap_size||(size_t)n>native_heap_size-used){errno=ENOMEM;return(void*)-1;}
     void*p=(void*)(native_heap+used);used+=(size_t)n;return p;
 }
 static int put(char c, FILE*f){(void)f;microkit_dbg_putc(c);return 0;}
@@ -50,10 +51,13 @@ int isatty(int fd){return fd==1||fd==2;}
 int sched_yield(void){microkit_dbg_puts("LADYBIRD|FAIL|unsupported-thread-wait\n");abort();}
 pthread_t pthread_self(void){return 1;}
 int pthread_getname_np(pthread_t t,char*b,size_t n){if(t!=1||n<6)return ERANGE;memcpy(b,"probe",6);return 0;}
-static _Alignas(16384) unsigned char weak_pages[1024*1024];
-static size_t weak_used;
 void* mmap(void*addr,size_t n,int prot,int flags,int fd,off_t off){
     if(addr||n!=16384||prot!=(PROT_READ|PROT_WRITE)||flags!=(MAP_ANONYMOUS|MAP_PRIVATE)||fd!=-1||off){errno=ENOTSUP;return MAP_FAILED;}
-    if(n>sizeof(weak_pages)-weak_used){errno=ENOMEM;return MAP_FAILED;}
-    void*p=weak_pages+weak_used;weak_used+=n;return p;
+    // LibGC keeps its weak blocks for the lifetime of the heap and reuses
+    // their slots after sweeping. Charge the blocks to the same bounded
+    // private heap as other allocations, with the alignment LibGC requires.
+    void* block=aligned_alloc(n,n);
+    if(!block){errno=ENOMEM;return MAP_FAILED;}
+    memset(block,0,n);
+    return block;
 }

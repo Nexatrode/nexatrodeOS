@@ -138,9 +138,12 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
     Vector<CSS::MatchingRule> matches;
     size_t sheet_index=0;
     auto& document=element.element().document();
+    auto rule_limit = document.url().scheme() == "https"sv
+        ? NativeCSSLimits::html_document_rule_visits
+        : NativeCSSLimits::author_rule_visits;
     auto collect_matching_rules=[&](auto&& self,CSS::CSSRuleList& rules,CSS::CSSStyleSheet& selected,size_t& rule_index,size_t& visited,unsigned media_depth)->void {
         for(size_t i=0;i<rules.length();++i) {
-            if(!NativeCSSLimits::admits_rules(visited,1)){NativePage::fail("Too many CSS rules for this browser profile");return;}
+            if(!NativeCSSLimits::admits_rules(visited,1,rule_limit)){NativePage::fail("Too many CSS rules for this browser profile");return;}
             ++visited;
             auto current_rule_index=rule_index++;
             auto* raw=rules.item(i);

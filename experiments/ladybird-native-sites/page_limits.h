@@ -19,6 +19,22 @@ constexpr size_t text_bytes=bytes;
 inline bool admit_text(size_t current,size_t incoming){
  return incoming<=text_node_code_units && current<=text_bytes && incoming<=text_bytes-current;
 }
+constexpr size_t attribute_value_bytes = 32 * 1024;
+inline constexpr bool admits_attribute_value(size_t current, size_t incoming)
+{
+ return incoming <= attribute_value_bytes && current <= bytes && incoming <= bytes - current;
+}
+// HTML script elements can hold executable source or data such as JSON.
+// Allow larger source strings while retaining the shared document byte limit.
+constexpr size_t inline_script_bytes = 64 * 1024;
+constexpr size_t document_inline_script_bytes = 128 * 1024;
+inline constexpr bool admits_inline_script_text(size_t element_bytes, size_t document_script_bytes, size_t incoming)
+{
+ return element_bytes <= inline_script_bytes
+     && incoming <= inline_script_bytes - element_bytes
+     && document_script_bytes <= document_inline_script_bytes
+     && incoming <= document_inline_script_bytes - document_script_bytes;
+}
 inline bool intersects_vertical_viewport(float glyph_top,float glyph_height,float scroll_top,float viewport_height,bool viewport_fixed){
  auto top=viewport_fixed?0.f:scroll_top;
  return glyph_height>0.f&&viewport_height>0.f&&glyph_top+glyph_height>top&&glyph_top<top+viewport_height;

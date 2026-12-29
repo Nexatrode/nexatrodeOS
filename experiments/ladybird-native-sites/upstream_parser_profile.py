@@ -54,7 +54,13 @@ def prepare(stage: Path, root: Path, here: Path) -> None:
     replace_once(
         """        if (result == RustFfiHtmlParserRunResult::Ok)
             break;""",
-        """        if (result == RustFfiHtmlParserRunResult::Ok)
+        """        // A native text insertion may reject the final chunk while
+        // the Rust parser is already preparing to hand back a pending script.
+        if (NativePage::failure) {
+            m_stop_parsing = true;
+            break;
+        }
+        if (result == RustFfiHtmlParserRunResult::Ok)
             break;
         // The native admission profile returns a recoverable result at the
         // token boundary; never throw or longjmp across the Rust callback.
@@ -90,13 +96,27 @@ def prepare(stage: Path, root: Path, here: Path) -> None:
     parser = parser.replace("ffi_string(", "NativeParser::string(").replace("ffi_fly_string(", "NativeParser::identifier(")
     replace_once(
         "auto data = Utf16String::from_utf8(NativeParser::string(data_ptr, data_len));",
-        """// Raw stylesheet text is parsed by CSS and does not use the ordinary text shaping budget.
-    auto source = is<HTMLStyleElement>(parent_node) ? NativeParser::stylesheet_text(data_ptr, data_len) : NativeParser::string(data_ptr, data_len);
+        """// Script and stylesheet source have their own admission limits.
+    AK::String source;
+    if (auto* script = as_if<HTMLScriptElement>(parent_node))
+        source = NativeParser::inline_script_text(*script, data_ptr, data_len);
+    else if (is<HTMLStyleElement>(parent_node))
+        source = NativeParser::stylesheet_text(data_ptr, data_len);
+    else
+        source = NativeParser::string(data_ptr, data_len);
     if (NativePage::failure)
         return;
     auto data = Utf16String::from_utf8(source);""",
     )
     for old, new in (
+        (
+            "dom_element.append_attribute(local_name, NativeParser::string(value_ptr, value_len));",
+            "dom_element.append_attribute(local_name, NativeParser::attribute_value(local_name, value_ptr, value_len));",
+        ),
+        (
+            "token_attribute.value = NativeParser::string(attribute.value_ptr, attribute.value_len);",
+            "token_attribute.value = NativeParser::attribute_value(token_attribute.local_name, attribute.value_ptr, attribute.value_len);",
+        ),
         (
             "auto document_type = html_parser.document().realm().create<DOM::DocumentType>(html_parser.document());",
             "NativeParser::created();\n    auto document_type = html_parser.document().realm().create<DOM::DocumentType>(html_parser.document());",
@@ -509,5 +529,10 @@ if (m_parser)
     header = (root / "experiments/ladybird-native-blocking-scripts/parser_host.h").read_text()
     declaration = "AK::String string(u8 const*,size_t);"
     assert header.count(declaration) == 1
-    (stage / "parser_host.h").write_text(header.replace(declaration, declaration + "\nAK::String stylesheet_text(u8 const*,size_t);"))
+    (stage / "parser_host.h").write_text(header.replace(
+        declaration,
+        declaration + "\nAK::String stylesheet_text(u8 const*,size_t);"
+        "\nAK::String attribute_value(AK::FlyString const&, u8 const*, size_t);"
+        "\nAK::String inline_script_text(Web::HTML::HTMLScriptElement&, u8 const*, size_t);",
+    ))
     (stage / "profile/ParserBoundary.cpp").write_text((here / "upstream_parser_bridge.cpp").read_text())

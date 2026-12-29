@@ -1877,10 +1877,25 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
   +extract_upstream_function(font_face_text,'bool font_format_is_supported(FlyString const& name)')+'\n'
   +extract_upstream_function(font_face_text,'bool font_tech_is_supported(FontTech font_tech)')+'\n'
   +extract_upstream_function(font_face_text,'bool font_tech_is_supported(FlyString const& name)')+'\n}\n')
+ descriptors_source=STAGE/'profile/NativeCSSDescriptors.cpp'
+ descriptors_text=(STAGE/'source/Libraries/LibWeb/CSS/CSSDescriptors.cpp').read_text()
+ descriptor_default='    return descriptor_initial_value(m_at_rule_id, descriptor_name_and_id.id());'
+ assert descriptors_text.count(descriptor_default)==1
+ # These optional descriptors default to CSS keywords. Use their native
+ # values directly because the profile does not parse both defaults.
+ descriptors_source.write_text('#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>\n'
+  +descriptors_text.replace(descriptor_default,'''    if (m_at_rule_id == AtRuleID::FontFace) {
+        if (descriptor_name_and_id.id() == DescriptorID::FontNamedInstance)
+            return KeywordStyleValue::create(Keyword::Auto);
+        if (descriptor_name_and_id.id() == DescriptorID::FontLanguageOverride)
+            return KeywordStyleValue::create(Keyword::Normal);
+    }
+
+'''+descriptor_default,1))
  jobs += [('NativeFontFaceFormatSupport',face_support),
           ('NativeGfxFontSupport',STAGE/'source/Libraries/LibGfx/Font/FontSupport.cpp'),
           ('CSSFontFaceDescriptorsImplementation',STAGE/'source/Libraries/LibWeb/CSS/CSSFontFaceDescriptors.cpp'),
-          ('CSSDescriptorsImplementation',STAGE/'source/Libraries/LibWeb/CSS/CSSDescriptors.cpp'),
+          ('CSSDescriptorsImplementation',descriptors_source),
           ('CSSDescriptorImplementation',STAGE/'source/Libraries/LibWeb/CSS/Descriptor.cpp'),
           ('ParsedFontFaceImplementation',STAGE/'source/Libraries/LibWeb/CSS/ParsedFontFace.cpp'),
           ('CSSFontFeatureValuesMapImplementation',STAGE/'source/Libraries/LibWeb/CSS/CSSFontFeatureValuesMap.cpp'),

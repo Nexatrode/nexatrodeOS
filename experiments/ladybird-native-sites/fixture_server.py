@@ -2028,7 +2028,7 @@ __httpsCheck('queue-{mode}-issued', true);
 <h1>Resource queue recovered</h1>
 <script>__httpsCheck('queue-{mode}-result', true);</script>
 '''.encode())
- style_padding=b'/*'+b'x'*8200+b'*/'
+ style_padding=b'/*'+b'x'*32760+b'*/'
  content['/large-inline-stylesheets.html']=('text/html',b'<!doctype html><title>Inline stylesheet test</title>'
   + (b'<style>'+style_padding+b'#target { display: block; width: 180px; }</style>')*5
   + b'''<div id="target">Inline stylesheets loaded</div><script>
@@ -2040,7 +2040,7 @@ window.addEventListener('load', () => {
 });
 </script>''')
  content['/inline-stylesheets-quota.html']=('text/html',b'<!doctype html><title>Stylesheet quota</title>'
-  + (b'<style>'+style_padding+b'</style>')*8
+  + (b'<style>'+style_padding+b'</style>')*7
   + b"<script>__httpsCheck('stylesheet-after-quota', false)</script>")
  content['/deep-limit.html']=('text/html',b'<html><body>'+b'<div>'*80+b'x'+b'</div>'*80+b'</body></html>')
  content['/attribute-limit.html']=('text/html',b'<html><body><p '+b' '.join(b'a'+str(i).encode()+b"='v'" for i in range(65))+b'>attributes</p></body></html>')
@@ -2147,7 +2147,7 @@ __httpsCheck('grid-subgrid-track-geometry',ok,String([a.x,a.width,b.x,b.width]))
  __httpsCheck('selector-lists', rect.width === 130 && rect.height === 40 &&
      element.matches(':is(.absent, .match)') && element.matches(':where(.match)'));
 });</script>''')
- content['/rule-limit.html']=('text/html',b'<html><head><style>'+b'p{color:red}'*513+b'</style></head><body><p>rules</p></body></html>')
+ content['/rule-limit.html']=('text/html',b'<html><head><style>'+b'p{color:red}'*1537+b'</style></head><body><p>rules</p></body></html>')
  large_rule_css=[f'#unused-rule-{i}{{color:#123456}}'.encode() for i in range(300)]
  # Exercise the aggregate author rule budget across normal-sized style nodes.
  large_rule_styles=b''.join(b'<style>'+b''.join(large_rule_css[i:i+50])+b'</style>' for i in range(0,len(large_rule_css),50))

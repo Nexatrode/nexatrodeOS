@@ -75,6 +75,9 @@ def validate(path, directory, browser=False, ladybird=False, browser_storage=Fal
         expected=({'browser_frame','browser_heap','browser_gc_pool','browser_vm_stack','browser_input','browser_request','browser_response','ladybird_frame','image_decode_slot'} if ladybird else {'browser_frame','browser_heap','browser_input','browser_request','browser_response'})
         if ladybird:
             expected.add('https_upload')
+            heap = system.find("memory_region[@name='browser_heap']")
+            assert int(heap.get('size'), 0) == 0x8000000
+            assert domains[frontend].find("map[@mr='browser_heap']").get('setvar_size') == 'native_heap_size'
             gc_pool = system.find("memory_region[@name='browser_gc_pool']")
             assert int(gc_pool.get('size'), 0) == 0x4000000
             assert domains[frontend].find("map[@mr='browser_gc_pool']").get('setvar_size') == 'native_gc_pool_size'

@@ -6,11 +6,13 @@
 #include "css_limits.h"
 #include "page_limits.h"
 #include "scripts.h"
+#include <AK/HashMap.h>
 #include <AK/Vector.h>
 #include <AK/TemporaryChange.h>
 #include <LibJS/Script.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Infra/CharacterTypes.h>
@@ -25,11 +27,17 @@ public:
  GC::Ptr<DOM::Document> document;
  GC::Ptr<HTML::HTMLParser> parser;
  size_t nodes=1,bytes=0,inline_css_bytes=0;
+ size_t inline_script_bytes = 0;
+ HashMap<GC::Ref<HTML::HTMLScriptElement>, size_t> script_bytes_by_element;
  unsigned scripts=0;
  bool terminal=false;
  Function<void(char const*)> completion;
 private:
- void visit_edges(Visitor& v)override{Base::visit_edges(v);v.visit(document);v.visit(parser);}
+ void visit_edges(Visitor& v)override{
+  Base::visit_edges(v);v.visit(document);v.visit(parser);
+  for (auto const& entry : script_bytes_by_element)
+   v.visit(entry.key);
+ }
 };
 GC_DEFINE_ALLOCATOR(State);
 Vector<GC::Root<State>> sessions;
@@ -75,6 +83,21 @@ AK::String string(u8 const* p,size_t n){
  }
  state().bytes+=n;return MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));
 }
+AK::String attribute_value(AK::FlyString const& name, u8 const* source, size_t size)
+{
+ // Keep the existing bound for inline declarations and other attributes
+ // that can directly supply rendered content. Custom element properties
+ // and data attributes can carry structured data instead of text runs.
+ if (name != "props"_fly_string && !name.bytes_as_string_view().starts_with("data-"sv))
+  return string(source, size);
+ auto& parser = state();
+ if ((size && !source) || !PageLimits::admits_attribute_value(parser.bytes, size)) {
+  NativePage::fail("HTML attribute value exceeds the native page limit");
+  return {};
+ }
+ parser.bytes += size;
+ return MUST(AK::String::from_utf8({ reinterpret_cast<char const*>(source), size }));
+}
 AK::String stylesheet_text(u8 const* p,size_t n){
  auto& parser=state();
  if(!NativeCSSLimits::admits_inline_stylesheet_text(parser.inline_css_bytes,n)){
@@ -88,6 +111,24 @@ AK::String stylesheet_text(u8 const* p,size_t n){
  parser.inline_css_bytes+=n;
  parser.bytes+=n;
  return MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));
+}
+AK::String inline_script_text(Web::HTML::HTMLScriptElement& element, u8 const* source, size_t size)
+{
+ auto& parser = state();
+ auto key = GC::Ref { element };
+ auto element_bytes = parser.script_bytes_by_element.get(key).value_or(0);
+ if (!PageLimits::admits_inline_script_text(element_bytes, parser.inline_script_bytes, size)) {
+  NativePage::fail("Inline script exceeds the native page limit");
+  return {};
+ }
+ if ((size && !source) || parser.bytes > PageLimits::bytes || size > PageLimits::bytes - parser.bytes) {
+  NativePage::fail("HTML text exceeds the native page limit");
+  return {};
+ }
+ parser.script_bytes_by_element.set(key, element_bytes + size);
+ parser.inline_script_bytes += size;
+ parser.bytes += size;
+ return MUST(AK::String::from_utf8({ reinterpret_cast<char const*>(source), size }));
 }
 AK::FlyString identifier(u8 const* p,size_t n){
  auto value=string(p,n);if(n&&value.is_empty())value=MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));return AK::FlyString(value);
@@ -137,6 +178,8 @@ void finish(Web::HTML::HTMLParser& parser){
  auto done=move(s->completion);remove(*s);
  if(error)printf("PARSER|UPSTREAM|error|detached\n");else printf("PARSER|UPSTREAM|eof|retained-until-load\n");
  printf("BLOCK|EOF|nodes=%zu|bytes=%zu|scripts=%u|sessions=%zu\n",s->nodes,s->bytes,s->scripts,sessions.size());
+ if (s->inline_script_bytes)
+  printf("PARSER|INLINE-SCRIPTS|elements=%zu|bytes=%zu\n", s->script_bytes_by_element.size(), s->inline_script_bytes);
  auto scripts_active=NativeScripts::active(*doc);
  printf("PARSER|FINISH-CALLBACK|registered=%u|active=%u|error=%u\n",done?1u:0u,scripts_active?1u:0u,error?1u:0u);
  if(!error&&done&&scripts_active){printf("PARSER|SCRIPTS-FINISHED|enter\n");NativeScripts::parser_finished(*doc);printf("PARSER|SCRIPTS-FINISHED|return\n");}

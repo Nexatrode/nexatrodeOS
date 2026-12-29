@@ -15,4 +15,6 @@ int main()
     assert(!admits_rules(512, 1));
     assert(!admits_rules(513, 0));
     assert(!admits_rules(1, static_cast<size_t>(-1)));
+    assert(admits_rules(0, 1133, NativeCSSLimits::html_document_rule_visits));
+    assert(!admits_rules(NativeCSSLimits::html_document_rule_visits, 1, NativeCSSLimits::html_document_rule_visits));
 }

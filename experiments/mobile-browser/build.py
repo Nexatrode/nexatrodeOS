@@ -301,7 +301,7 @@ def main():
             shutil.copyfile(ladybird_stage/'ladybird_mobile.elf',out/'browser.elf');shutil.copyfile(ladybird_stage/'https-worker-mobile.elf',out/'https-worker.elf')
         require_initialized_setvar_symbols(out/'browser.elf',(
             'paint_frame','mobile_browser_frame','mobile_browser_input',
-            'mobile_browser_state','https_upload','image_decode_slot','native_gc_pool_size'))
+            'mobile_browser_state','https_upload','image_decode_slot','native_gc_pool_size','native_heap_size'))
         if a.ladybird_workers:
             require_initialized_setvar_symbols(out/'browser.elf',('browser_worker_agent_page','browser_worker_agent_page_2'))
             require_initialized_setvar_symbols(out/'browser-worker.elf',('browser_worker_agent_page','https_upload','native_gc_pool_size'))
@@ -331,7 +331,7 @@ def main():
     # browser state page. This lets the disposable UTM lifecycle test tell a
     # UI-side activation miss from a renderer that received but failed to
     # consume the activation after OS unlock.
-    browser_regions=[('mobile_browser_frame',0x800000),('browser_heap',0x4000000),('browser_https_heap',0x1000000),('mobile_browser_input',4096),('browser_request',4096),('browser_response',0x205000),('browser_tcp_io',4096),('wallet_tcp_io',4096),('https_upload',0x4000)]
+    browser_regions=[('mobile_browser_frame',0x800000),('browser_heap',0x8000000 if a.ladybird else 0x4000000),('browser_https_heap',0x1000000),('mobile_browser_input',4096),('browser_request',4096),('browser_response',0x205000),('browser_tcp_io',4096),('wallet_tcp_io',4096),('https_upload',0x4000)]
     if a.ladybird:browser_regions.append(('image_decode_slot',0x200000))
     if a.ladybird:browser_regions += [('ladybird_frame',0xa00000),('browser_gc_pool',0x4000000),('browser_vm_stack',0x800000)]
     for name,size in browser_regions:region(name,size,**({'page_size':'0x200000'} if size%0x200000==0 else {}))
@@ -342,7 +342,7 @@ def main():
             break
     browser=ET.SubElement(system,'protection_domain',name='native_browser',priority='96',budget='2000',period='10000',stack_size='0x100000');ET.SubElement(browser,'program_image',path='browser.elf')
     if a.ladybird:
-        browser_maps=[('ladybird_frame',0x60000000,'rw','paint_frame'),('mobile_browser_frame',0x61000000,'rw','mobile_browser_frame'),('browser_heap',0x64000000,'rw','native_heap'),('browser_gc_pool',0x68000000,'rw','native_gc_pool'),('browser_vm_stack',0x70000000,'rw','native_vm_stack'),('mobile_browser_input',0x71000000,'rw','mobile_browser_input'),('browser_request',0x72000000,'rw','https_request'),('browser_response',0x73000000,'r','https_response'),('mobile_browser_state',0x74000000,'rw','mobile_browser_state'),('https_upload',0x75000000,'rw','https_upload'),('image_decode_slot',0x77000000,'rw','image_decode_slot')]
+        browser_maps=[('ladybird_frame',0x60000000,'rw','paint_frame'),('mobile_browser_frame',0x61000000,'rw','mobile_browser_frame'),('browser_heap',0x80000000,'rw','native_heap'),('browser_gc_pool',0x68000000,'rw','native_gc_pool'),('browser_vm_stack',0x70000000,'rw','native_vm_stack'),('mobile_browser_input',0x71000000,'rw','mobile_browser_input'),('browser_request',0x72000000,'rw','https_request'),('browser_response',0x73000000,'r','https_response'),('mobile_browser_state',0x74000000,'rw','mobile_browser_state'),('https_upload',0x75000000,'rw','https_upload'),('image_decode_slot',0x77000000,'rw','image_decode_slot')]
     else:
         browser_maps=[('mobile_browser_frame',0x60000000,'rw','browser_frame'),('browser_heap',0x64000000,'rw','browser_heap'),('mobile_browser_input',0x70000000,'rw','input_handoff'),('browser_request',0x71000000,'rw','https_request'),('browser_response',0x72000000,'r','https_response'),('mobile_browser_state',0x73000000,'rw','mobile_state'),('https_upload',0x74000000,'rw','https_upload')]
     for name,va,perms,symbol in browser_maps:
@@ -352,6 +352,7 @@ def main():
         mapping(browser,name,va,perms,symbol,cached=name!='mobile_browser_state')
     if a.ladybird:
         browser.find("map[@mr='browser_gc_pool']").set('setvar_size','native_gc_pool_size')
+        browser.find("map[@mr='browser_heap']").set('setvar_size','native_heap_size')
     worker=ET.SubElement(system,'protection_domain',name='browser_https',priority='101',budget='2000',period='10000',stack_size='0x40000');ET.SubElement(worker,'program_image',path='https-worker.elf')
     for name,va,perms,symbol in [('browser_https_heap',0x64000000,'rw','https_heap'),('browser_request',0x68000000,'r','https_request'),('browser_response',0x69000000,'rw','https_response'),('browser_tcp_io',0x70000000,'rw','haskell_tcp_page'),('rtc',0x71000000,'r','https_rtc'),('https_upload',0x72000000,'r','https_upload')]:mapping(worker,name,va,perms,symbol,cached=name!='rtc')
     if a.ladybird:
@@ -503,10 +504,11 @@ def validate(system,observe=False,ladybird=False,browser_storage=False,ladybird_
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.validate(system)
     if ladybird:
         regions={m.get('name'):int(m.get('size'),0) for m in system.findall('memory_region')}
-        assert regions['browser_heap']==0x4000000 and regions['browser_gc_pool']==0x4000000 and regions['image_decode_slot']==0x200000
+        assert regions['browser_heap']==0x8000000 and regions['browser_gc_pool']==0x4000000 and regions['image_decode_slot']==0x200000
+        assert maps('native_browser')['browser_heap'].get('setvar_size')=='native_heap_size'
         assert maps('native_browser')['browser_gc_pool'].get('setvar_size')=='native_gc_pool_size'
         assert {name:int(item.get('vaddr'),0) for name,item in maps('native_browser').items() if name in ('browser_heap','browser_gc_pool','browser_vm_stack','mobile_browser_input','browser_request','browser_response','mobile_browser_state','https_upload')}=={
-            'browser_heap':0x64000000,'browser_gc_pool':0x68000000,'browser_vm_stack':0x70000000,
+            'browser_heap':0x80000000,'browser_gc_pool':0x68000000,'browser_vm_stack':0x70000000,
             'mobile_browser_input':0x71000000,'browser_request':0x72000000,'browser_response':0x73000000,
             'mobile_browser_state':0x74000000,'https_upload':0x75000000}
         assert maps('native_browser')['image_decode_slot'].get('vaddr')=='0x77000000'
