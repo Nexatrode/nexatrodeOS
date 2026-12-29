@@ -144,6 +144,14 @@ start. Mobile repeated the full worker suite after restart, checked the writable
 pages of both worker domains at lock and before unlock, and confirmed that
 persistent browser storage recovered while the session cookie was evicted.
 
+The larger-page, table and selector build (`215706d3`) also passed the
+worker recovery suite on the same disposable VMs. Both passed classic and
+module workers, load-failure recovery, concurrent HTTPS and cancellation
+of an outgoing worker during navigation. After a locked power cycle,
+desktop repeated message round trips, dynamic imports, slot reuse, timers
+and Fetch. Mobile repeated the full suite and directly verified that both
+worker domains' writable pages were zero at lock and before unlock.
+
 The worker-enabled profile assigns the page and each dedicated worker a separate
 TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock
