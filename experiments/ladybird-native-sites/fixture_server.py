@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 """Loopback-only controlled content. No host directory browsing or system trust edits."""
-import base64,contextlib,hashlib,http.server,importlib.util,json,os,socket,ssl,subprocess,threading,time
+import base64,contextlib,datetime,hashlib,http.server,importlib.util,json,os,socket,ssl,subprocess,threading,time
 from pathlib import Path
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parents[1]
+timezone_spec=importlib.util.spec_from_file_location('ladybird_fixture_timezone',HERE/'time_zone_profile.py')
+timezone_profile=importlib.util.module_from_spec(timezone_spec)
+timezone_spec.loader.exec_module(timezone_profile)
 def prepare(stage):
  def run(cmd,log):
   with open(log,'w') as out:subprocess.run(list(map(str,cmd)),stdout=out,stderr=subprocess.STDOUT,check=True)
@@ -1559,6 +1562,34 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ zone_name, zone = timezone_profile.configured_timezone()
+ dates = [datetime.datetime(2026, month, 15, 12, tzinfo=datetime.timezone.utc).astimezone(zone)
+          for month in (1, 7)]
+ # Include local-to-UTC construction and parse, the same native offset
+ # lookup exercised by libraries that construct dates without a UTC suffix.
+ cases = [(int(date.timestamp()) * 1000, date.month - 1, date.day, date.hour, date.minute,
+           -int(date.utcoffset().total_seconds()) // 60, date.strftime('%Y-%m-%dT%H:%M:00'))
+          for date in dates]
+ content['/queue-timezone.html'] = ('text/html', f'''
+<!doctype html><title>Native Date timezone</title><script>
+const zone = {json.dumps(zone_name)};
+const cases = {json.dumps(cases)};
+const dateParts = cases.every(([epoch, month, day, hour, minute, offset]) => {{
+    const date = new Date(epoch);
+    return date.getFullYear() === 2026 && date.getMonth() === month &&
+        date.getDate() === day && date.getHours() === hour && date.getMinutes() === minute &&
+        date.getTimezoneOffset() === offset &&
+        date.toTimeString().includes('(' + zone + ')');
+}});
+const localConstruction = cases.every(([epoch, month, day, hour, minute, offset, stamp]) => {{
+    return new Date(2026, month, day, hour, minute).getTime() === epoch && Date.parse(stamp) === epoch;
+}});
+const clock = Date.now();
+__httpsCheck('queue-timezone-date', dateParts);
+__httpsCheck('queue-timezone-local', localConstruction);
+__httpsCheck('queue-timezone-clock', clock > Date.UTC(2025, 0, 1) && clock < Date.UTC(2106, 0, 1));
+</script>
+'''.encode())
  content['/queue-tree.html'] = ('text/html', b'''
 <!doctype html><title>DOM traversal</title>
 <div id="root"><section id="skip"><span id="first">one</span></section>

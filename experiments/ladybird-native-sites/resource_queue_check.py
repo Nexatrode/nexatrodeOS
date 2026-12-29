@@ -57,6 +57,12 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker):
         until(lambda: marker(f"|{check}|ok=1", trace()[start:]), 90)
     print("PASS DOM walkers filter nodes, traverse in both directions, and stay within their root", flush=True)
 
+    start = len(trace())
+    address("/queue-timezone.html")
+    for check in ("queue-timezone-date", "queue-timezone-local", "queue-timezone-clock"):
+        until(lambda: marker(f"|{check}|ok=1", trace()[start:]), 90)
+    print("PASS native Date timezone offsets, local date construction and RTC time", flush=True)
+
     for mode in ("stop", "replace"):
         offset = checkpoint()
         start = len(trace())

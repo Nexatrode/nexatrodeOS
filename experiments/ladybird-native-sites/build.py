@@ -19,6 +19,7 @@ from css_import_profile import adapt as adapt_css_import_depth
 from font_computer_profile import adapt as adapt_native_web_fonts
 from pending_response_instrumentation import instrument_pending_response
 from intersection_observer_profile import prepare as prepare_intersection_observer
+import time_zone_profile
 TOOLCHAIN_MANIFESTS=(STAGE/'build.json',BASE/'build.json')
 CLANG=str(manifest_tool_from(TOOLCHAIN_MANIFESTS,'clang'))
 OBJCOPY=str(Path(CLANG).with_name('llvm-objcopy'))
@@ -195,6 +196,16 @@ def main():
   assert NATIVE_XML_ARCHIVE.is_file(), 'run experiments/ladybird-native-xml/prepare.py and build.py first'
   flags += ['-I',str(NATIVE_XML_BUILD),'-I',str(NATIVE_XML_SOURCE/'include')]
  flags += base_flags
+ timezone_table=ROOT/'experiments/slint-notes/timezone_table.py'
+ timezone_data=time_zone_profile.prepare(STAGE,timezone_table)
+ timezone_denial_base=LAYOUT/'profile/unsupported.o'
+ timezone_denials=STAGE/'profile/NativeTimeZoneDenials.S'
+ timezone_denials.write_text(time_zone_profile.filter_denials(timezone_denial_base.with_suffix('.S').read_text()))
+ timezone_denials_object=STAGE/'NativeTimeZoneDenials.o'
+ subprocess.run([CLANG,'--target=aarch64-none-elf','-c',str(timezone_denials),'-o',str(timezone_denials_object)],check=True)
+ timezone_date_prototype=STAGE/'profile/NativeDatePrototype.cpp'
+ upstream_date_prototype=STAGE/'source/Libraries/LibJS/Runtime/DatePrototype.cpp'
+ timezone_date_prototype.write_text(time_zone_profile.date_prototype(upstream_date_prototype.read_text()))
  def cpp(name,source):
   target=STAGE/(name+'.o')
   compile_selection=set(a.only) if a.only else None
@@ -2755,6 +2766,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  ]
  jobs += [('WebAssemblyBinding_'+name,generated_wasm/(name+'.cpp'))
           for name in ('WebAssembly','Global','Instance','Memory','Module','Table')]
+ jobs += [('NativeTimeZone',HERE/'native_timezone.cpp'),('NativeDatePrototype',timezone_date_prototype)]
  jobs=unique_jobs(jobs)
  # Keep the exhaustive upstream/adapter conformance probe for libweb_probe.elf,
  # but do not run that test suite in the interactive browser service's Microkit
@@ -3112,6 +3124,8 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  desktop_painter=json.loads((STAGE/'painter.command.json').read_text());desktop_painter[0]=CLANG+'++';desktop_painter.insert(1,'-DLADYBIRD_DESKTOP_WINDOW');desktop_painter.insert(1,'-DNATIVE_BROWSER_RUNTIME=1');desktop_painter[desktop_painter.index('-o')+1]=str(STAGE/'desktop_painter.o');subprocess.run(desktop_painter,check=True)
  mobile_painter=json.loads((STAGE/'painter.command.json').read_text());mobile_painter[0]=CLANG+'++';mobile_painter.insert(1,'-DLADYBIRD_MOBILE_WINDOW');mobile_painter.insert(1,'-DNATIVE_BROWSER_RUNTIME=1');mobile_painter[mobile_painter.index('-o')+1]=str(STAGE/'mobile_painter.o');subprocess.run(mobile_painter,check=True)
  replace[str(BASE/'raster.o')]=str(STAGE/'raster.o')
+ replace[str(timezone_denial_base)]=str(timezone_denials_object)
+ replace[str(ROOT/'build/ladybird-native-vm/cpp-objects/LibJS_Runtime_DatePrototype.cpp.o')]=byname['NativeDatePrototype']
  assert all(link.count(n)==1 for n in replace),{n:link.count(n) for n in replace}
  replace[str(BASE/'FixtureAssets.o')]=str(asset_object)
  rust_archive=str(STAGE/'rust-target/aarch64-nexatrode/release/liblibjs_rust.a')
@@ -3285,12 +3299,24 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  standalone_runtime=str(ROOT/'build/ladybird-native-vm/vm_runtime.c.o')
  desktop_link=link.copy();desktop_link=[str(STAGE/'desktop_raster.o') if x==str(STAGE/'raster.o') else str(STAGE/'desktop_painter.o') if x==str(STAGE/'painter.o') else str(byname['BrowserRuntimeProbe']) if x==str(byname['Probe']) else x for x in desktop_link]
  desktop_link[desktop_link.index(standalone_runtime)]=str(window_runtime)
+ wall_clocks={}
+ for platform in ('desktop','mobile'):
+  target=STAGE/f'{platform}_wall_clock.o'
+  clock_args=[CLANG,'--target=aarch64-none-elf','-mcpu=cortex-a53','-O2',
+              '-D_GNU_SOURCE',f'-DLADYBIRD_{platform.upper()}_WINDOW',
+              '-ffreestanding','-fno-stack-protector','-I',str(board/'include'),
+              '-I',str(ROOT/'build/netsurf-native/sysroot/include'),
+              '-c',str(HERE/'browser_wall_clock.c'),'-o',str(target)]
+  subprocess.run(clock_args,check=True)
+  wall_clocks[platform]=['--wrap=clock_gettime','--wrap=gettimeofday',str(target)]
+ desktop_link.extend(wall_clocks['desktop'])
  desktop_link[desktop_link.index('-o')+1]=str(STAGE/'ladybird_desktop.elf')
  (STAGE/'desktop-link-command.json').write_text(json.dumps(desktop_link,indent=2)+'\n')
  with (STAGE/'desktop-link.log').open('w') as log:r=subprocess.run(desktop_link,stdout=log,stderr=subprocess.STDOUT)
  if r.returncode:raise RuntimeError((STAGE/'desktop-link.log').read_text()[-14000:])
  mobile_link=link.copy();mobile_link=[str(STAGE/'mobile_raster.o') if x==str(STAGE/'raster.o') else str(STAGE/'mobile_painter.o') if x==str(STAGE/'painter.o') else str(byname['UpstreamWindowAnimationFramesMobile']) if x==str(byname['UpstreamWindowAnimationFrames']) else str(byname['BrowserRuntimeProbe']) if x==str(byname['Probe']) else x for x in mobile_link]
  mobile_link[mobile_link.index(standalone_runtime)]=str(window_runtime)
+ mobile_link.extend(wall_clocks['mobile'])
  mobile_link[mobile_link.index('-o')+1]=str(STAGE/'ladybird_mobile.elf')
  (STAGE/'mobile-link-command.json').write_text(json.dumps(mobile_link,indent=2)+'\n')
  with (STAGE/'mobile-link.log').open('w') as log:r=subprocess.run(mobile_link,stdout=log,stderr=subprocess.STDOUT)
@@ -3312,6 +3338,11 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  stage_manifest.setdefault('artifacts',{})['image_decoder.elf']=hashlib.sha256((STAGE/'image_decoder.elf').read_bytes()).hexdigest()
  stage_manifest.setdefault('inputs',{})[str(IMAGE_STAGE/'build.json')]=hashlib.sha256((IMAGE_STAGE/'build.json').read_bytes()).hexdigest()
  stage_manifest['inputs'][str(decoder_source)]=expected_decoder
+ for path in (timezone_table,timezone_data,timezone_denials,timezone_denials_object,
+              timezone_date_prototype,Path(byname['NativeDatePrototype']),Path(byname['NativeTimeZone']),
+              *(Path(args[-1]) for args in wall_clocks.values())):
+  stage_manifest['inputs'][str(path)]=hashlib.sha256(path.read_bytes()).hexdigest()
+ stage_manifest['port_sources'][str(timezone_table)]=hashlib.sha256(timezone_table.read_bytes()).hexdigest()
  (STAGE/'build.json').write_text(json.dumps(stage_manifest,indent=2)+'\n')
  tick_stage=ROOT/'build/ladybird-native-window';tick_manifest=json.loads((tick_stage/'build.json').read_text());ticker=tick_stage/'ticker.elf'
  assert hashlib.sha256(ticker.read_bytes()).hexdigest()==tick_manifest['artifacts']['ticker.elf']

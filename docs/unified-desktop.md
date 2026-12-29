@@ -55,12 +55,19 @@ Scope and non-claims:
 - Both reusable UTM VMs passed upstream `Document.createTreeWalker` and
   `Document.createNodeIterator` checks in the encrypted-storage browser
   profile. The fixture covers node-type masks, callback functions and
-  objects, filtering and pruning, and traversal in both directions. The
-  MDN Worker page now gets past the missing traversal binding on both
-  profiles and aborts when JavaScript reaches the unimplemented
-  `Unicode::current_time_zone()`.
-  The next compatibility step is to supply the guest timezone to LibJS and
-  verify date handling with the existing native clock service.
+  objects, filtering and pruning, and traversal in both directions.
+- Windowed LibJS reads UTC from the browser's protected clock channel and
+  uses the guest image's configured IANA timezone for local dates. The
+  image embeds the configured zone and UTC, with offset transitions for
+  the range of the UTM real-time clock (1970–2106). Local dates outside
+  this range use the nearest endpoint offset. `Date` uses the IANA name
+  in its display string. Full `Intl` locale and timezone formatting is
+  still pending. Both reusable UTM guests passed winter and summer
+  offsets, local `Date` construction and parsing, and `Date.now()`.
+  The MDN Worker article reached browser idle on both profiles. An MDN
+  script still reports that `navigator` is missing. The next compatibility
+  step is to expose the upstream Window `Navigator` binding with the native
+  browser's supported capabilities.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU
