@@ -2,6 +2,8 @@
 #include "broker.h"
 #include "policy.h"
 #include "fixture_config.h"
+#include "linked_resource_limits.h"
+#include <AK/TemporaryChange.h>
 #include <AK/Vector.h>
 #include <AK/StringBuilder.h>
 #include <LibGC/Root.h>
@@ -42,6 +44,7 @@ private:
 GC_DEFINE_ALLOCATOR(Job);
 static Vector<GC::Root<Job>> queue;
 static GC::Root<Job> active;
+static bool canceling_all;
 static unsigned serial,tickets;
 static Optional<URL::URL> delivering_url;
 static void wipe_request_body(Job& job,bool wipe_shared=false){
@@ -71,6 +74,14 @@ Optional<URL::URL> response_url(){return delivering_url;}
 bool allowed(URL::URL const& u){auto s=u.serialize().to_byte_string();return HTTPSPolicy::allowed(s.characters(),HTTPS_GOOD_PORT,HTTPS_BAD_PORT,HTTPS_CORS_PORT);}
 bool same_origin(URL::URL const& a,URL::URL const& b){auto x=a.serialize().to_byte_string(),y=b.serialize().to_byte_string();return HTTPSPolicy::same_origin(x.characters(),y.characters());}
 unsigned pending(){return queue.size()+(active?1:0);}
+static bool can_queue_resource()
+{
+#ifdef NATIVE_WORKER_BROKER
+ return !canceling_all && pending()<NativeResourceLimits::worker_requests;
+#else
+ return !canceling_all && pending()<NativeResourceLimits::browser_requests;
+#endif
+}
 static void send(unsigned command,Job* job=nullptr){
  auto* r=reinterpret_cast<Request*>(https_request);auto seq=++serial;VERIFY(seq);
  r->magic=magic;r->command=command;r->length=0;r->body_length=0;r->reserved=0;
@@ -93,7 +104,7 @@ static void finish(bool success){
 unsigned fetch(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin,StringView method,ByteString headers,ReadonlyBytes request_body){
  auto keep=GC::make_root(callback);
  auto serialized=url.serialize().to_byte_string();auto origin_length=origin.has_value()?origin->length():0;
- if(!allowed(url)||cap>MAX_RESPONSE_BYTES||pending()>=16||request_body.size()>16384||serialized.length()+origin_length+method.length()+headers.length()+2>2047){auto h=HTTP::HeaderList::create();callback->function()(false,url,*h,{},0);return 0;}
+ if(!allowed(url)||cap>MAX_RESPONSE_BYTES||!can_queue_resource()||request_body.size()>16384||serialized.length()+origin_length+method.length()+headers.length()+2>2047){auto h=HTTP::HeaderList::create();callback->function()(false,url,*h,{},0);return 0;}
  auto id=++tickets;VERIFY(id);queue.append(GC::make_root(callback->heap().allocate<Job>(id,move(url),cap,callback,move(origin),method,move(headers),request_body)));return id;
 }
 #ifdef NATIVE_WORKER_BROKER
@@ -141,8 +152,9 @@ bool worker_has_ready_work()
 unsigned fetch(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin){return fetch(move(url),cap,callback,move(origin),"GET"sv,{});}
 unsigned fetch_navigation(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin,StringView method,ByteString headers,ReadonlyBytes request_body){
  auto keep=GC::make_root(callback);auto serialized=url.serialize().to_byte_string();auto origin_length=origin.has_value()?origin->length():0;
- if(!allowed(url)||cap>MAX_RESPONSE_BYTES||pending()>=16||request_body.size()>16384||serialized.length()+origin_length+method.length()+headers.length()+2>2047){auto h=HTTP::HeaderList::create();callback->function()(false,url,*h,{},0);return 0;}
- auto id=++tickets;VERIFY(id);queue.append(GC::make_root(callback->heap().allocate<Job>(id,move(url),cap,callback,move(origin),method,move(headers),request_body,true)));return id;
+ // Navigation has a reserved slot and is dispatched before waiting assets.
+ if(!allowed(url)||cap>MAX_RESPONSE_BYTES||canceling_all||pending()>NativeResourceLimits::browser_requests||request_body.size()>16384||serialized.length()+origin_length+method.length()+headers.length()+2>2047){auto h=HTTP::HeaderList::create();callback->function()(false,url,*h,{},0);return 0;}
+ auto id=++tickets;VERIFY(id);queue.prepend(GC::make_root(callback->heap().allocate<Job>(id,move(url),cap,callback,move(origin),method,move(headers),request_body,true)));return id;
 }
 void cancel(unsigned ticket){
  if(!ticket)return;
@@ -150,6 +162,7 @@ void cancel(unsigned ticket){
  for(size_t i=0;i<queue.size();++i)if(queue[i]->id==ticket){auto job=queue[i];queue.remove(i);wipe_request_body(*job);printf("NHTTPS|CANCEL|queued|ticket=%u\n",ticket);job->done->function()(false,job->url,*job->headers,{},0);return;}
 }
 void cancel_all(){
+ TemporaryChange guard(canceling_all,true);
  // Retire engine sessions first; balancing failure callbacks then cannot execute
  // active content from the retired document. Detach queue before reentrancy.
  auto canceled=move(queue);queue={};auto current=active;active=nullptr;
@@ -199,7 +212,9 @@ void poll(){
   job->status=r->status;job->length=r->body_len;job->snapshot=true;
  }
  auto remaining=job->length-job->body.size();auto n=min(size_t(16384),remaining);
- MUST(job->body.try_append(ReadonlyBytes{r->body+job->body.size(),n}));
+ if(job->body.try_append(ReadonlyBytes{r->body+job->body.size(),n}).is_error()){
+  printf("NHTTPS|ERROR|response allocation failed\n");finish(false);return;
+ }
  if(job->body.size()==job->length)finish(true);
 }
 }

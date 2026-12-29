@@ -259,6 +259,18 @@ def worker_fixture_passed(stage, offset, path):
                    for row in log if row.endswith(b"\n"))
 
 
+def verify_browser_resource_queue(monitor, trace_path, stage, life, viewport, app_count):
+    from resource_queue_check import exercise_resource_queue
+
+    open_browser(monitor, viewport, app_count)
+    browser = make_driver(monitor, trace_path, stage, 1, life)
+    exercise_resource_queue(
+        stage, browser.address, lambda: browser.keys(["esc"]), browser.output,
+        lambda check, seconds: life.until(check, timeout=seconds, awake=True),
+        serial_marker,
+    )
+
+
 def verify_worker_module_requests(stage, offset):
     with (stage / "requests.jsonl").open("rb") as log:
         log.seek(offset)

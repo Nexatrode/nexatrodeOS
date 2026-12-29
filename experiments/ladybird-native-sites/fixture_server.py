@@ -550,6 +550,13 @@ def worker_fixture_redirect(path, other_port):
  if path=='/native-worker-dynamic/cross-redirect.js':return f'https://10.0.2.2:{other_port}/native-worker-dynamic/denied.js'
  return None
 
+def hold_resource_queue_fixture(path, releases):
+    for mode, release in releases.items():
+        if path == f'/queue-{mode}-held.txt':
+            release.wait(90)
+        elif path == f'/queue-{mode}-result.html':
+            release.set()
+
 def routes(port=443,cors_port=443):
  assets=ROOT/'build/ladybird-native-images/assets'
  # Exact controlled asset bytes, never arbitrary paths from a request.
@@ -1482,6 +1489,83 @@ addEventListener('scroll', () => {
 });</script>''')
  content['/many-links-destination.html']=('text/html',b'''<!doctype html><title>Link destination</title>
 <h1>Last link opened</h1><script>__httpsCheck('many-links-arrived', true);</script>''')
+ styles = []
+ modules = []
+ for index in range(18):
+  path = f'/queue-burst/style-{index}.css'
+  styles.append(f'<link rel="stylesheet" href="{path}">')
+  mime = 'text/css; charset=utf-8' if index % 2 else 'text/css'
+  content[path] = (mime, f'#sheet-{index} {{ width: {100 + index}px; }}'.encode())
+ for index in range(4):
+  path = f'/queue-burst/module-{index}.js'
+  modules.append(f'<script type="module" src="{path}"></script>')
+  content[path] = ('text/javascript', f'globalThis.queueModule{index} = true;'.encode())
+ for index in range(40):
+  content[f'/queue-burst/asset-{index}.txt'] = ('text/plain', str(index).encode())
+ content['/queue-burst.html'] = ('text/html', ('''
+<!doctype html><title>Resource queue burst</title>
+<script>
+const assets = Promise.all(Array.from({ length: 40 }, async (_, index) => {
+    try {
+        const response = await fetch('/queue-burst/asset-' + index + '.txt');
+        return response.ok && await response.text() === String(index);
+    } catch {
+        return false;
+    }
+}));
+window.addEventListener('load', async () => {
+    const sheets = Array.from({ length: 18 }, (_, index) =>
+        getComputedStyle(document.getElementById('sheet-' + index)).width === (100 + index) + 'px');
+    const stylesOK = sheets.every(Boolean);
+    const modulesOK = Array.from({ length: 4 }, (_, index) =>
+        globalThis['queueModule' + index] === true).every(Boolean);
+    const fetchesOK = (await assets).every(Boolean);
+    __httpsCheck('queue-burst-styles', stylesOK);
+    __httpsCheck('queue-burst-modules', modulesOK);
+    __httpsCheck('queue-burst-fetches', fetchesOK);
+    if (stylesOK && modulesOK && fetchesOK)
+        await fetch('/queue-burst/pass.txt');
+});
+</script>
+''' + ''.join(styles + modules) + '<body><h1>Resource queue burst</h1>'
+  + ''.join(f'<div id="sheet-{index}">Stylesheet {index}</div>' for index in range(18))).encode())
+ content['/queue-burst/pass.txt'] = ('text/plain', b'pass')
+ content['/queue-pseudo.html'] = ('text/html', b'''
+<!doctype html><title>Pseudo-element selectors</title>
+<link rel="stylesheet" href="/queue-pseudo.css">
+<span id="target"></span><span id="other"></span>
+<script>
+addEventListener('load', () => {
+    const target = document.getElementById('target').getBoundingClientRect();
+    const other = document.getElementById('other').getBoundingClientRect();
+    __httpsCheck('queue-pseudo', target.width === 123 && target.height === 18 &&
+        other.width === 0 && document.querySelector('span::before') === null);
+});
+</script>
+''')
+ content['/queue-pseudo.css'] = ('text/css', b'''
+span { display: inline-block }
+#target::before { content: ""; display: block; width: 123px; height: 18px }
+#absent::before { content: ""; display: block; width: 200px; height: 20px }
+''')
+ for mode in ('stop', 'replace'):
+  content[f'/queue-{mode}.html'] = ('text/html', f'''
+<!doctype html><title>Held resource queue</title>
+<h1>Held resource queue</h1>
+<script>
+fetch('/queue-{mode}-held.txt').then(() => __httpsCheck('queue-held-delivered', true), () => {{}});
+for (let index = 0; index < 63; ++index)
+    fetch('/queue-{mode}-stale.txt?' + index).catch(() => {{}});
+__httpsCheck('queue-{mode}-issued', true);
+</script>
+'''.encode())
+  content[f'/queue-{mode}-held.txt'] = ('text/plain', b'held')
+  content[f'/queue-{mode}-stale.txt'] = ('text/plain', b'stale')
+  content[f'/queue-{mode}-result.html'] = ('text/html', f'''
+<!doctype html><title>Resource queue recovered</title>
+<h1>Resource queue recovered</h1>
+<script>__httpsCheck('queue-{mode}-result', true);</script>
+'''.encode())
  style_padding=b'/*'+b'x'*8200+b'*/'
  content['/large-inline-stylesheets.html']=('text/html',b'<!doctype html><title>Inline stylesheet test</title>'
   + (b'<style>'+style_padding+b'#target { display: block; width: 180px; }</style>')*5
@@ -1680,6 +1764,7 @@ addEventListener('load',()=>__httpsCheck('webfont-fallback-ready',true));
 @contextlib.contextmanager
 def serving(stage):
  cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=WorkerParallelFixture();worker_pool=WorkerPoolFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
+ resource_queue_releases={mode:threading.Event() for mode in ('stop','replace')}
  class Handler(http.server.BaseHTTPRequestHandler):
   protocol_version='HTTP/1.1'
   def log_message(self,*args):pass
@@ -1703,6 +1788,7 @@ def serving(stage):
    path=self.path.split('?',1)[0];status=200;headers={}
    if path in ('/fetch-api-slow.txt','/xhr-native-slow.txt'):time.sleep(3)
    hold_worker_script(path,worker_navigation)
+   hold_resource_queue_fixture(path,resource_queue_releases)
    headers.update(worker_fixture_policy_headers(path))
    if path=='/replace-slow.html':replacement.clear();replacement.wait(20);path='/index.html'
    if path=='/index.html':replacement.set()

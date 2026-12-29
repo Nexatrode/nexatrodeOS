@@ -263,7 +263,7 @@ def prepare_csp_report_broker(stage: Path, broker_source: Path, broker_header: P
     source = source.replace("r->command=command;", "r->command=(command==1&&job&&job->csp_report)?3:command;", 1)
     method_overload = "unsigned fetch(URL::URL url,size_t cap,GC::Ref<Completion> callback,Optional<ByteString> origin,StringView method,ByteString headers,ReadonlyBytes request_body)"
     assert source.count(method_overload) == 1
-    report_api = "unsigned post_csp_report(URL::URL url,ReadonlyBytes body,GC::Ref<Completion> callback){\n if(url.scheme()!=\"https\"sv||body.is_empty()||body.size()>16384||!allowed(url)||pending()>=16){auto h=HTTP::HeaderList::create();callback->function()(false,url,*h,{},0);return 0;}\n auto keep=GC::make_root(callback);auto id=++tickets;VERIFY(id);auto job=callback->heap().allocate<Job>(id,move(url),65536,callback,Optional<ByteString>{});MUST(job->request_body.try_append(body));job->csp_report=true;queue.append(GC::make_root(job));return id;\n}"
+    report_api = "unsigned post_csp_report(URL::URL url,ReadonlyBytes body,GC::Ref<Completion> callback){\n if(url.scheme()!=\"https\"sv||body.is_empty()||body.size()>16384||!allowed(url)||!can_queue_resource()){auto h=HTTP::HeaderList::create();callback->function()(false,url,*h,{},0);return 0;}\n auto keep=GC::make_root(callback);auto id=++tickets;VERIFY(id);auto job=callback->heap().allocate<Job>(id,move(url),65536,callback,Optional<ByteString>{});MUST(job->request_body.try_append(body));job->csp_report=true;queue.append(GC::make_root(job));return id;\n}"
     source += "\nnamespace NativeHTTPS {\n" + report_api + "\n}\n"
     redirect = "  if(HTTPSPolicy::redirect(r->status)){"
     assert source.count(redirect) == 1

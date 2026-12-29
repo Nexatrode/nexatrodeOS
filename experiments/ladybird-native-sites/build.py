@@ -1547,6 +1547,30 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
  # ModuleScript is already supplied by the native-scripts prerequisite. Rebuild
  # only the page-specific HTMLScriptElement adapter here; linking a second
  # profile copy would duplicate the upstream class allocator and vtable.
+ link_source=STAGE/'profile/HTMLLinkElement.cpp'
+ link_text=link_source.read_text()
+ link_transport_include='#include "link_transport.h"'
+ legacy_stylesheet_mime='''    auto mime=response.header_list()->get("Content-Type"sv);
+    if(!mime.has_value() || mime.value()!="text/css"sv)success=false;'''
+ legacy_stylesheet_limit='    if(body_bytes.size()>16384 || document().style_sheets().length()>=8)success=false;'
+ stylesheet_create='    // 4. If success is true, then:\n    if (success) {'
+ assert link_text.count(link_transport_include)==1 and link_text.count(legacy_stylesheet_limit)==1
+ assert link_text.count(legacy_stylesheet_mime)==1 and link_text.count(stylesheet_create)==1
+ # Enforce the sites profile's sheet cap after removing the previous sheet.
+ # A link being reloaded should be able to reuse its slot at capacity.
+ link_text=link_text.replace(link_transport_include,link_transport_include+'\n#include "linked_resource_limits.h"')
+ link_text=link_text.replace(legacy_stylesheet_limit,'')
+ link_text=link_text.replace(legacy_stylesheet_mime,'''    auto mime = Fetch::Infrastructure::extract_mime_type(response.header_list());
+    if (!mime.has_value() || mime->essence() != "text/css"sv)
+        success = false;
+    else if (auto charset = mime->parameters().get("charset"sv); charset.has_value())
+        mime_type_charset = charset.value();''')
+ link_text=link_text.replace(stylesheet_create,'''    if (!NativeResourceLimits::admits_linked_bytes(body_bytes.size())
+        || document_or_shadow_root_style_sheets().length() >= NativeResourceLimits::document_stylesheets)
+        success = false;
+
+'''+stylesheet_create)
+ link_source.write_text(link_text)
  stylesheet_source=STAGE/'profile/CSSStyleSheet.cpp'
  stylesheet_text=stylesheet_source.read_text()
  upstream_stylesheet=(STAGE/'source/Libraries/LibWeb/CSS/CSSStyleSheet.cpp').read_text()
@@ -2849,7 +2873,12 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  target_selector=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Target:'):upstream_selector.index('    case CSS::PseudoClass::Dir:')]
  denial='    default:printf("LIBWEB|DENY|CSS-pseudo-class-unprovided\\n");VERIFY_NOT_REACHED();'
  assert selector_text.count(denial)==1
- selector_source.write_text(selector_text.replace(denial,selector_lists+target_selector+'    default:return false;',1))
+ selector_text=selector_text.replace(denial,selector_lists+target_selector+'    default:return false;',1)
+ pseudo_element_transition='static Optional<PseudoElementTransitionResult> pseudo_element_transition_target('
+ old_transition=extract_upstream_function(selector_text,pseudo_element_transition)
+ assert 'CSS-pseudo-elements-unprovided' in old_transition and selector_text.count(old_transition)==1
+ selector_source.write_text(selector_text.replace(
+  old_transition,extract_upstream_function(upstream_selector,pseudo_element_transition),1))
  selector_command=json.loads(selector_object.with_suffix('.command.json').read_text())
  selector_command[0]=CLANG+'++'
  selector_command[selector_command.index('-c')+1]=str(selector_source)

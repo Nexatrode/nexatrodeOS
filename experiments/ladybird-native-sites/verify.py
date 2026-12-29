@@ -1006,6 +1006,8 @@ class Contracts(unittest.TestCase):
   self.assertIn('case CSS::PseudoClass::Is:',selector)
   self.assertIn('case CSS::PseudoClass::Where:',selector)
   self.assertNotIn('CSS-pseudo-class-unprovided',selector)
+  self.assertNotIn('CSS-pseudo-elements-unprovided',selector)
+  self.assertIn('part_element_map()',selector)
   for name in ('desktop-link-command.json','mobile-link-command.json'):
    command=json.loads((STAGE/name).read_text())
    self.assertIn(str(STAGE/'NativeSelectorEngine.o'),command)

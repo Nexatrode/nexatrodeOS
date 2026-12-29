@@ -18,7 +18,7 @@ def prepare_loader(stage):
  s=s.replace(request_marker,'''    auto const& url=request.url().value();
     printf("RES|PACKAGE-REQUEST|url=%s|method=%.*s|allowed=%u\\n",url.serialize().to_byte_string().characters(),int(request.method().length()),request.method().characters(),NativePackage::allowed_url(url)?1u:0u);
     if(request.method()!="GET"sv || !NativePackage::allowed_url(url)){''')
- s=s.replace('#include <stdio.h>','#include <stdio.h>\n#include <AK/StringBuilder.h>\n#include <LibJS/Runtime/VM.h>')
+ s=s.replace('#include <stdio.h>','#include <stdio.h>\n#include <AK/StringBuilder.h>\n#include <LibJS/Runtime/VM.h>\n#include "linked_resource_limits.h"')
  state='''namespace {
 class NativeRequestTicket final : public JS::Cell {
     GC_CELL(NativeRequestTicket, JS::Cell);
@@ -37,7 +37,8 @@ GC_DEFINE_ALLOCATOR(NativeRequestTicket);
  assert s.count('namespace Web {')==1
  s=s.replace('namespace Web {','namespace Web {\n'+state,1)
  start=' VERIFY(request.url().has_value());if(m_pending_loads>=32)'
- s=s.replace(start,' VERIFY(request.url().has_value());if(m_pending_loads>=32)')
+ assert s.count(start)==1
+ s=s.replace(start,' VERIFY(request.url().has_value());if(m_pending_loads>=NativeResourceLimits::loader_requests)')
  needle=' }++m_pending_loads;'
  assert needle in s
  s=s.replace(needle,''' }++m_pending_loads;

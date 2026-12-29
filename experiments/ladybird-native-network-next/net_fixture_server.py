@@ -16,9 +16,10 @@ def serving(stage, *, trusted_secondary=False):
  import gates
  gates.configure(stage)
  cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=sites_fixture.WorkerParallelFixture();worker_pool=sites_fixture.WorkerPoolFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
+ resource_queue_releases={mode:threading.Event() for mode in ('stop','replace')}
  # This server listens on the good and secondary fixture ports.
  content.update({path: response for path, response in sites_fixture.routes(cfg['good_port'],cfg['bad_port']).items()
-                 if path.startswith(('/native-worker','/many-links','/table-layout')) or path in {'/shadow-stylesheet.html', '/large-tree.html', '/node-limit.html',
+                 if path.startswith(('/native-worker','/many-links','/table-layout','/queue-')) or path in {'/shadow-stylesheet.html', '/large-tree.html', '/node-limit.html',
                     '/stylesheet-table-layout.html', '/selector-lists.html',
                     '/large-inline-stylesheets.html', '/inline-stylesheets-quota.html', '/inline-style-limit.html'}})
  content['/domtokenlist.html']=('text/html',b"<html class='seed'><head><script>let c=document.documentElement.classList;let a=(c.contains('seed')&&!c.contains('missing'));c.add('one','two');let b=c.contains('one')&&c.contains('two');let d=c.replace('one','three')&&!c.contains('one')&&c.contains('three');let e=c.toggle('four')&&c.contains('four')&&!c.toggle('four')&&!c.contains('four');c.remove('seed','two','three');let f=c.length===0;__httpsCheck('domtokenlist',a&&b&&d&&e&&f)</script></head><body>DOMTokenList</body></html>")
@@ -546,6 +547,7 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
    if path=='/xhr-native-response.txt':headers['X-Nexa-Test']='xhr-header-ok'
    if path=='/xhr-native-slow.txt':time.sleep(3)
    sites_fixture.hold_worker_script(path,worker_navigation)
+   sites_fixture.hold_resource_queue_fixture(path,resource_queue_releases)
    headers.update(sites_fixture.worker_fixture_policy_headers(path))
    if path=='/cookie-vault-persist-first.html':
     with lock:

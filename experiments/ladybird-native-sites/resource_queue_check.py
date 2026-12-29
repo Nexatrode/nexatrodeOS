@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: BSD-2-Clause
+"""Shared desktop and mobile checks for bounded browser HTTPS scheduling."""
+
+import json
+import time
+
+
+def exercise_resource_queue(stage, address, stop, trace, until, marker):
+    request_log = stage / "requests.jsonl"
+
+    def checkpoint():
+        return request_log.stat().st_size if request_log.exists() else 0
+
+    def requests_since(offset):
+        if not request_log.exists():
+            return []
+        with request_log.open("rb") as log:
+            log.seek(offset)
+            return [json.loads(row) for row in log if row.endswith(b"\n")]
+
+    def requested(offset, path):
+        return next((row for row in requests_since(offset) if row["path"] == path), None)
+
+    offset = checkpoint()
+    start = len(trace())
+    address("/queue-burst.html")
+    def burst_passed():
+        output = trace()[start:]
+        for component in ("styles", "modules", "fetches"):
+            assert f"|queue-burst-{component}|ok=0" not in output, output[-3000:]
+        return requested(offset, "/queue-burst/pass.txt")
+
+    until(burst_passed, 180)
+    until(lambda: marker("SITE|IDLE|pending=0", trace()[start:]), 60)
+    paths = {row["path"] for row in requests_since(offset)}
+    expected = {f"/queue-burst/style-{index}.css" for index in range(18)}
+    expected.update(f"/queue-burst/module-{index}.js" for index in range(4))
+    expected.update(f"/queue-burst/asset-{index}.txt" for index in range(40))
+    assert expected <= paths, f"Missing resource burst requests: {expected - paths}"
+    print("PASS resource burst applied 18 stylesheets, ran 4 modules and read 40 Fetch bodies", flush=True)
+
+    start = len(trace())
+    address("/queue-pseudo.html")
+    until(lambda: marker("|queue-pseudo|ok=1", trace()[start:]), 90)
+    print("PASS linked CSS generated content and pseudo-element selector matching", flush=True)
+
+    for mode in ("stop", "replace"):
+        offset = checkpoint()
+        start = len(trace())
+        address(f"/queue-{mode}.html")
+        until(lambda: marker(f"|queue-{mode}-issued|ok=1", trace()[start:]), 90)
+        held = until(lambda: requested(offset, f"/queue-{mode}-held.txt"), 30)
+        cancellation_start = len(trace())
+        if mode == "stop":
+            stop()
+            until(lambda: marker("NHTTPS|STOPPED", trace()[cancellation_start:]), 10)
+        destination = f"/queue-{mode}-result.html"
+        address(destination)
+        submitted_at = time.time()
+        arrival = until(lambda: requested(offset, destination), 65)
+        until(lambda: marker(f"|queue-{mode}-result|ok=1", trace()[cancellation_start:]), 90)
+        until(lambda: marker("SITE|IDLE|pending=0", trace()[cancellation_start:]), 90)
+        canceled = trace()[cancellation_start:]
+        assert marker("NHTTPS|CANCELED|count=64", canceled), canceled[-3000:]
+        assert not marker("|queue-held-delivered|ok=1", canceled)
+        assert all(not row["path"].startswith(f"/queue-{mode}-stale.txt")
+                   for row in requests_since(offset)), "A retired queued request reached HTTPS"
+        elapsed = arrival["time"] - held["time"]
+        assert 0 <= elapsed < 75, f"{mode} waited {elapsed:.1f}s for the held response"
+        after_submit = max(0, arrival["time"] - submitted_at)
+        print(f"PASS {mode} cleared 64 transfers; destination reached the server {after_submit:.1f}s after submission",
+              flush=True)

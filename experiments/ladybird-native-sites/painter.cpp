@@ -1034,7 +1034,11 @@ static void open_https(URL::URL url,NavKind mode=NavKind::Push,int target=-1,Str
 #endif
  cancel_scroll_restore();pending_kind=mode;pending_target=target;retry_kind=mode;retry_target=target;
  resources_loading=false;auto requested=url.serialize().to_byte_string();__builtin_strcpy(retry_url,requested.characters());
- __builtin_strcpy(address_text,requested.characters());auto request=++navigation_request;auto previous=navigation_job;navigation_job=0;NativeHTTPS::cancel(previous);status_text="Loading HTTPS - current page remains usable";printf("NHTTPS|LOADING|id=%u\n",request);navigation_starting=true;render(100,scroll_y);navigation_starting=false;
+ __builtin_strcpy(address_text,requested.characters());auto request=++navigation_request;navigation_job=0;
+ // Retire outstanding transfers for the page the user is leaving. An active
+ // slow asset must not keep the only transport lane from loading the new page.
+ NativeHTTPS::cancel_all();
+ status_text="Loading HTTPS - current page remains usable";printf("NHTTPS|LOADING|id=%u\n",request);navigation_starting=true;render(100,scroll_y);navigation_starting=false;
  if(native_worker_browser_navigation_started)native_worker_browser_navigation_started();
  auto ticket=NativeHTTPS::fetch_navigation(move(url),NativeHTTPS::MAX_DOCUMENT_RESPONSE_BYTES,GC::create_function(active_document->heap(),[request,mode,target](bool ok,URL::URL const& final,HTTP::HeaderList const& headers,ReadonlyBytes bytes,unsigned status){
   if(request!=navigation_request){printf("NHTTPS|STALE-NAVIGATION-SUPPRESSED\n");return;}

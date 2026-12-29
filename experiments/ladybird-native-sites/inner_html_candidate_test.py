@@ -117,7 +117,7 @@ AccumulatedVisualContextTree build_accumulated_visual_context_tree(ViewportPaint
         self.assertIn('printf("NHTTPS|CANCEL|queued|ticket=%u\\n",ticket);', adapted)
         self.assertIn("queue.remove(i);wipe_request_body(*job);", adapted)
         self.assertIn("r->command=(command==1&&job&&job->csp_report)?3:command;", adapted)
-        self.assertIn('if(url.scheme()!="https"sv||body.is_empty()||body.size()>16384||!allowed(url)||pending()>=16)', adapted)
+        self.assertIn('if(url.scheme()!="https"sv||body.is_empty()||body.size()>16384||!allowed(url)||!can_queue_resource())', adapted)
         self.assertIn('if(job->csp_report&&HTTPSPolicy::redirect(r->status))', adapted)
         self.assertIn('if(command==1&&!job->request_body.is_empty())', adapted)
 

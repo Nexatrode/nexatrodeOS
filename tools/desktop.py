@@ -304,6 +304,7 @@ def main():
             c.add_argument('--live', action='store_true', help='diagnostic build: fresh relay peer/photo, wallet scan, browser HTTPS/storage, and Maps/Files')
             c.add_argument('--lock-cycle', action='store_true', help='fresh --locked diagnostic disk: enrollment, all-app + Files recovery, idle lock and cold reboot')
             c.add_argument('--bounded-wallet-scan', action='store_true', help='verify wallet scanning advances during app/lock recovery without waiting for full blockchain catch-up')
+            c.add_argument('--ladybird-resource-queue', action='store_true', help='check HTTPS resource admission, Stop and replacement navigation in the enrolled disposable VM')
     r = sub.add_parser('run', help='create a fresh disposable VM/disk from a sanitized public template')
     r.add_argument('--guest', type=Path, required=True)
     r.add_argument('--template', type=Path, required=True)
@@ -378,14 +379,40 @@ def main():
             raise ValueError('use a short alphanumeric/hyphen test label')
         if a.bounded_wallet_scan and not (a.live or a.lock_cycle):
             raise ValueError('--bounded-wallet-scan requires --live or --lock-cycle')
-        if a.live or a.lock_cycle:
+        if a.live or a.lock_cycle or a.ladybird_resource_queue:
             from desktop_gpu_motion import host_locked
             if host_locked():
                 raise ValueError('unlock the Mac before desktop live app checks; live QMP input needs an active host session')
             hold_host_awake_for_check()
         state.update(test_passed=False, validation_scope='desktop checks in progress')
         (guest / 'session.json').write_text(json.dumps(state, indent=2) + '\n')
-        if manifest.get('maps') and not (a.live or a.lock_cycle):
+        if a.ladybird_resource_queue:
+            if not manifest.get('ladybird_storage') or not manifest.get('wrapped_session'):
+                raise ValueError('resource queue checks require the wrapped Ladybird profile')
+            for directory in ('ladybird-native-sites', 'ladybird-native-network-next', 'ladybird-native-fragments'):
+                sys.path.insert(0, str(ROOT / 'experiments' / directory))
+            from desktop_apps_input import gpu_viewport
+            from desktop_gpu_motion import MotionQmp
+            from desktop_ladybird_storage_input import verify_browser_resource_queue
+            from desktop_trio_lock_input import Lifecycle
+            from net_fixture_server import serving
+
+            stage = ROOT / 'build/ladybird-native-sites'
+            q = MotionQmp(data / 'monitor')
+            try:
+                q.connect()
+                life = Lifecycle(q, data, guest, map_files=manifest.get('map_files', False))
+                status = life.until(lambda: (value if (value := life.status())[0] else None))
+                if status[1]:
+                    life.until(lambda: life.locked(status[2]))
+                    life.unlock(status[2], status[8] + 1)
+                with serving(stage, trusted_secondary=True):
+                    verify_browser_resource_queue(q, data / 'trace.log', stage, life,
+                                                  gpu_viewport(q, data), len(manifest['apps']))
+            finally:
+                q.close()
+            scope = 'Ladybird HTTPS resource burst, Stop and replacement navigation'
+        elif manifest.get('maps') and not (a.live or a.lock_cycle):
             from desktop_gpu_motion import MotionQmp, host_locked
             if host_locked() and not (a.background and manifest['gpu_verify']):
                 raise ValueError('unlock the Mac for four-app input checks')

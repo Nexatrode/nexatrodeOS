@@ -24,7 +24,7 @@ class CommandGuards(unittest.TestCase):
         self.manifest=dict(saved_data_used=False,development_storage_key=True,browser=True,virgl=True,desktop_resize=True,
             loader_sha256=desktop.digest(self.guest/'loader.img'),system_sha256=desktop.digest(self.guest/'desktop-apps.system'),runtime_sha256=desktop.digest(self.guest/'runtime.json'),sources={'source.c':desktop.digest(self.root/'source.c')})
         self.state=dict(saved_data_used=False,uuid='TEST',bundle=str(self.bundle),loader_sha256=self.manifest['loader_sha256'])
-        self.config=dict(Information=dict(UUID='TEST'),Drive=[dict(ImageName='blank.img')],System=dict(CPUCount=4),QEMU=dict(Hypervisor=True))
+        self.config=dict(Information=dict(UUID='TEST'),Drive=[dict(ImageName='blank.img')],System=dict(CPUCount=4,MemorySize=2048),QEMU=dict(Hypervisor=True))
         self.save()
         (self.data/'loader.img').write_bytes(b'fixture');(self.data/'blank.img').write_bytes(b'disposable')
         (self.data/'build-manifest.json').write_text(json.dumps(self.manifest))

@@ -105,11 +105,15 @@ def main():
     ap.add_argument('--qmp-only',action='store_true',help='use QMP/screendump without visible-screen checks; UTM still needs macOS awake to launch')
     ap.add_argument('--workers-only',action='store_true',
                     help='check the worker and encrypted browser storage across lock/restart')
+    ap.add_argument('--resource-queue-only',action='store_true',
+                    help='check HTTPS resource admission and cancellation in the disposable browser')
     a=ap.parse_args()
     stage,m=verify_stage(a.guest);session=json.loads((stage/'session.json').read_text())
     assert m['maps_os_unlock'] and session['saved_data_used'] is False
     if a.workers_only and not (m.get('ladybird_workers') and m.get('encrypted_browser_storage')):
         ap.error('--workers-only requires the wrapped storage and dedicated-worker profile')
+    if a.resource_queue_only and not m.get('native_fetch_candidate'):
+        ap.error('--resource-queue-only requires the native Fetch profile')
     data=Path(session['bundle'])/'Data';assert data.parent.parent==stage and data.resolve()==data
     cfg=plistlib.loads((data.parent/'config.plist').read_bytes());assert cfg['Information']['UUID']==session['uuid']
     assert [d['ImageName'] for d in cfg['Drive']]==['blank.img','maps.img']
@@ -127,6 +131,8 @@ def main():
     (out/'validation.json').unlink(missing_ok=True)
     if a.workers_only:
         (out/'worker-storage-validation.json').unlink(missing_ok=True)
+    if a.resource_queue_only:
+        (out/'resource-queue-validation.json').unlink(missing_ok=True)
     session.update(test_passed=False,maps_os_unlock_passed=False)
     session.pop('validation',None)
     (stage/'session.json').write_text(json.dumps(session,indent=2)+'\n')
@@ -838,7 +844,7 @@ def main():
             # VM. Start this exact verified disposable VM here before opening
             # its FIFO endpoints; the previous code waited for a QMP writer
             # without ever restarting the guest.
-            if listed_status(session['uuid']) != 'running':
+            if listed_status(session['uuid']) not in ('running','started'):
                 prepare_serial_log(data)
                 start_vm(session['uuid'], True)
             connect_deadline=time.monotonic()+30
@@ -847,7 +853,7 @@ def main():
                 except (OSError,RuntimeError):time.sleep(.2)
             else:connect()
             until(lambda:status()[0] and ui()[0])
-            if a.workers_only and (status()[1] or status()[3] or
+            if (a.workers_only or a.resource_queue_only) and (status()[1] or status()[3] or
                     'SWIPEUPTOUNLOCK' in re.sub(r'[^A-Z]', '', ' '.join(row['text'] for row in screen()).upper())):
                 # Reuse the already enrolled disposable session.
                 if not status()[1]:
@@ -874,10 +880,28 @@ def main():
                 # still-rendered confirmation frame while the submit is running.
                 screenshot('enrolled-locked',['DEVICE LOCKED','SWIPE UP TO UNLOCK'],timeout=420);assert not status()[1]
                 unlock(wrong=True);unlock(touch=False,already_revealed=True)
+            def open_browser():
+                home();ltap(300,190)
+                until(lambda:ui()[1]==18 and browser()[3]==1,120,awake=True)
+            if a.resource_queue_only:
+                from resource_queue_check import exercise_resource_queue
+                assert fetch_fixture_origin
+                open_browser()
+                exercise_resource_queue(
+                    ROOT/'build/ladybird-native-sites',
+                    lambda path:enter_address(fetch_fixture_origin+path),
+                    lambda:tap_p(330*3,80*SCALE+18*3),
+                    trace,lambda check,seconds:until(check,seconds,awake=True),
+                    serial_marker,
+                )
+                result=dict(passed=True,saved_data_used=False,loader_sha256=m['loader_sha256'],
+                            scope='HTTPS resource burst, Stop and replacement navigation')
+                validation=out/'resource-queue-validation.json'
+                validation.write_text(json.dumps(result,indent=2)+'\n')
+                session.update(test_passed=True,scope=result['scope'],validation=str(validation))
+                (stage/'session.json').write_text(json.dumps(session,indent=2)+'\n')
+                return
             if a.workers_only:
-                def open_browser():
-                    home();ltap(300,190)
-                    until(lambda:ui()[1]==18 and browser()[3]==1,120,awake=True)
                 open_browser()
                 exercise_dedicated_workers(fetch_fixture_origin)
                 print('PASS mobile worker timers, Fetch, concurrent HTTPS, navigation cleanup and slot reuse', flush=True)

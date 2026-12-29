@@ -30,10 +30,22 @@ Scope and non-claims:
   garbage-collection pool. Both reusable UTM VMs passed inline and linked
   table geometry and upstream :is() and :where() selector checks. Both
   rendered the MDN Worker article and then navigated to Example.com in the
-  same session. Some MDN stylesheets and module scripts exceed the pending
-  resource limit. The next browser milestone is bounded resource scheduling
-  that lets navigation take priority and retires pending work on Stop or
-  replacement.
+  same session.
+- The page HTTPS broker admits 64 resource requests across its active
+  transfer and queue, with a reserved slot for the next document request.
+  Stop and replacement navigation cancel active and waiting page transfers.
+  Linked stylesheets use the shared 64 KiB per-resource limit and allow up
+  to 32 sheets per document or shadow root. The upstream selector engine
+  handles pseudo-element transitions, including generated `::before`
+  content. The controlled queue test mixes 18 stylesheets, four JavaScript
+  modules and 40 Fetch requests. Both reusable UTM VMs canceled the held
+  response and all 63 queued requests on Stop and on replacement, then
+  opened the next page. In those runs, the next request reached the server
+  0.2–4.5 seconds after submission on desktop and 26.6–27.8 seconds on
+  mobile. Those measurements include guest scheduling and HTTPS setup.
+  The page HTTPS lane still transfers requests serially. On the desktop
+  MDN Worker article, a 75,755-byte JavaScript dependency exceeded the
+  current linked resource limit and an SVG failed to decode.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

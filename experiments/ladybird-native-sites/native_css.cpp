@@ -95,7 +95,7 @@ void for_each_sheet(Web::DOM::Document const& document,Web::CSS::CascadeOrigin o
     if(origin==Web::CSS::CascadeOrigin::UserAgent){if(ua_sheet && !ua_sheet->disabled())callback(*ua_sheet);return;}
     if(origin!=Web::CSS::CascadeOrigin::Author)return;
     if(sheet && !sheet->disabled())callback(*sheet);
-    if(document.style_sheets().length()>8){NativePage::fail("Too many stylesheets for this browser profile");return;}
+    if(document.style_sheets().length()>NativeResourceLimits::document_stylesheets){NativePage::fail("Too many stylesheets for this browser profile");return;}
     for(auto const& entry:document.style_sheets().sheets())if(!entry->disabled() && entry->media()->evaluate(document))callback(*entry);
 
 }
