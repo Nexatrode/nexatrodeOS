@@ -13,6 +13,10 @@ uintptr_t browser_worker_agent_page = 1;
 #define LADYBIRD_WORKER_SERVICE 0
 #endif
 
+#if !LADYBIRD_WORKER_SERVICE
+uintptr_t browser_worker_agent_page_2 = 1;
+#endif
+
 #if LADYBIRD_WORKER_SERVICE
 void native_worker_arm_wakeup(uint64_t delay_us)
 {
@@ -23,20 +27,35 @@ void native_worker_arm_wakeup(uint64_t delay_us)
 }
 #endif
 
-static LadybirdWorkerAgentPage* shared_page(void)
+static LadybirdWorkerAgentPage* shared_page(unsigned slot)
 {
-    if (browser_worker_agent_page <= 1
-        || (browser_worker_agent_page & (_Alignof(LadybirdWorkerAgentPage) - 1)) != 0)
+    uintptr_t address = browser_worker_agent_page;
+#if !LADYBIRD_WORKER_SERVICE
+    if (slot == 1)
+        address = browser_worker_agent_page_2;
+#else
+    (void)slot;
+#endif
+    if (address <= 1 || (address & (_Alignof(LadybirdWorkerAgentPage) - 1)) != 0)
         return NULL;
-    return (LadybirdWorkerAgentPage*)browser_worker_agent_page;
+    return (LadybirdWorkerAgentPage*)address;
 }
 
-static microkit_channel peer_channel_for_lane(uint16_t kind)
+int native_worker_slot_available(unsigned slot)
 {
-    if (kind == LADYBIRD_WORKER_START || kind == LADYBIRD_WORKER_MESSAGE
-        || kind == LADYBIRD_WORKER_TERMINATE)
-        return LADYBIRD_WORKER_SERVICE ? 0 : 8;
-    return LADYBIRD_WORKER_SERVICE ? 1 : 9;
+    return slot < LADYBIRD_WORKER_SLOT_COUNT && shared_page(slot) != NULL;
+}
+
+static unsigned worker_slot(uint64_t agent_id)
+{
+    return agent_id % LADYBIRD_WORKER_SLOT_COUNT;
+}
+
+static microkit_channel peer_channel_for_lane(uint16_t kind, unsigned slot)
+{
+    unsigned lane = kind == LADYBIRD_WORKER_START || kind == LADYBIRD_WORKER_MESSAGE
+        || kind == LADYBIRD_WORKER_TERMINATE ? 0 : 1;
+    return LADYBIRD_WORKER_SERVICE ? lane : 8 + slot * 2 + lane;
 }
 
 static LadybirdWorkerMailbox* mailbox_for_kind(LadybirdWorkerAgentPage* page,
@@ -65,7 +84,8 @@ int native_worker_agent_publish(uint16_t kind, uint32_t status,
     uint64_t agent_id, uint64_t owner_token, uint32_t port_id, uint64_t sequence,
     uint8_t const* payload, uint32_t payload_length)
 {
-    LadybirdWorkerAgentPage* page = shared_page();
+    unsigned slot = worker_slot(agent_id);
+    LadybirdWorkerAgentPage* page = shared_page(slot);
     LadybirdWorkerMailbox* mailbox;
     if (page == NULL) {
         microkit_dbg_puts("NEXA-WORKER|TRANSPORT|PUBLISH-INVALID|page-null\n");
@@ -94,7 +114,7 @@ int native_worker_agent_publish(uint16_t kind, uint32_t status,
             microkit_dbg_puts("NEXA-WORKER|TRANSPORT|PUBLISH-FAILED|bad-state\\n");
         return LADYBIRD_WORKER_STATUS_INVALID;
     }
-    microkit_channel peer_channel = peer_channel_for_lane(kind);
+    microkit_channel peer_channel = peer_channel_for_lane(kind, slot);
     if (LADYBIRD_WORKER_SERVICE) {
         if (kind == LADYBIRD_WORKER_MESSAGE_EVENT)
             microkit_dbg_puts("NEXA-WORKER|TRANSPORT|service-event-channel-1\n");
@@ -120,7 +140,8 @@ int native_worker_agent_receive(uint16_t expected_kind, uint64_t agent_id,
     uint16_t* actual_kind_out, uint64_t* actual_agent_id_out,
     uint64_t* actual_owner_token_out, uint32_t* actual_port_id_out)
 {
-    LadybirdWorkerAgentPage* page = shared_page();
+    unsigned slot = worker_slot(agent_id);
+    LadybirdWorkerAgentPage* page = shared_page(slot);
     LadybirdWorkerMailbox* mailbox;
     if (payload_length_out == NULL || sequence_out == NULL || status_out == NULL
         || actual_kind_out == NULL || actual_agent_id_out == NULL
@@ -199,7 +220,7 @@ int native_worker_agent_receive(uint16_t expected_kind, uint64_t agent_id,
         return LADYBIRD_WORKER_STATUS_INVALID;
     /* The acknowledgement is sent over the same paired channel that delivered
      * this packet, waking a producer that may have a queued next message. */
-    microkit_notify(peer_channel_for_lane(actual_kind));
+    microkit_notify(peer_channel_for_lane(actual_kind, slot));
     return LADYBIRD_WORKER_STATUS_OK;
 }
 
@@ -207,7 +228,7 @@ int native_worker_agent_receive(uint16_t expected_kind, uint64_t agent_id,
  * This is intentionally not called from the current browser build. */
 int native_worker_agent_reset(void)
 {
-    LadybirdWorkerAgentPage* page = shared_page();
+    LadybirdWorkerAgentPage* page = shared_page(0);
     if (page == NULL)
         return LADYBIRD_WORKER_STATUS_INVALID;
     if (__atomic_load_n(&page->request.state, __ATOMIC_ACQUIRE)
@@ -222,7 +243,7 @@ int native_worker_agent_reset(void)
 
 int native_worker_agent_event_pending(void)
 {
-    LadybirdWorkerAgentPage* page = shared_page();
+    LadybirdWorkerAgentPage* page = shared_page(0);
     if (page == NULL)
         return 0;
     return __atomic_load_n(&page->event.state, __ATOMIC_ACQUIRE)

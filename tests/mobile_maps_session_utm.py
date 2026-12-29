@@ -407,8 +407,9 @@ def main():
     if m.get('map_files'):
         programs.append(('files_picker','files-picker.elf'))
     if m.get('ladybird_workers'):
-        assert 'browser_worker' in session_children
-        programs.append(('browser_worker','browser-worker.elf'))
+        for worker in ('browser_worker', 'browser_worker_2'):
+            assert worker in session_children
+            programs.append((worker, 'browser-worker.elf'))
     for pd,image in programs:
         _,segments=program(stage/image);seq=0
         for kind,flags,_,va,_,_,length,_ in segments:
@@ -457,11 +458,12 @@ def main():
         erased();screenshot('manual-lock',['swipe'])
     def exercise_dedicated_workers(fixture_origin):
         from desktop_ladybird_storage_input import (
-            WORKER_FETCH_BASE, WORKER_FETCH_CASES, WORKER_TIMERS_BASE,
+            WORKER_FETCH_BASE, WORKER_FETCH_CASES, WORKER_POOL_BASE, WORKER_TIMERS_BASE,
             WORKER_MODULE_PAGE, WORKER_MODULE_PASS, WORKER_NAVIGATION_MODES, WORKER_PARALLEL_PASS,
             WORKER_RECOVERY_PASS, WORKER_ROUNDTRIP_PASS,
             fixture_log_offset, verify_worker_module_requests, verify_worker_navigation_trace,
-            verify_worker_fetch_requests, verify_worker_requests, verify_worker_timer_requests, worker_fixture_passed,
+            verify_worker_fetch_requests, verify_worker_pool_requests, verify_worker_requests,
+            verify_worker_timer_requests, worker_fixture_passed,
         )
         assert fixture_origin, 'worker check requires the controlled HTTPS fixture'
         fixture_stage=ROOT/'build/ladybird-native-sites'
@@ -485,6 +487,8 @@ def main():
         verify_worker_fetch_requests(fixture_stage,fetch_offset)
         timer_offset=visit(WORKER_TIMERS_BASE+'test.html',WORKER_TIMERS_BASE+'pass.txt')
         verify_worker_timer_requests(fixture_stage,timer_offset)
+        pool_offset=visit(WORKER_POOL_BASE+'test.html',WORKER_POOL_BASE+'pass.txt',timeout=150)
+        verify_worker_pool_requests(fixture_stage,pool_offset)
         for mode in WORKER_NAVIGATION_MODES:
             start=len(trace())
             visit(f'/native-worker-navigation-{mode}.html', WORKER_ROUNDTRIP_PASS, timeout=180)

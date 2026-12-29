@@ -197,12 +197,13 @@ class Lifecycle:
             verify_browser_storage_recovery(self.q,c['trace'],c['storage_stage'],3,self,c['viewport'],c['app_count'])
             if c.get('ladybird_workers'):
                 from desktop_ladybird_storage_input import (
-                    exercise_worker_fetch, exercise_worker_timers, make_driver, verify_browser_workers,
+                    exercise_worker_fetch, exercise_worker_pool, exercise_worker_timers, make_driver, verify_browser_workers,
                 )
                 verify_browser_workers(self.q,c['trace'],c['storage_stage'],3,self,c['viewport'],c['app_count'])
                 worker_browser = make_driver(self.q, c['trace'], c['storage_stage'], 3, self)
                 exercise_worker_fetch(worker_browser, c['storage_stage'])
                 exercise_worker_timers(worker_browser, c['storage_stage'])
+                exercise_worker_pool(worker_browser, c['storage_stage'])
                 self.checks.append('worker messages, HTTPS Fetch and timer wakeups recover after cold locked reboot')
             c['browser_case'].minimize()
             self.checks.append('encrypted Ladybird localStorage and persistent cookies recover across cold locked reboot')

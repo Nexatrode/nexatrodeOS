@@ -40,6 +40,11 @@ impl Tcp {
         Self::with_endpoint(memory_region_symbol!(worker_tcp_page:*mut u8), 0, WORKER_SLOT, WORKER_NET)
     }
 
+    #[cfg(feature = "worker-client")]
+    pub fn for_second_worker() -> Self {
+        Self::with_endpoint(memory_region_symbol!(worker_tcp_page_2:*mut u8), 0, WORKER_SLOT + 1, Channel::new(9))
+    }
+
     fn with_endpoint(base: NonNull<u8>, offset: usize, slot: u32, channel: Channel) -> Self {
         let base = base.as_ptr();
         let page = unsafe { NonNull::new_unchecked(base.cast::<Page>().add(offset)) };

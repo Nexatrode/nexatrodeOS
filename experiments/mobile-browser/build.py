@@ -16,6 +16,7 @@ import input_driver_build
 from prepare_ladybird_sdk import resolve_mobile_inputs,validate_overlay_inputs
 sys.path.insert(0, str(ROOT/'experiments/ladybird-native-sites'))
 from elf_contract import require_initialized_setvar_symbols
+from worker_slots import WORKER_DOMAINS, worker_region
 
 def validate_ladybird_root_cnode(inputs):
     config_path=Path(inputs)/'sdk/board/qemu_virt_aarch64_el1/smp-debug/include/kernel/gen_config.json'
@@ -157,7 +158,7 @@ def main():
     if a.maps_os_unlock and (not a.gated_agent or not a.gated_agent.is_file()):p.error('--maps-os-unlock requires a public --gated-agent ELF')
     if a.maps_os_unlock:
         provenance=json.loads((a.composer.resolve().parents[2]/'provenance.json').read_text())
-        managed=['offline_map','map_store']+(['files_picker'] if a.map_files else [])+['messages_app','simplex_agent','photo_reader','photo_worker','transcript_worker']+(['native_browser','browser_https','image_decoder'] if a.ladybird else [])+(['browser_worker'] if a.ladybird_workers else [])
+        managed=['offline_map','map_store']+(['files_picker'] if a.map_files else [])+['messages_app','simplex_agent','photo_reader','photo_worker','transcript_worker']+(['native_browser','browser_https','image_decoder'] if a.ladybird else [])+(list(WORKER_DOMAINS) if a.ladybird_workers else [])
         assert provenance.get('mobile_maps_session') and provenance.get('mobile_browser_storage',False)==a.browser_storage and provenance['service_names']==managed
         assert provenance.get('mobile_ladybird',False)==a.ladybird
         assert provenance['composer_sha256']==hashlib.sha256(a.composer.read_bytes()).hexdigest()
@@ -274,6 +275,8 @@ def main():
                 mobile_worker_candidate=json.loads(candidate_path.read_text())
             mobile_worker_image_candidate=json.loads(image_path.read_text())
             mobile_worker_broker_candidate=json.loads(broker_path.read_text())
+            if mobile_worker_broker_candidate.get('worker_slots') != len(WORKER_DOMAINS):
+                p.error('mobile worker pool requires a matching HTTPS broker build')
             if (mobile_worker_candidate.get('target')!='mobile' or
                 mobile_worker_candidate.get('base_build_manifest_sha256')!=hashlib.sha256((ladybird_stage/'build.json').read_bytes()).hexdigest()):
                 p.error('stale mobile worker browser candidate; rebuild it from this Ladybird stage')
@@ -300,7 +303,7 @@ def main():
             'paint_frame','mobile_browser_frame','mobile_browser_input',
             'mobile_browser_state','https_upload','image_decode_slot'))
         if a.ladybird_workers:
-            require_initialized_setvar_symbols(out/'browser.elf',('browser_worker_agent_page',))
+            require_initialized_setvar_symbols(out/'browser.elf',('browser_worker_agent_page','browser_worker_agent_page_2'))
             require_initialized_setvar_symbols(out/'browser-worker.elf',('browser_worker_agent_page','https_upload'))
         image_decoder=ladybird_stage/'image_decoder.elf'
         assert image_decoder.is_file() and hashlib.sha256(image_decoder.read_bytes()).hexdigest()==ladybird_manifest['artifacts']['image_decoder.elf']
@@ -375,7 +378,7 @@ def main():
     if a.ladybird_workers:
         spec=importlib.util.spec_from_file_location('mobile_ladybird_workers',ROOT/'experiments/mobile-browser/ladybird_workers.py')
         mobile_workers=importlib.util.module_from_spec(spec);spec.loader.exec_module(mobile_workers)
-        mobile_workers.attach(system,mapping,region,channel)
+        mobile_workers.attach(system)
         mobile_workers.validate(system)
     channel('slint_ui',18,'native_browser',1)
     if a.browser_storage:
@@ -434,7 +437,7 @@ def main():
              'mobile-netsurf-maps' if a.maps else 'mobile-netsurf')
     manifest=dict(profile=profile,browser_engine='Ladybird' if a.ladybird else 'NetSurf',ladybird=a.ladybird,ladybird_workers=a.ladybird_workers,sdk_root_cnode_size_bits=sdk_root_cnode_size_bits,sdk_max_num_nodes=sdk_max_num_nodes,sdk_overlay_manifest_sha256=sdk_overlay_manifest_sha256,native_fetch_candidate=native_fetch_candidate,native_fetch_https_probe_candidate=native_fetch_https_probe_candidate,native_svg_images_candidate=native_svg_images_candidate,native_trusted_types_candidate=native_trusted_types_candidate,native_history_api_candidate=native_history_api_candidate,native_wasm_candidate=native_wasm_candidate,upstream_displaylist_candidate=upstream_displaylist_candidate,maps=a.maps,saved_data_used=False,development_storage_key=not a.maps_os_unlock,maps_os_unlock=a.maps_os_unlock,encrypted_browser_storage=a.browser_storage,browser_processes_restart_on_os_lock=a.maps_os_unlock,map_import=a.map_import,map_files=a.map_files,map_files_fixture=a.map_files_fixture,map_large_import=a.map_large_import,observation=a.observe,resolution=[1080,2340],browser_css_width=360,browser_scale=3,javascript=True,https=True,certificate_verification=True,private_tcp_slot=4,full_session_lock=False,source_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),sources={str(x.relative_to(ROOT)):digest(x) for x in sources},artifacts={x.name:digest(x) for x in out.glob('*.elf')},composer_sha256=digest(a.composer.resolve()),loader_sha256=digest(out/'loader.img'))
     if a.ladybird_workers:
-        manifest['ladybird_worker_runtime']={'profile':'one dedicated worker; bounded mailbox; private heap, GC pool and stack','browser_candidate_sha256':mobile_worker_candidate['sha256'],'worker_image_sha256':mobile_worker_image_candidate['sha256'],'broker_image_sha256':mobile_worker_broker_candidate['sha256'],'runtime_tested':False,'saved_data_used':False}
+        manifest['ladybird_worker_runtime']={'profile':'two dedicated workers with independent mailboxes, HTTPS lanes, timers and private VM memory','browser_candidate_sha256':mobile_worker_candidate['sha256'],'worker_image_sha256':mobile_worker_image_candidate['sha256'],'broker_image_sha256':mobile_worker_broker_candidate['sha256'],'runtime_tested':False,'saved_data_used':False}
     if cookie_profile_candidate is not None:manifest['cookie_profile_candidate']=cookie_profile_candidate
     if a.maps:manifest['map_region']=map_pin
     if a.map_storage:
@@ -474,18 +477,24 @@ def validate(system,observe=False,ladybird=False,browser_storage=False,ladybird_
     expected_browser={'ladybird_frame','mobile_browser_frame','browser_heap','browser_gc_pool','browser_vm_stack','mobile_browser_input','browser_request','browser_response','mobile_browser_state','https_upload'} if ladybird else {'mobile_browser_frame','browser_heap','mobile_browser_input','browser_request','browser_response','mobile_browser_state','https_upload'}
     if ladybird:expected_browser.add('image_decode_slot')
     if browser_storage:expected_browser.add('browser_transfer')
-    if ladybird_workers:expected_browser.add('worker_agent_page')
+    if ladybird_workers:expected_browser.update(worker_region('worker_agent_page', i) for i in range(len(WORKER_DOMAINS)))
     assert set(maps('native_browser'))==expected_browser
     expected_broker={'browser_https_heap','browser_request','browser_response','browser_tcp_io','rtc','https_upload'}
-    if ladybird_workers:expected_broker.update(('worker_https_request','worker_https_response','worker_https_upload','worker_tcp_io'))
+    if ladybird_workers:
+        expected_broker.update(worker_region(region, i) for i in range(len(WORKER_DOMAINS))
+                               for region in ('worker_https_request','worker_https_response','worker_https_upload','worker_tcp_io'))
     assert set(maps('browser_https'))==expected_broker
     browser_permissions=dict(mobile_browser_frame='rw',browser_heap='rw',mobile_browser_input='rw',browser_request='rw',browser_response='r',mobile_browser_state='rw',https_upload='rw')
     if ladybird:browser_permissions.update(ladybird_frame='rw',browser_gc_pool='rw',browser_vm_stack='rw',image_decode_slot='rw')
     if browser_storage:browser_permissions['browser_transfer']='rw'
-    if ladybird_workers:browser_permissions['worker_agent_page']='rw'
+    if ladybird_workers:
+        browser_permissions.update((worker_region('worker_agent_page', i), 'rw') for i in range(len(WORKER_DOMAINS)))
     assert {n:m.get('perms') for n,m in maps('native_browser').items()}==browser_permissions
     browser_https_permissions=dict(browser_https_heap='rw',browser_request='r',browser_response='rw',browser_tcp_io='rw',rtc='r',https_upload='r')
-    if ladybird_workers:browser_https_permissions.update(worker_https_request='r',worker_https_response='rw',worker_https_upload='r',worker_tcp_io='rw')
+    if ladybird_workers:
+        for i in range(len(WORKER_DOMAINS)):
+            browser_https_permissions.update((worker_region(region, i), perms) for region, perms in
+                (('worker_https_request','r'),('worker_https_response','rw'),('worker_https_upload','r'),('worker_tcp_io','rw')))
     assert {n:m.get('perms') for n,m in maps('browser_https').items()}==browser_https_permissions
     if ladybird_workers:
         spec=importlib.util.spec_from_file_location('mobile_ladybird_workers',ROOT/'experiments/mobile-browser/ladybird_workers.py')
@@ -503,13 +512,15 @@ def validate(system,observe=False,ladybird=False,browser_storage=False,ladybird_
         assert set(maps('image_decoder'))=={'image_decode_slot'} and maps('image_decoder')['image_decode_slot'].get('perms')=='rw'
         decoder_channel=[c for c in system.findall('channel') if {(e.get('pd'),e.get('id')) for e in c.findall('end')}=={('native_browser','7'),('image_decoder','0')}]
         assert len(decoder_channel)==1 and not any(e.get('pp')=='true' for e in decoder_channel[0])
-    private_and_services=('vault','wallet_app','simplex_agent','messages_app','image_decoder','browser_worker')+('offline_map','map_store','files_picker')
+    private_and_services=('vault','wallet_app','simplex_agent','messages_app','image_decoder')+WORKER_DOMAINS+('offline_map','map_store','files_picker')
     for name in private_and_services:
         if name not in domains:continue
         shared=(set(maps('native_browser'))|set(maps('browser_https')))&set(maps(name))
         allowed=({'browser_transfer'} if browser_storage and name=='vault' else
                  {'image_decode_slot'} if ladybird and name=='image_decoder' else
-                 {'worker_agent_page','worker_https_request','worker_https_response','worker_https_upload'} if ladybird_workers and name=='browser_worker' else set())
+                 {worker_region(region, WORKER_DOMAINS.index(name)) for region in
+                  ('worker_agent_page','worker_https_request','worker_https_response','worker_https_upload')}
+                 if ladybird_workers and name in WORKER_DOMAINS else set())
         assert shared==allowed,(name,shared,allowed)
     assert maps('slint_ui')['mobile_browser_frame'].get('perms')=='r'
     assert maps('slint_ui')['mobile_browser_state'].get('perms')=='r'

@@ -32,11 +32,12 @@ def replace_exact(path, old, new, count):
     path.write_text(contents.replace(old, new))
 
 
-def configured_kernel_options(board, root_cnode_bits):
+def configured_kernel_options(board, root_cnode_bits, memory_mib=2048):
     if root_cnode_bits not in (16, 17, 18, 19):
         raise ValueError("root CNode size must be between 16 and 19 bits")
     options = dict(board.kernel_options, QEMU_GIC_VERSION="3", CMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld")
     options["KernelRootCNodeSizeBits"] = str(root_cnode_bits)
+    options["QEMU_MEMORY"] = str(memory_mib)
     return options
 
 
@@ -66,7 +67,7 @@ def build_sdk(out, args):
     import build_sdk as upstream
 
     board = next(board for board in upstream.SUPPORTED_BOARDS if board.name == BOARD)
-    options = configured_kernel_options(board, args.root_cnode_bits)
+    options = configured_kernel_options(board, args.root_cnode_bits, args.memory_mib)
     upstream.SUPPORTED_BOARDS = (dataclasses.replace(board, smp_cores=args.cores, kernel_options=options),)
     sys.argv = ["build_sdk.py", *sdk_build_arguments(args.root_cnode_bits, sel4)]
     upstream.main()
@@ -112,6 +113,8 @@ def main():
                         help="build the original redistributor read for an A/B control")
     parser.add_argument("--root-cnode-bits", type=int, choices=(16, 17, 18, 19), default=17,
                         help="root capability-table size; non-default values rebuild the matching initializer")
+    parser.add_argument("--memory-mib", type=int, choices=(2048, 3072), default=2048,
+                        help="guest RAM to describe in the kernel and composer platform data")
     parser.add_argument("--release-sdk", type=Path, default=ROOT / f".cache/microkit-sdk-{VERSION}")
     parser.add_argument("--output", type=Path, help="new build directory")
     args = parser.parse_args()
@@ -120,6 +123,8 @@ def main():
         parser.error(f"Microkit {VERSION} SDK missing at {args.release_sdk}. Install it with ./dev setup.")
     variant = "original" if args.original_gicr else "fixed"
     suffix = "" if args.root_cnode_bits == 17 else f"-cnode{args.root_cnode_bits}"
+    if args.memory_mib != 2048:
+        suffix += f"-{args.memory_mib}mib"
     out = (args.output or ROOT / "build/hvf-smp" / f"{args.cores}-{args.conduit}-{variant}{suffix}").resolve()
     if out.exists():
         parser.error(f"Output already exists at {out}. Choose a new --output directory.")

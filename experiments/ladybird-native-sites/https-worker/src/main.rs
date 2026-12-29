@@ -20,10 +20,12 @@ use sel4_microkit::{
     Channel, ChannelSet, Handler, Infallible, MessageInfo, debug_println, get_mr,
     memory_region_symbol, protection_domain, set_mr,
 };
-const CLIENT_COUNT: usize = if cfg!(feature = "worker-client") { 2 } else { 1 };
+const CLIENT_COUNT: usize = if cfg!(feature = "worker-client") { 3 } else { 1 };
 const CLIENT: Channel = Channel::new(0);
 #[cfg(feature = "worker-client")]
 const WORKER_CLIENT: Channel = Channel::new(6);
+#[cfg(feature = "worker-client")]
+const WORKER_CLIENT_2: Channel = Channel::new(8);
 const ENTROPY: Channel = Channel::new(2);
 const TIMER: Channel = Channel::new(3);
 const BROWSER_ENTROPY: Channel = Channel::new(5);
@@ -171,17 +173,26 @@ fn init() -> Worker {
         upload: NonNull::new(*sel4_microkit::var!(worker_https_upload: usize = 0) as *mut u8),
         notify: WORKER_CLIENT,
         seen: 0,
+    }, ClientEndpoint {
+        request: memory_region_symbol!(worker_https_request_2:*mut Request),
+        reply: memory_region_symbol!(worker_https_response_2:*mut Reply),
+        #[cfg(any(feature = "csp-report", feature = "fetch-body"))]
+        upload: NonNull::new(*sel4_microkit::var!(worker_https_upload_2: usize = 0) as *mut u8),
+        notify: WORKER_CLIENT_2,
+        seen: 0,
     }];
     #[cfg(not(feature = "worker-client"))]
     let clients = [browser];
     #[cfg(feature = "worker-client")]
     unsafe {
-        let worker_reply = clients[1].reply.as_ptr();
-        ptr::write_bytes(worker_reply.cast::<u8>(), 0, core::mem::size_of::<Reply>());
-        (*worker_reply).magic = MAGIC;
+        for client in &clients[1..] {
+            let worker_reply = client.reply.as_ptr();
+            ptr::write_bytes(worker_reply.cast::<u8>(), 0, core::mem::size_of::<Reply>());
+            (*worker_reply).magic = MAGIC;
+        }
     }
     #[cfg(feature = "worker-client")]
-    let tcp = [tcp::Tcp::new(), tcp::Tcp::for_worker()];
+    let tcp = [tcp::Tcp::new(), tcp::Tcp::for_worker(), tcp::Tcp::for_second_worker()];
     #[cfg(not(feature = "worker-client"))]
     let tcp = [tcp::Tcp::new()];
     Worker {

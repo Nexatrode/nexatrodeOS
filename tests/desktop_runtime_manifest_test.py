@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/desktop-apps'))
 from runtime_manifest import APPS, inventory
+from worker_slots import WORKER_DOMAINS, attach_worker_pool
 
 
 class InventoryTest(unittest.TestCase):
@@ -50,55 +51,14 @@ class InventoryTest(unittest.TestCase):
         browser.set('name', 'ladybird_web')
         ET.SubElement(browser, 'program_image', path='ladybird_web.elf')
         self.add_ladybird_runtime_channels()
-        for name, size in (
-            ('worker_agent_page', '0x200000'),
-            ('worker_heap', '0x4000000'),
-            ('worker_gc_pool', '0x4000000'),
-            ('worker_vm_stack', '0x800000'),
-            ('worker_https_request', '0x1000'),
-            ('worker_https_response', '0x205000'),
-            ('worker_https_upload', '0x4000'),
-            ('worker_tcp_io', '0x1000'),
-        ):
-            ET.SubElement(self.system, 'memory_region', name=name, size=size)
-        ET.SubElement(browser, 'map', mr='worker_agent_page', vaddr='0x76000000', perms='rw')
-        broker = self.system.find("protection_domain[@name='browser_https']")
-        worker = ET.SubElement(self.system, 'protection_domain', name='browser_worker')
-        ET.SubElement(worker, 'program_image', path='browser-worker.elf')
-        for name, perms in (
-            ('worker_agent_page', 'rw'), ('worker_heap', 'rw'),
-            ('worker_gc_pool', 'rw'), ('worker_vm_stack', 'rw'),
-            ('worker_https_request', 'rw'), ('worker_https_response', 'r'),
-            ('worker_https_upload', 'rw'),
-        ):
-            ET.SubElement(worker, 'map', mr=name, perms=perms)
-        for name, perms in (
-            ('worker_https_request', 'r'), ('worker_https_response', 'rw'),
-            ('worker_https_upload', 'r'),
-        ):
-            ET.SubElement(broker, 'map', mr=name, perms=perms)
-        dhcp = ET.SubElement(self.system, 'protection_domain', name='dhcp_client')
-        for domain in (broker, dhcp):
-            ET.SubElement(domain, 'map', mr='worker_tcp_io', perms='rw')
-        transport = ET.SubElement(self.system, 'channel')
-        ET.SubElement(transport, 'end', pd='browser_https', id='7', pp='true')
-        ET.SubElement(transport, 'end', pd='dhcp_client', id='9')
+        for name in ('dhcp_client', 'timer_driver'):
+            ET.SubElement(self.system, 'protection_domain', name=name)
+        attach_worker_pool(self.system, 'ladybird_web', 0x76000000, 106)
         manager = ET.SubElement(self.system, 'protection_domain', name='desktop_manager')
-        self.system.remove(worker)
-        manager.append(worker)
-        for a, aid, b, bid, pp in (
-            ('ladybird_web', 8, 'browser_worker', 0, 'ladybird_web'),
-            ('ladybird_web', 9, 'browser_worker', 1, 'browser_worker'),
-        ):
-            channel = ET.SubElement(self.system, 'channel')
-            ET.SubElement(channel, 'end', pd=a, id=str(aid), notify='true')
-            ET.SubElement(channel, 'end', pd=b, id=str(bid), notify='true')
-        channel = ET.SubElement(self.system, 'channel')
-        ET.SubElement(channel, 'end', pd='browser_worker', id='6', notify='true')
-        ET.SubElement(channel, 'end', pd='browser_https', id='6', notify='true')
-        timer = ET.SubElement(self.system, 'channel')
-        ET.SubElement(timer, 'end', pd='browser_worker', id='7', pp='true', notify='false')
-        ET.SubElement(timer, 'end', pd='timer_driver', id='15', notify='true')
+        for name in WORKER_DOMAINS:
+            worker = self.system.find(f"protection_domain[@name='{name}']")
+            self.system.remove(worker)
+            manager.append(worker)
 
     def test_complete_groups_do_not_claim_lock_or_teardown(self):
         r = self.result()
@@ -253,17 +213,17 @@ class InventoryTest(unittest.TestCase):
         self.add_ladybird_worker()
         result = self.result()
         self.assertEqual(result['apps']['ladybird']['services'],
-                         ['browser_https', 'image_decoder', 'browser_worker'])
+                         ['browser_https', 'image_decoder', *WORKER_DOMAINS])
         request_channel = self.system.find(
             "channel/end[@pd='ladybird_web'][@id='8']/.."
         )
         request_channel.find("end[@pd='ladybird_web']").set('notify', 'false')
-        with self.assertRaisesRegex(ValueError, 'request channel must be a notification'):
+        with self.assertRaisesRegex(ValueError, 'invalid worker channel'):
             self.result()
         request_channel.find("end[@pd='ladybird_web']").set('notify', 'true')
         worker = self.system.find(".//protection_domain[@name='browser_worker']")
-        ET.SubElement(worker, 'map', mr='nexawal', perms='r')
-        with self.assertRaisesRegex(ValueError, 'worker runtime region.*shared'):
+        ET.SubElement(worker, 'map', mr='worker_heap_2', perms='r')
+        with self.assertRaisesRegex(ValueError, 'only its private runtime'):
             self.result()
 
     def add_display_lock_boundary(self, frontend):

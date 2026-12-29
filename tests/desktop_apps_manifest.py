@@ -85,7 +85,7 @@ def validate(path, directory, browser=False, ladybird=False, browser_storage=Fal
             expected.add('browser_transfer')
             assert locked, 'encrypted browser storage requires the wrapped lock profile'
         if ladybird_workers:
-            expected.add('worker_agent_page')
+            expected.update(('worker_agent_page','worker_agent_page_2'))
         assert maps(frontend) == expected | ({'desktop_display_mode'} if resize else set())
         assert maps('browser_https') & maps('wallet_app') == set()
         assert maps('browser_https') & maps('simplex_agent') == set()
@@ -113,24 +113,9 @@ def validate(path, directory, browser=False, ladybird=False, browser_storage=Fal
             assert edges[frontend,3]==('browser_https',0)
             assert maps(frontend) & maps('desktop_manager') >= {'browser_frame','browser_input'}
             if ladybird_workers:
-                assert 'browser_worker' in domains
-                assert maps('browser_worker') == {
-                    'worker_agent_page','worker_heap','worker_gc_pool','worker_vm_stack',
-                    'worker_https_request','worker_https_response','worker_https_upload'}
-                assert edges[frontend,8] == ('browser_worker',0)
-                assert edges[frontend,9] == ('browser_worker',1)
-                assert edges['browser_worker',6] == ('browser_https',6)
-                assert edges['browser_worker',7] == ('timer_driver',15)
-                assert maps('browser_worker') & {'browser_frame','browser_heap','browser_gc_pool',
-                    'browser_vm_stack','browser_transfer','wallet_frame','chat_frame'} == set()
-                assert maps('browser_https') >= {
-                    'worker_https_request','worker_https_response','worker_https_upload','worker_tcp_io'}
-                assert 'worker_tcp_io' in maps('dhcp_client')
-                assert 'browser_worker_tcp_page' in symbols
-                assert edges['browser_https',7] == ('dhcp_client',9)
-                if locked:
-                    assert 'worker_tcp_io' in maps('desktop_manager')
-                    assert 'browser_worker' in {pd.get('name') for pd in domains['desktop_manager'].findall('protection_domain')}
+                from worker_slots import validate_worker_pool
+                validate_worker_pool(system, frontend, supervisor='desktop_manager' if locked else None)
+                assert 'browser_worker_tcp_page' in symbols and 'browser_worker_tcp_page_2' in symbols
         else:
             assert edges[frontend,2]==('timer_driver',9)
             assert edges[frontend,3]==('browser_https',0)

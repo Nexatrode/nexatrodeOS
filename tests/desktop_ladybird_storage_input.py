@@ -171,6 +171,7 @@ WORKER_MODULE_PAGE = "/native-worker-module/test.html"
 WORKER_MODULE_PASS = "/native-worker-module/pass.txt"
 WORKER_FETCH_CASES = (("test.html", "pass.txt"), ("blocked.html", "blocked-pass.txt"))
 WORKER_TIMERS_BASE = "/native-worker-timers/"
+WORKER_POOL_BASE = "/native-worker-pool/"
 WORKER_FETCH_BASE = "/native-worker-fetch/"
 WORKER_NAVIGATION_MODES = ("starting", "running")
 
@@ -340,6 +341,28 @@ def exercise_worker_timers(browser, stage):
         browser.activity()
         time.sleep(.1)
     verify_worker_timer_requests(stage, offset)
+
+
+def verify_worker_pool_requests(stage, offset):
+    with (stage / "requests.jsonl").open("rb") as log:
+        log.seek(offset)
+        paths = [json.loads(row)["path"] for row in log if row.endswith(b"\n")]
+    paths = [path.removeprefix(WORKER_POOL_BASE) for path in paths if path.startswith(WORKER_POOL_BASE)]
+    assert {"held.txt", "fetch.txt", "release.txt", "after.txt", "replacement.js", "still.txt", "pass.txt"} <= set(paths)
+    assert paths.index("fetch.txt") < paths.index("replacement.js") < paths.index("release.txt") < paths.index("still.txt")
+    assert not ({"excess.js", "stale.txt"} & set(paths)), paths
+
+
+def exercise_worker_pool(browser, stage):
+    offset = fixture_log_offset(stage)
+    start = browser.address(WORKER_POOL_BASE + "test.html")
+    deadline = time.monotonic() + 150
+    while not worker_fixture_passed(stage, offset, WORKER_POOL_BASE + "pass.txt"):
+        if time.monotonic() >= deadline:
+            raise TimeoutError(browser.output()[start:][-6000:])
+        browser.activity()
+        time.sleep(.1)
+    verify_worker_pool_requests(stage, offset)
 
 
 def exercise_worker_navigation(browser):

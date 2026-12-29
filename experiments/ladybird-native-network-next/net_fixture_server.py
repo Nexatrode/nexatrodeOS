@@ -15,7 +15,7 @@ import base64,contextlib,hashlib,http.server,json,ssl,threading,time,os
 def serving(stage, *, trusted_secondary=False):
  import gates
  gates.configure(stage)
- cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=sites_fixture.WorkerParallelFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
+ cfg=json.loads((stage/'fixture.json').read_text());content=gates.Content(routes(cfg['good_port']));replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=sites_fixture.WorkerParallelFixture();worker_pool=sites_fixture.WorkerPoolFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0;cookie_vault_first_served=False
  # This server listens on the good and secondary fixture ports.
  content.update({path: response for path, response in sites_fixture.routes(cfg['good_port'],cfg['bad_port']).items()
                  if path.startswith('/native-worker')})
@@ -607,6 +607,7 @@ __httpsCheck('node-clone-deep',deep!==root&&deep.getAttribute('data-copy')==='ye
    elif (destination:=sites_fixture.worker_fixture_redirect(path,cfg['bad_port'])) is not None:
     status=302;headers['Location']=destination;mime,body='text/plain',b'redirect'
    elif path=='/oversize':mime,body='text/html',b'x'*65537
+   elif (pool := worker_pool.response(path)) is not None:status,mime,body=pool
    elif (parallel := worker_parallel.response(path)) is not None:status,mime,body=parallel
    elif path in content:mime,body=content[path]
    else:status=404;mime,body='text/plain',b'not found'

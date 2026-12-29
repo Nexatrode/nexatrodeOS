@@ -1,6 +1,10 @@
 """Phone-only Maps supervision; fresh wrapped-key fixtures, no personal disks."""
 import json,struct,xml.etree.ElementTree as ET
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ladybird-native-sites'))
+from worker_slots import WORKER_DOMAINS, worker_region
 NAMES=('offline_map','map_store')
 SIMPLEX_NAMES=('messages_app','simplex_agent','photo_reader','photo_worker','transcript_worker')
 BASE=0x2000000000
@@ -25,8 +29,7 @@ def session_members(domains, include_browser_storage=False):
         members+=browser_domains
         if 'image_decoder' in domains:
             members+=('image_decoder',)
-        if 'browser_worker' in domains:
-            members+=('browser_worker',)
+        members += tuple(name for name in WORKER_DOMAINS if name in domains)
     if include_browser_storage:
         required=('native_browser','browser_https')
         missing=tuple(name for name in required if name not in domains)
@@ -119,7 +122,7 @@ static const struct session_child session_children[]={
         assert 'browser_transfer' in owned
         assert 'browser_tcp_io' in owned
     if browser_worker:
-        assert 'worker_tcp_io' in owned
+        assert {worker_region('worker_tcp_io', i) for i in range(len(WORKER_DOMAINS))} <= owned
     endpoints=set()
     for link in system.findall('channel'):
         ends=list(link)

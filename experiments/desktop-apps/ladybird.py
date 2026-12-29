@@ -70,7 +70,9 @@ def build(root, out, stage, *, storage=False, workers=False):
         multi_client_manifest_path = worker_stage / 'https-worker-multiclient-candidate.json'
         multi_client_manifest = json.loads(multi_client_manifest_path.read_text())
         multi_client_image = Path(multi_client_manifest['artifact'])
-        if hashlib.sha256(multi_client_image.read_bytes()).hexdigest() != multi_client_manifest['sha256']:
+        from worker_slots import WORKER_DOMAINS
+        if (multi_client_manifest.get('worker_slots') != len(WORKER_DOMAINS)
+                or hashlib.sha256(multi_client_image.read_bytes()).hexdigest() != multi_client_manifest['sha256']):
             raise ValueError('stale worker-aware HTTPS broker candidate')
         shutil.copyfile(multi_client_image, out / 'https-worker.elf')
     else:
@@ -82,7 +84,7 @@ def build(root, out, stage, *, storage=False, workers=False):
         require_initialized_setvar_symbols(out / 'ladybird_web.elf', (
             'paint_frame', 'browser_window_frame', 'browser_input_queue',
             'desktop_display_mode', 'https_upload', 'image_decode_slot',
-            'browser_worker_agent_page'))
+            'browser_worker_agent_page', 'browser_worker_agent_page_2'))
         require_initialized_setvar_symbols(out / 'browser-worker.elf', (
             # Rust allocator/request setvars are runtime-managed by the same
             # path used by the existing browser. The new C transport slot is
@@ -154,63 +156,8 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
     worker.find(f"map[@mr='{rtc}']").set('cached', 'false')
 
     if workers:
-        if system.find("protection_domain[@name='browser_worker']") is not None:
-            raise ValueError('browser worker domain is already attached')
-        # One separately protected JS worker at a time. The mailbox is shared
-        # only by the browser and worker; all worker VM memory stays private.
-        for name, size, page in (
-            ('worker_agent_page', 0x200000, 0x200000),
-            ('worker_heap', 0x4000000, 0x200000),
-            ('worker_gc_pool', 0x4000000, 0x200000),
-            ('worker_vm_stack', 0x800000, 0x200000),
-            ('worker_https_request', 0x1000, 0x1000),
-            ('worker_https_response', 0x205000, 0x1000),
-            ('worker_https_upload', 0x4000, 0x1000),
-            ('worker_tcp_io', 0x1000, 0x1000),
-        ):
-            mr(name, size, page_size=hex(page))
-
-        mapping(frontend, 'worker_agent_page', 0x76000000, 'rw', 'browser_worker_agent_page')
-        native_worker = domain('browser_worker', 'browser-worker.elf', 106, 4500, 0x100000)
-        for name, address, perms, symbol in (
-            ('worker_heap', 0x40000000, 'rw', 'native_heap'),
-            ('worker_gc_pool', 0x48000000, 'rw', 'native_gc_pool'),
-            ('worker_vm_stack', 0x4c000000, 'rw', 'native_vm_stack'),
-            ('worker_agent_page', 0x60000000, 'rw', 'browser_worker_agent_page'),
-            ('worker_https_request', 0x75000000, 'rw', 'https_request'),
-            ('worker_https_response', 0x76000000, 'r', 'https_response'),
-            ('worker_https_upload', 0x77000000, 'rw', 'https_upload'),
-        ):
-            mapping(native_worker, name, address, perms, symbol)
-
-        browser_https = pd('browser_https')
-        for name, address, perms, symbol in (
-            ('worker_https_request', 0x6a100000, 'r', 'worker_https_request'),
-            ('worker_https_response', 0x6b000000, 'rw', 'worker_https_response'),
-            ('worker_https_upload', 0x6c000000, 'r', 'worker_https_upload'),
-            ('worker_tcp_io', 0x70001000, 'rw', 'worker_tcp_page'),
-        ):
-            mapping(browser_https, name, address, perms, symbol)
-
-        # The worker control mailbox and worker-fetch completion lane are
-        # notification channels by design. Keep each channel one-to-one.
-        for left, left_id, right, right_id in (
-            ('ladybird_web', 8, 'browser_worker', 0),
-            ('ladybird_web', 9, 'browser_worker', 1),
-            ('browser_worker', 6, 'browser_https', 6),
-        ):
-            channel_node = ET.SubElement(system, 'channel')
-            ET.SubElement(channel_node, 'end', pd=left, id=str(left_id), notify='true')
-            ET.SubElement(channel_node, 'end', pd=right, id=str(right_id), notify='true')
-
-        timer_channel = ET.SubElement(system, 'channel')
-        ET.SubElement(timer_channel, 'end', pd='browser_worker', id='7', pp='true', notify='false')
-        ET.SubElement(timer_channel, 'end', pd='timer_driver', id='15', notify='true')
-
-        mapping(pd('dhcp_client'), 'worker_tcp_io', 0x49003000, 'rw', 'browser_worker_tcp_page')
-        channel_node = ET.SubElement(system, 'channel')
-        ET.SubElement(channel_node, 'end', pd='browser_https', id='7', pp='true', notify='false')
-        ET.SubElement(channel_node, 'end', pd='dhcp_client', id='9', notify='false')
+        from worker_slots import attach_worker_pool
+        attach_worker_pool(system, 'ladybird_web', 0x76000000, 106)
 
     # Ladybird's rendering opportunity and the native toolbar's coalesced
     # redraw both depend on recurring frame callbacks. Keep the timer source

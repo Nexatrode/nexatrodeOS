@@ -32,7 +32,7 @@ class DesktopComposerCatalogTests(unittest.TestCase):
         normal = build_composer.mobile_service_names(files_picker=True, browser_storage=True)
         self.assertEqual(build_composer.mobile_service_names(
             files_picker=True, browser_storage=True, ladybird_workers=True),
-            [*normal, "browser_worker"])
+            [*normal, "browser_worker", "browser_worker_2"])
         with self.assertRaisesRegex(ValueError, "requires Ladybird"):
             build_composer.mobile_service_names(ladybird_workers=True)
 

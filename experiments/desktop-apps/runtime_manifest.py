@@ -4,7 +4,12 @@ This describes actual SDF mappings, not app-supplied permission requests. Unknow
 domains and private cross-app mappings fail the build rather than silently
 falling outside the future lock/restart boundary.
 """
+import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ladybird-native-sites'))
+from worker_slots import WORKER_DOMAINS, validate_worker_pool
 
 APPS = {
     'simplex': dict(frontend='chat_ui', services=(
@@ -14,16 +19,6 @@ APPS = {
     'netsurf': dict(frontend='native_browser', services=('browser_https',)),
 }
 LADYBIRD = dict(frontend='ladybird_web', services=('browser_https', 'image_decoder'))
-LADYBIRD_WORKER = dict(
-    region='worker_agent_page',
-    region_bytes=0x200000,
-    broker_regions=('worker_https_request', 'worker_https_response', 'worker_https_upload'),
-    browser_request_endpoint=8,
-    worker_request_endpoint=0,
-    browser_event_endpoint=9,
-    worker_event_endpoint=1,
-    image='browser-worker.elf',
-)
 INFRASTRUCTURE = frozenset((
     'vault', 'clock', 'entropy_rng', 'blk_driver', 'blk_virt', 'timer_driver',
     'browser_tick',
@@ -50,7 +45,7 @@ def inventory(path, *, browser=True, maps=False, locked=False):
             apps[browser_profile] = dict(
                 LADYBIRD,
                 services=(*LADYBIRD['services'],
-                          *(('browser_worker',) if 'browser_worker' in domains else ())),
+                          *(name for name in WORKER_DOMAINS if name in domains)),
             )
         else:
             apps[browser_profile] = APPS['netsurf']
@@ -92,14 +87,6 @@ def inventory(path, *, browser=True, maps=False, locked=False):
             end.get('pd') == source_pd and int(end.get('id')) == source_id
             and end.get('pp') == 'true' for end in channel.findall('end'))
 
-    def has_notification_channel(source_pd, source_id, target_pd, target_id):
-        channel = has_channel(source_pd, source_id, target_pd, target_id)
-        if channel is None:
-            return False
-        ends = channel.findall('end')
-        return len(ends) == 2 and all(end.get('notify') == 'true'
-                                      and end.get('pp') != 'true' for end in ends)
-
     browser_storage_channel = has_channel('ladybird_web', 4, 'vault', 11)
     browser_storage = browser_storage_channel is not None
     # The upstream Rust runtime must reach randomness and wall-clock services
@@ -128,85 +115,8 @@ def inventory(path, *, browser=True, maps=False, locked=False):
             raise ValueError('Ladybird image decoder must only map its bounded shared slot')
         if has_channel('ladybird_web', 7, 'image_decoder', 0) is None:
             raise ValueError('Ladybird image decoder notification channel is missing')
-        if 'browser_worker' in domains:
-            worker = domains['browser_worker']
-            image = worker.find('program_image')
-            if image is None or image.get('path') != LADYBIRD_WORKER['image']:
-                raise ValueError('Ladybird worker must be a separate browser-worker.elf service')
-            worker_region = LADYBIRD_WORKER['region']
-            region = next((item for item in system.findall('memory_region')
-                           if item.get('name') == worker_region), None)
-            if region is None or int(region.get('size', '0').replace('_', ''), 0) != LADYBIRD_WORKER['region_bytes']:
-                raise ValueError('Ladybird worker page must be exactly 2 MiB')
-            worker_maps = worker.findall('map')
-            mailbox_maps = [mapping for mapping in worker_maps
-                            if mapping.get('mr') == worker_region and mapping.get('perms') == 'rw']
-            if len(mailbox_maps) != 1:
-                raise ValueError('Ladybird worker must have one read/write mailbox mapping')
-            if not has_map('ladybird_web', worker_region, 'rw'):
-                raise ValueError('Ladybird browser is missing its worker mailbox mapping')
-            mailbox_peers = {domain.get('name') for domain in domains.values()
-                             if any(mapping.get('mr') == worker_region
-                                    for mapping in domain.findall('map'))}
-            if not {'ladybird_web', 'browser_worker'} <= mailbox_peers or mailbox_peers - {
-                'ladybird_web', 'browser_worker', 'desktop_manager'
-            }:
-                raise ValueError('Ladybird worker mailbox must be shared only with the browser')
-            # Worker VM memory stays private. Three bounded network buffers
-            # are shared only with browser_https so the fetch broker can copy
-            # requests/responses without mapping either process's heap.
-            broker_regions = set(LADYBIRD_WORKER['broker_regions'])
-            private_worker_maps = [mapping for mapping in worker_maps
-                                   if mapping.get('mr') != worker_region
-                                   and mapping.get('mr') not in broker_regions]
-            if not any(mapping.get('perms') == 'rw' for mapping in private_worker_maps):
-                raise ValueError('Ladybird worker needs a private writable runtime region')
-            for mapping in private_worker_maps:
-                peers = [domain.get('name') for domain in domains.values()
-                         if domain is not worker and domain.get('name') != 'desktop_manager' and any(
-                             peer.get('mr') == mapping.get('mr') for peer in domain.findall('map'))]
-                if peers:
-                    raise ValueError(
-                        f'Ladybird worker runtime region {mapping.get("mr")} is shared with {peers}')
-            for region_name, worker_perms in (
-                ('worker_https_request', 'rw'),
-                ('worker_https_response', 'r'),
-                ('worker_https_upload', 'rw'),
-            ):
-                peers = {domain.get('name') for domain in domains.values()
-                         if any(peer.get('mr') == region_name for peer in domain.findall('map'))}
-                if not {'browser_worker', 'browser_https'} <= peers or peers - {
-                    'browser_worker', 'browser_https', 'desktop_manager'
-                }:
-                    raise ValueError(
-                        f'Ladybird worker broker page {region_name} must be shared only with browser_https')
-                if not has_map('browser_worker', region_name, worker_perms):
-                    raise ValueError(f'Ladybird worker broker page {region_name} has incorrect permissions')
-            if not has_notification_channel(
-                'ladybird_web', LADYBIRD_WORKER['browser_request_endpoint'],
-                'browser_worker', LADYBIRD_WORKER['worker_request_endpoint']):
-                raise ValueError('Ladybird worker request channel must be a notification channel')
-            if not has_notification_channel(
-                'browser_worker', LADYBIRD_WORKER['worker_event_endpoint'],
-                'ladybird_web', LADYBIRD_WORKER['browser_event_endpoint']):
-                raise ValueError('Ladybird worker event channel must be a notification channel')
-            if not has_notification_channel('browser_worker', 6, 'browser_https', 6):
-                raise ValueError('Ladybird worker HTTPS completion channel must be a notification channel')
-            timer = has_channel('browser_worker', 7, 'timer_driver', 15)
-            if timer is None or not has_protected_channel('browser_worker', 7, 'timer_driver', 15) or any(
-                    end.get('notify') != ('true' if end.get('pd') == 'timer_driver' else 'false')
-                    or (end.get('pd') == 'timer_driver' and end.get('pp') == 'true')
-                    for end in timer):
-                raise ValueError('Ladybird worker timer needs a protected request and one-way wakeup')
-            tcp_owners = {domain.get('name') for domain in domains.values()
-                          if any(mapping.get('mr') == 'worker_tcp_io' for mapping in domain.findall('map'))}
-            if not {'browser_https', 'dhcp_client'} <= tcp_owners or tcp_owners - {
-                    'browser_https', 'dhcp_client', 'desktop_manager'}:
-                raise ValueError('Ladybird worker TCP page must be private to the broker and DHCP service')
-            if not has_protected_channel('browser_https', 7, 'dhcp_client', 9):
-                raise ValueError('Ladybird HTTPS broker needs a dedicated worker TCP endpoint')
-            if 'desktop_manager' not in domains or 'browser_worker' not in managed:
-                raise ValueError('Ladybird worker must be in the browser supervisor group')
+        if any(name in domains for name in WORKER_DOMAINS):
+            validate_worker_pool(system, 'ladybird_web', supervisor='desktop_manager')
     # The lock supervisor's acknowledgement is meaningful only if the GPU
     # compositor can cover the screen and erase its retained browser surface.
     # In particular, Ladybird's standalone paint_display process must not be

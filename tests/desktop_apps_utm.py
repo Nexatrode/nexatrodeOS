@@ -358,7 +358,9 @@ def main():
             base_names=[('ladybird_web' if name=='native_browser' else name) for name in base_names]
             browser_index=base_names.index('browser_https')
             base_names.insert(browser_index+1,'image_decoder')
-            if a.ladybird_workers:base_names.insert(browser_index+2,'browser_worker')
+            if a.ladybird_workers:
+                from worker_slots import WORKER_DOMAINS
+                base_names[browser_index+2:browser_index+2] = WORKER_DOMAINS
         assert provenance.get('desktop_session') and provenance['service_names']==base_names==list(session_names),'wrong managed composer catalog'
         assert hashlib.sha256(a.composer.read_bytes()).hexdigest()==provenance['composer_sha256']
         desktop_session.attach(system,out,mapping,channel,mr,maps=a.maps,ladybird=a.ladybird,
@@ -402,6 +404,7 @@ def main():
         sources += [ROOT/'experiments/desktop-apps/ladybird.py',ROOT/'experiments/desktop-apps/runtime_manifest.py',ROOT/'tests/ladybird_desktop_input_bridge_test.c',ROOT/'tests/ladybird_desktop_surface_bridge_test.c']
     if a.ladybird_workers:
         sources += [ROOT/'experiments/desktop-apps/session.py',ROOT/'experiments/desktop-integrated/build_composer.py',ROOT/'tests/desktop_runtime_manifest_test.py']
+        sources.append(ROOT/'experiments/ladybird-native-sites/worker_slots.py')
         sources += [ladybird_stage/name for name in ('worker-agent-image-candidate.json','https-worker-multiclient-candidate.json')]
         if not a.ladybird_storage:
             sources += [ladybird_stage/name for name in (
@@ -430,6 +433,9 @@ def main():
     elif a.ladybird:
         ladybird_build=json.loads((ladybird_stage/'build.json').read_text())
         manifest['ladybird_cookie_profile_candidate']=ladybird_build.get('cookie_profile')
+    platform = composer_config.parents[2] / 'platform_gen.json'
+    physical_memory = json.loads(platform.read_text())['memory']
+    manifest['guest_memory_mib'] = sum(region['end'] - region['start'] for region in physical_memory) // (1024 * 1024)
     manifest['composer_sdk']={'path':str(composer_sdk),'root_cnode_size_bits':int(composer_kernel['ROOT_CNODE_SIZE_BITS']),'config_sha256':sha(composer_config),'initializer_sha256':sha(composer_initialiser)}
     if a.maps:
         manifest['map_storage']=a.map_storage

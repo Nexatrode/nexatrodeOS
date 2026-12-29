@@ -95,6 +95,31 @@ def atomic_write(destination,contents):
     with temporary.open('xb') as restored:
         restored.write(contents);restored.flush();os.fsync(restored.fileno())
     os.replace(temporary,destination)
+
+
+def configure_guest_memory(config_path, tag, memory_mib):
+    """Apply the assembled kernel's RAM map to the stopped fixture."""
+    old_config = config_path.read_bytes()
+    cfg = plistlib.loads(old_config)
+    if cfg['Information']['UUID'] != tag:
+        raise ValueError('cannot change RAM for a different VM')
+    if cfg['System']['MemorySize'] == memory_mib:
+        return
+    cfg['System']['MemorySize'] = memory_mib
+    atomic_write(config_path, plistlib.dumps(cfg))
+    try:
+        reload_configuration(tag)
+    except (OSError, subprocess.SubprocessError):
+        atomic_write(config_path, old_config)
+        raise
+
+
+def reload_configuration(tag):
+    subprocess.run(['/usr/bin/osascript', '-e', 'on run argv', '-e',
+                    'tell application id "com.utmapp.UTM" to reload configuration of virtual machine id (item 1 of argv)',
+                    '-e', 'end run', tag], check=True, timeout=35)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--guest',type=Path,required=True);p.add_argument('--template',type=Path,required=True);p.add_argument('--boot-only',action='store_true');p.add_argument('--boot-timeout',type=int,default=120,help='seconds to wait for guest readiness (large CapDL images may need longer)');p.add_argument('--profile-frozen-runtime',action='store_true',help='benchmark an archived disposable profiling runtime while its sources evolve');p.add_argument('--leave-running',action='store_true');p.add_argument('--reuse',action='store_true',help='update only this build stage’s recorded blank-data disposable VM in place');p.add_argument('--gpu-navigation',action='store_true');p.add_argument('--ladybird-storage-e2e',action='store_true',help='exercise JavaScript storage through enrollment, OS lock, and cold reboot using a disposable wrapped vault');p.add_argument('--ladybird-smoke-only',action='store_true',help='test Ladybird packaged navigation and HTTPS without SimpleX or wallet workload');p.add_argument('--ladybird-wasm-smoke',action='store_true',help='exercise upstream WebAssembly on a controlled HTTPS page in a disposable desktop VM');p.add_argument('--ladybird-cookie-smoke',action='store_true',help='exercise the actual desktop window adapter against controlled session-cookie fixtures');p.add_argument('--ladybird-cookie-stage',type=Path,help='opt-in CookieJar candidate stage used only by --ladybird-cookie-smoke');p.add_argument('--boot-hidden',action='store_true',help='run only automated QMP checks in a background disposable VM; no visible interaction');p.add_argument('--native-input-probe',action='store_true',help='display-only agent mouse bypass and host event trace in this disposable VM');p.add_argument('--gpu-command-trace',action='store_true',help='timestamped GPU command/fence diagnostics in this disposable VM; never input events');p.add_argument('--vault-mib',type=int,choices=(64,128,256),default=64,help='size of a fresh disposable vault disk; never resize an existing vault');a=p.parse_args()
     guest=a.guest.resolve();assert guest.is_relative_to(ROOT/'build/desktop-apps')
@@ -165,6 +190,8 @@ def main():
         assert not (guest/'session.json').exists(),'use --reuse for this build stage’s recorded VM'
         tag=str(uuid.uuid4()).upper();bundle=guest/('Desktop-Apps-'+tag[:8]+'.utm');data=bundle/'Data';data.mkdir(parents=True)
         cfg=plistlib.loads(a.template.read_bytes())
+    change_memory = cfg['System']['MemorySize'] != m.get('guest_memory_mib', 2048)
+    cfg['System']['MemorySize'] = m.get('guest_memory_mib', 2048)
     assert cfg['System']['CPUCount']==4 and cfg['QEMU']['Hypervisor'] is True
     assert cfg['Network']==[] and len(cfg['Drive'])==(2 if a.reuse and m.get('map_storage') else 1)
     cfg['Information'].update(UUID=tag,Name=('NexatrodeOS Desktop Trio — Disposable ' if m.get('browser') else 'NexatrodeOS Apps — Disposable ')+tag[:8]);cfg['Serial']=[];cfg['Sharing'].update(ClipboardSharing=False,DirectoryShareMode='None');cfg['QEMU']['DebugLog']=False
@@ -234,6 +261,8 @@ def main():
         assert m.get('desktop_resize')
         opts.extend(['-D '+str(data/'native-input.trace'),'-d trace:input_event_*'])
     (bundle/'config.plist').write_bytes(plistlib.dumps(cfg));monitor=QmpPipe(mp)
+    if a.reuse and change_memory:
+        reload_configuration(tag)
     session={'uuid':tag,'bundle':str(bundle),'saved_data_used':False,'test_passed':False,
              'validation_scope':'boot only; native input not checked' if a.boot_only else 'automated QMP app input',
              'profile_frozen_runtime':a.profile_frozen_runtime,'native_input_trace':a.native_input_probe,'gpu_command_trace':a.gpu_command_trace,'loader_sha256':m['loader_sha256'],'gpu_verify':m.get('gpu_verify',False),'reused_existing_vm':a.reuse};(guest/'session.json').write_text(json.dumps(session,indent=2)+'\n')

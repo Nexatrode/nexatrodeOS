@@ -14,6 +14,7 @@
 #error "Ladybird worker TCP requires private browser wire pages"
 #endif
 #define BROWSER_WORKER_TCP_CHANNEL 9
+#define BROWSER_WORKER_TCP_CHANNEL_2 11
 #define BROWSER_TCP_RESET_CHANNEL 10
 #define BROWSER_TCP_RESET 0x446
 #define BROWSER_TCP_RESET_OK 0x447
@@ -21,9 +22,11 @@
 /** Slot 2 = wallet PD; slot 3 = scan_worker (agent keeps 0/1). */
 #ifdef DESKTOP_BROWSER_NETWORK
 #ifdef LADYBIRD_WORKER_TCP
-#define HASKELL_TCP_SESSIONS 6
+#define HASKELL_TCP_SESSIONS 7
 #define HASKELL_TCP_BROWSER_WORKER_SLOT 5u
+#define HASKELL_TCP_BROWSER_WORKER_SLOT_2 6u
 extern uintptr_t browser_worker_tcp_page;
+extern uintptr_t browser_worker_tcp_page_2;
 #else
 #define HASKELL_TCP_SESSIONS 5
 #endif

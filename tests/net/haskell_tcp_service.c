@@ -86,6 +86,7 @@ _Static_assert(DNS_SLOT_COUNT <= 7, "DNS callbacks encode slot + 1 in three bits
 uintptr_t browser_tcp_page;
 #ifdef LADYBIRD_WORKER_TCP
 uintptr_t browser_worker_tcp_page;
+uintptr_t browser_worker_tcp_page_2;
 #endif
 #ifdef DESKTOP_PRIVATE_TCP
 uintptr_t wallet_tcp_page;
@@ -571,7 +572,7 @@ unsigned haskell_tcp_cancel(void)
     struct tcp_session *session = selected_session();
     if (session == NULL) return HASKELL_TCP_ERROR;
 #ifdef LADYBIRD_WORKER_TCP
-    if (active_slot == HASKELL_TCP_BROWSER_SLOT || active_slot == HASKELL_TCP_BROWSER_WORKER_SLOT) {
+    if (active_slot >= HASKELL_TCP_BROWSER_SLOT && active_slot <= HASKELL_TCP_BROWSER_WORKER_SLOT_2) {
         /* The next job can reuse this lane even if its predecessor was still
          * resolving DNS. The next query increments the callback generation. */
         memset(&dns_slots.slots[active_slot], 0, sizeof(dns_slots.slots[active_slot]));
@@ -596,7 +597,7 @@ unsigned haskell_tcp_cancel(void)
 void haskell_browser_tcp_reset(void)
 {
     /* The phone supervisor suspends the broker before issuing this request. */
-    for (unsigned slot = HASKELL_TCP_BROWSER_SLOT; slot <= HASKELL_TCP_BROWSER_WORKER_SLOT; ++slot) {
+    for (unsigned slot = HASKELL_TCP_BROWSER_SLOT; slot <= HASKELL_TCP_BROWSER_WORKER_SLOT_2; ++slot) {
         haskell_tcp_select(slot, true);
         haskell_tcp_cancel();
         memset(rx_buffer(&sessions[slot]), 0, RX_CAPACITY);
@@ -655,6 +656,7 @@ bool haskell_simplex_network_transition(bool unlock, uint64_t epoch)
     simplex_wipe((void*)browser_tcp_page,4096);
 #ifdef LADYBIRD_WORKER_TCP
     simplex_wipe((void*)browser_worker_tcp_page,4096);
+    simplex_wipe((void*)browser_worker_tcp_page_2,4096);
 #endif
 #endif
     simplex_network_epoch = epoch;

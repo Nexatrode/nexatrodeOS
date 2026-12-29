@@ -378,7 +378,7 @@ def build(target: str = "desktop", *, storage_link: Path | None = None) -> dict:
         "linked_candidate": True,
         "runtime_tested": False,
         "scope": f"{target} PageClient Start and terminate requests compiled and linked against the worker mailbox candidate",
-        "worker_limit": "one dedicated worker at a time; sequential slot reuse passed in the composed disposable runtime; concurrent workers are not connected",
+        "worker_limit": 2,
         "remaining": ("integrate the worker-enabled browser and service domain into the desktop product composition"
                       if target == "desktop" else
                       "compose this mobile candidate with the isolated worker service and verify it in a disposable phone runtime"),

@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 REVISION = "ec86afdcd662b5976d11d4994acf1b11a2979882"
 
@@ -17,7 +18,7 @@ def desktop_service_names(*, ladybird=False, ladybird_workers=False, desktop_map
     apps = dict(runtime.APPS)
     if ladybird:
         apps.pop("netsurf")
-        services=(*runtime.LADYBIRD["services"], *(('browser_worker',) if ladybird_workers else ()))
+        services=(*runtime.LADYBIRD["services"], *(runtime.WORKER_DOMAINS if ladybird_workers else ()))
         apps["ladybird"] = {**runtime.LADYBIRD,"services":services}
     names = [name for app in apps.values() for name in (app["frontend"], *app["services"])]
     if desktop_maps:
@@ -41,7 +42,9 @@ def mobile_service_names(*, files_picker=False, browser_storage=False, ladybird=
     if ladybird_workers:
         if not ladybird:
             raise ValueError("mobile Worker supervision requires Ladybird")
-        names.append("browser_worker")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ladybird-native-sites'))
+        from worker_slots import WORKER_DOMAINS
+        names.extend(WORKER_DOMAINS)
     return names
 
 

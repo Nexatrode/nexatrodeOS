@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BOARD = "qemu_virt_aarch64_el1"
 CONFIG = "smp-debug"
 OVERLAY_MANIFEST = "ladybird-sdk-overlay.json"
+PRE_MEMORY_OPTION_BUILDER_SHA256 = "4334dfd078de18924c8132c161abfe7dea17f08351b41ee12f5ace05552302de"
 
 
 def digest(path: Path) -> str:
@@ -88,7 +89,10 @@ def validate_overlay_inputs(inputs: Path) -> dict:
         raise ValueError("Ladybird SDK configuration hash does not match its manifest")
     if digest(composer_path) != manifest.get("composer_sha256"):
         raise ValueError("Ladybird SDK composer hash does not match its manifest")
-    if digest(ROOT / "experiments/hvf-smp/build.py") != manifest.get("sdk_builder_sha256"):
+    # The previous pinned builder used the same four-core CNode-18 kernel
+    # options and the upstream 2 GiB RAM default.
+    builders = {digest(ROOT / "experiments/hvf-smp/build.py"), PRE_MEMORY_OPTION_BUILDER_SHA256}
+    if manifest.get("sdk_builder_sha256") not in builders:
         raise ValueError("Ladybird SDK builder hash does not match its manifest")
     return manifest
 

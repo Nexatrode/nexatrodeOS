@@ -53,23 +53,14 @@ class Contracts(unittest.TestCase):
         self.mapped('slint_ui','mobile_browser_input').set('vaddr','0x40001000')
         with self.assertRaisesRegex(AssertionError,'overlapping mappings'):builder.validate(self.system)
     def test_ladybird_worker_uses_private_runtime_and_one_to_one_notification_lanes(self):
-        def region(name,size,**kw):ET.SubElement(self.system,'memory_region',name=name,size=hex(size),**kw)
-        def mapping(domain,name,va,perms,symbol=None,cached=True):
-            ET.SubElement(domain,'map',mr=name,vaddr=hex(va),perms=perms,**({'setvar_vaddr':symbol} if symbol else {}))
-        def channel(left,lid,right,rid,protected=False,notify=False):
-            c=ET.SubElement(self.system,'channel')
-            la={'pp':'true'} if protected else {}
-            ra={}
-            if notify:la['notify']='true';ra['notify']='true'
-            ET.SubElement(c,'end',pd=left,id=str(lid),**la)
-            ET.SubElement(c,'end',pd=right,id=str(rid),**ra)
-        mobile_workers.attach(self.system,mapping,region,channel)
+        ET.SubElement(self.system, 'protection_domain', name='timer_driver')
+        mobile_workers.attach(self.system)
         mobile_workers.validate(self.system)
-        self.assertEqual(self.mapped('native_browser','worker_agent_page').get('perms'),'rw')
-        self.assertEqual(self.mapped('browser_worker','worker_https_response').get('perms'),'r')
-        timer = self.system.find("channel/end[@pd='timer_driver']")
+        self.assertEqual(self.mapped('native_browser','worker_agent_page_2').get('perms'),'rw')
+        self.assertEqual(self.mapped('browser_worker_2','worker_https_response_2').get('perms'),'r')
+        timer = self.system.find("channel/end[@pd='timer_driver'][@id='16']")
         timer.set('notify', 'false')
-        with self.assertRaisesRegex(ValueError, 'one-way wakeup'):
+        with self.assertRaisesRegex(ValueError, 'invalid worker channel'):
             mobile_workers.validate(self.system)
         timer.set('notify', 'true')
         ET.SubElement(self.system.find("protection_domain[@name='browser_worker']"),'map',mr='private_vault',vaddr='0x90000000',perms='r')

@@ -13,68 +13,81 @@ namespace NativeWeb {
 
 int encode_native_worker_start_request(Web::HTML::WorkerAgentStartRequest const&, u8*, u32, u32*);
 
-static u64 active_agent_id;
-static u64 active_owner_token;
-static u64 last_received_sequence;
-static u64 next_agent_id = 1;
-static bool termination_pending;
-static bool terminating;
-static struct {
-    u64 agent_id;
-    u64 owner_token;
-    u32 length;
-    u8 payload[LADYBIRD_WORKER_PAYLOAD_BYTES];
-} waiting_start;
+struct WorkerSlot {
+    u64 agent_id { 0 };
+    u64 owner_token { 0 };
+    u64 last_received_sequence { 0 };
+    bool termination_pending { false };
+    bool terminating { false };
+    struct {
+        u64 agent_id { 0 };
+        u64 owner_token { 0 };
+        u32 length { 0 };
+        u8 payload[LADYBIRD_WORKER_PAYLOAD_BYTES];
+    } waiting;
+};
 
-static bool native_worker_browser_slot_available()
-{
-    return active_agent_id == 0 && active_owner_token == 0;
-}
+static WorkerSlot slots[LADYBIRD_WORKER_SLOT_COUNT];
+static u64 next_agent_generation = 1;
 
-static u64 native_worker_browser_allocate_agent_id()
+static u64 allocate_agent_id(unsigned slot)
 {
-    auto agent_id = next_agent_id++;
-    if (agent_id == 0 || next_agent_id == 0) {
-        next_agent_id = 0; // Exhaustion is terminal until this browser domain restarts.
+    if (next_agent_generation > UINT64_MAX / LADYBIRD_WORKER_SLOT_COUNT)
         return 0;
-    }
-    return agent_id;
+    return next_agent_generation++ * LADYBIRD_WORKER_SLOT_COUNT + slot;
 }
 
-static void native_worker_browser_track_worker(u64 agent_id, u64 owner_token)
+static void activate(WorkerSlot& slot, u64 agent_id, u64 owner_token)
 {
-    if (agent_id == 0 || owner_token == 0 || !native_worker_browser_slot_available())
-        return;
-    active_agent_id = agent_id;
-    active_owner_token = owner_token;
-    last_received_sequence = 0;
-    termination_pending = false;
-    terminating = false;
+    slot.agent_id = agent_id;
+    slot.owner_token = owner_token;
+    slot.last_received_sequence = 0;
+    slot.termination_pending = false;
+    slot.terminating = false;
+}
+
+static unsigned find_slot_for_start()
+{
+    // Prefer a vacant domain. A domain finishing termination may hold one
+    // successor until its previous owner acknowledges the terminal event.
+    unsigned closing = LADYBIRD_WORKER_SLOT_COUNT;
+    for (unsigned i = 0; i < LADYBIRD_WORKER_SLOT_COUNT; ++i) {
+        auto const& slot = slots[i];
+        if (!native_worker_slot_available(i) || slot.waiting.agent_id)
+            continue;
+        if (!slot.agent_id)
+            return i;
+        if (slot.terminating && closing == LADYBIRD_WORKER_SLOT_COUNT)
+            closing = i;
+    }
+    return closing;
 }
 
 Web::HTML::WorkerAgentId native_worker_browser_start(Web::HTML::WorkerAgentStartRequest&& request)
 {
-    if ((native_worker_browser_slot_available() || terminating) && !waiting_start.agent_id
-        && request.owner_token != 0
+    auto index = find_slot_for_start();
+    if (index < LADYBIRD_WORKER_SLOT_COUNT && request.owner_token != 0
         && request.agent_type == Web::Bindings::AgentType::DedicatedWorker
         && request.caller_is_secure_context && !request.url.includes_credentials()
         && NativeHTTPS::allowed(request.url)
         && request.outside_settings.origin.is_same_origin(request.url.origin())) {
-        auto agent_id = native_worker_browser_allocate_agent_id();
+        auto& slot = slots[index];
+        auto& waiting = slot.waiting;
+        auto agent_id = allocate_agent_id(index);
         u32 payload_length = 0;
-        if (agent_id != 0 && encode_native_worker_start_request(
-                request, waiting_start.payload, sizeof(waiting_start.payload), &payload_length) == LADYBIRD_WORKER_STATUS_OK) {
-            if (terminating) {
-                waiting_start.agent_id = agent_id;
-                waiting_start.owner_token = request.owner_token;
-                waiting_start.length = payload_length;
+        if (agent_id && encode_native_worker_start_request(
+                request, waiting.payload, sizeof(waiting.payload), &payload_length) == LADYBIRD_WORKER_STATUS_OK) {
+            if (slot.terminating) {
+                waiting.agent_id = agent_id;
+                waiting.owner_token = request.owner_token;
+                waiting.length = payload_length;
                 return agent_id;
             }
             auto status = native_worker_agent_publish(LADYBIRD_WORKER_START, LADYBIRD_WORKER_STATUS_OK,
-                agent_id, request.owner_token, 1, 1, waiting_start.payload, payload_length);
-            __builtin_memset(waiting_start.payload, 0, payload_length);
+                agent_id, request.owner_token, 1, 1, waiting.payload, payload_length);
+            __builtin_memset(waiting.payload, 0, payload_length);
             if (status == LADYBIRD_WORKER_STATUS_OK) {
-                native_worker_browser_track_worker(agent_id, request.owner_token);
+                activate(slot, agent_id, request.owner_token);
                 return agent_id;
             }
         }
@@ -83,54 +96,55 @@ Web::HTML::WorkerAgentId native_worker_browser_start(Web::HTML::WorkerAgentStart
     return {};
 }
 
+static void clear_waiting(WorkerSlot& slot)
+{
+    auto& waiting = slot.waiting;
+    __builtin_memset(waiting.payload, 0, waiting.length);
+    waiting.agent_id = 0;
+    waiting.owner_token = 0;
+    waiting.length = 0;
+}
+
 void native_worker_browser_terminate_worker(u64 agent_id, u64 owner_token)
 {
-    if (agent_id && owner_token && agent_id == waiting_start.agent_id && owner_token == waiting_start.owner_token) {
-        waiting_start = {};
+    if (!agent_id || !owner_token)
+        return;
+    auto& slot = slots[agent_id % LADYBIRD_WORKER_SLOT_COUNT];
+    if (agent_id == slot.waiting.agent_id && owner_token == slot.waiting.owner_token) {
+        clear_waiting(slot);
         return;
     }
-    if (agent_id == 0 || owner_token == 0 || agent_id != active_agent_id
-        || owner_token != active_owner_token)
-        return;
-    termination_pending = true;
-    terminating = true;
-}
-
-void native_worker_browser_release_worker(u64 owner_token)
-{
-    if (owner_token != 0 && owner_token == active_owner_token) {
-        active_agent_id = 0;
-        active_owner_token = 0;
-        last_received_sequence = 0;
-        termination_pending = false;
-        terminating = false;
+    if (agent_id == slot.agent_id && owner_token == slot.owner_token) {
+        slot.termination_pending = true;
+        slot.terminating = true;
     }
 }
 
-void native_worker_browser_poll_lifecycle()
+static void poll_worker(WorkerSlot& slot)
 {
-    if (native_worker_browser_slot_available() && waiting_start.agent_id) {
+    auto& waiting = slot.waiting;
+    if (!slot.agent_id && waiting.agent_id) {
         auto status = native_worker_agent_publish(LADYBIRD_WORKER_START, LADYBIRD_WORKER_STATUS_OK,
-            waiting_start.agent_id, waiting_start.owner_token, 1, 1, waiting_start.payload, waiting_start.length);
+            waiting.agent_id, waiting.owner_token, 1, 1, waiting.payload, waiting.length);
         if (status != LADYBIRD_WORKER_STATUS_FULL) {
-            auto agent_id = waiting_start.agent_id;
-            auto owner_token = waiting_start.owner_token;
-            waiting_start = {};
+            auto agent_id = waiting.agent_id;
+            auto owner_token = waiting.owner_token;
+            clear_waiting(slot);
             if (status == LADYBIRD_WORKER_STATUS_OK)
-                native_worker_browser_track_worker(agent_id, owner_token);
+                activate(slot, agent_id, owner_token);
             else
                 Web::HTML::WorkerAgentParent::did_fail_loading_worker_script(owner_token);
         }
     }
-    if (!active_agent_id || !active_owner_token)
+    if (!slot.agent_id)
         return;
 
-    if (termination_pending) {
+    if (slot.termination_pending) {
         auto result = native_worker_agent_publish(LADYBIRD_WORKER_TERMINATE,
-            LADYBIRD_WORKER_STATUS_OK, active_agent_id, active_owner_token,
+            LADYBIRD_WORKER_STATUS_OK, slot.agent_id, slot.owner_token,
             0, 2, nullptr, 0);
         if (result == LADYBIRD_WORKER_STATUS_OK)
-            termination_pending = false;
+            slot.termination_pending = false;
     }
 
     u32 payload_length = 0;
@@ -140,8 +154,8 @@ void native_worker_browser_poll_lifecycle()
     u64 agent_id = 0;
     u64 owner_token = 0;
     u32 port_id = 0;
-    auto result = native_worker_agent_receive(0, active_agent_id,
-        active_owner_token, 0, nullptr, 0, &payload_length, &sequence,
+    auto result = native_worker_agent_receive(0, slot.agent_id,
+        slot.owner_token, 0, nullptr, 0, &payload_length, &sequence,
         &status, &kind, &agent_id, &owner_token, &port_id);
     if (result != LADYBIRD_WORKER_STATUS_EMPTY)
         printf("NEXA-WORKER|BROWSER|RECEIVE|result=%u|kind=%u|status=%u|agent=%llu|owner=%llu|port=%u|sequence=%llu|bytes=%u\\n",
@@ -157,10 +171,10 @@ void native_worker_browser_poll_lifecycle()
     if (kind == LADYBIRD_WORKER_MESSAGE_EVENT) {
         // A closed port no longer consumes an in-flight message. Acknowledge
         // it so the service can publish CLOSED on the same mailbox.
-        if (terminating && result == LADYBIRD_WORKER_STATUS_FULL) {
+        if (slot.terminating && result == LADYBIRD_WORKER_STATUS_FULL) {
             static u8 discarded_payload[LADYBIRD_WORKER_PAYLOAD_BYTES];
-            native_worker_agent_receive(LADYBIRD_WORKER_MESSAGE_EVENT, active_agent_id,
-                active_owner_token, port_id, discarded_payload, sizeof(discarded_payload),
+            native_worker_agent_receive(LADYBIRD_WORKER_MESSAGE_EVENT, slot.agent_id,
+                slot.owner_token, port_id, discarded_payload, sizeof(discarded_payload),
                 &payload_length, &sequence, &status, &kind, &agent_id, &owner_token, &port_id);
             __builtin_memset(discarded_payload, 0, payload_length);
         }
@@ -169,34 +183,34 @@ void native_worker_browser_poll_lifecycle()
     if (kind != LADYBIRD_WORKER_STARTED && kind != LADYBIRD_WORKER_START_FAILED
         && kind != LADYBIRD_WORKER_CLOSED)
         return;
-    if (payload_length > 64 || sequence <= last_received_sequence)
+    if (payload_length > 64 || sequence <= slot.last_received_sequence)
         return;
 
     u8 payload[64] {};
     if (result == LADYBIRD_WORKER_STATUS_FULL) {
-        result = native_worker_agent_receive(0, active_agent_id,
-            active_owner_token, 0, payload, sizeof(payload), &payload_length,
+        result = native_worker_agent_receive(0, slot.agent_id,
+            slot.owner_token, 0, payload, sizeof(payload), &payload_length,
             &sequence, &status, &kind, &agent_id, &owner_token, &port_id);
     }
-    if (result != LADYBIRD_WORKER_STATUS_OK || agent_id != active_agent_id
-        || owner_token != active_owner_token || port_id != 0
-        || sequence <= last_received_sequence)
+    if (result != LADYBIRD_WORKER_STATUS_OK || agent_id != slot.agent_id
+        || owner_token != slot.owner_token || port_id != 0
+        || sequence <= slot.last_received_sequence)
         return;
 
-    last_received_sequence = sequence;
-    auto completed_owner = active_owner_token;
+    slot.last_received_sequence = sequence;
+    auto completed_owner = slot.owner_token;
     if (kind == LADYBIRD_WORKER_STARTED && status == LADYBIRD_WORKER_STATUS_OK) {
         Web::HTML::WorkerAgentParent::did_finish_loading_worker_script(completed_owner);
     } else if (kind == LADYBIRD_WORKER_START_FAILED) {
-        if (!terminating)
+        if (!slot.terminating)
             Web::HTML::WorkerAgentParent::did_fail_loading_worker_script(completed_owner);
-        native_worker_browser_release_worker(completed_owner);
+        activate(slot, 0, 0);
     } else if (kind == LADYBIRD_WORKER_CLOSED) {
         printf("NEXA-WORKER|BROWSER|CLOSED|agent=%llu|owner=%llu\\n",
-            (unsigned long long)active_agent_id,
-            (unsigned long long)active_owner_token);
+            (unsigned long long)slot.agent_id,
+            (unsigned long long)slot.owner_token);
         Web::HTML::WorkerAgentParent::did_close_worker(completed_owner);
-        native_worker_browser_release_worker(completed_owner);
+        activate(slot, 0, 0);
     }
 }
 
@@ -204,21 +218,26 @@ void native_worker_browser_poll_lifecycle()
 
 extern "C" void native_worker_browser_poll_lifecycle()
 {
-    NativeWeb::native_worker_browser_poll_lifecycle();
+    for (auto& slot : NativeWeb::slots)
+        NativeWeb::poll_worker(slot);
 }
 
 extern "C" void native_worker_browser_navigation_started()
 {
     // This callback is only for a new top-level document load. The same-
     // document fragment path returns before the PageClient notification.
-    if (NativeWeb::active_owner_token && !NativeWeb::terminating)
-        Web::HTML::WorkerAgentParent::terminate_native_owner(NativeWeb::active_owner_token);
+    for (auto& slot : NativeWeb::slots) {
+        if (slot.owner_token && !slot.terminating)
+            Web::HTML::WorkerAgentParent::terminate_native_owner(slot.owner_token);
+    }
 }
 
 extern "C" void native_worker_browser_retire_document(Web::DOM::Document& document)
 {
-    if (NativeWeb::active_owner_token && !NativeWeb::terminating)
-        Web::HTML::WorkerAgentParent::retire_native_document(NativeWeb::active_owner_token, document);
-    if (NativeWeb::waiting_start.owner_token)
-        Web::HTML::WorkerAgentParent::retire_native_document(NativeWeb::waiting_start.owner_token, document);
+    for (auto& slot : NativeWeb::slots) {
+        if (slot.owner_token && !slot.terminating)
+            Web::HTML::WorkerAgentParent::retire_native_document(slot.owner_token, document);
+        if (slot.waiting.owner_token)
+            Web::HTML::WorkerAgentParent::retire_native_document(slot.waiting.owner_token, document);
+    }
 }

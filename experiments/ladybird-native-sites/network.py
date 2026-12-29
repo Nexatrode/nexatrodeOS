@@ -52,29 +52,6 @@ def attach(root, report_post=False, fetch_body=False):
   root.insert(0,upload)
   mapping(ui,'https_upload',0x73000000,'https_upload','rw')
   mapping(worker,'https_upload',0x6a000000,'https_upload','r')
- # A dedicated worker may fetch its own script/resources through the same
- # HTTPS protection domain, but it receives separate request/response/upload
- # pages and a separate TCP slot. The browser and worker buffers never alias.
- if native_worker is not None:
-  for name,size in (('worker_https_request','0x1000'),('worker_https_response','0x205000'),
-                    ('worker_tcp_io','0x1000')):
-   if root.find(f"memory_region[@name='{name}']") is None:
-    root.insert(0,ET.Element('memory_region',name=name,size=size,page_size='0x1000'))
-  mapping(worker,'worker_tcp_io',0x70001000,'worker_tcp_page','rw')
-  dhcp=root.find("protection_domain[@name='dhcp_client']")
-  mapping(dhcp,'worker_tcp_io',0x49003000,'browser_worker_tcp_page','rw')
-  c=ET.SubElement(root,'channel')
-  ET.SubElement(c,'end',pd='browser_https',id='7',pp='true',notify='false')
-  ET.SubElement(c,'end',pd='dhcp_client',id='9',notify='false')
-  mapping(worker,'worker_https_request',0x6a100000,'worker_https_request','r')
-  mapping(worker,'worker_https_response',0x6b000000,'worker_https_response','rw')
-  mapping(native_worker,'worker_https_request',0x75000000,'https_request','rw')
-  mapping(native_worker,'worker_https_response',0x76000000,'https_response','r')
-  if report_post or fetch_body:
-   if root.find("memory_region[@name='worker_https_upload']") is None:
-    root.insert(0,ET.Element('memory_region',name='worker_https_upload',size='0x4000',page_size='0x1000'))
-   mapping(worker,'worker_https_upload',0x6c000000,'worker_https_upload','r')
-   mapping(native_worker,'worker_https_upload',0x77000000,'https_upload','rw')
  # Native-sites includes the real sDDF timer service. The window-stage
  # software timer endpoint was wired to browser_input, but this ticker uses
  # a protected call carrying the timeout to timer_driver. Replace that
@@ -91,14 +68,11 @@ def attach(root, report_post=False, fetch_body=False):
  c=ET.SubElement(root,'channel');ET.SubElement(c,'end',pd='browser_https',id='1',pp='true',notify='false');ET.SubElement(c,'end',pd='dhcp_client',id='8',notify='false')
  c=ET.SubElement(root,'channel');ET.SubElement(c,'end',pd='ladybird_web',id='5',pp='true',notify='false');ET.SubElement(c,'end',pd='browser_https',id='5',notify='false')
  if native_worker is not None:
-  # Worker-agent control uses browser channels 8/9 and worker channels 0/1.
-  c=ET.SubElement(root,'channel');ET.SubElement(c,'end',pd='ladybird_web',id='8');ET.SubElement(c,'end',pd='ladybird_worker',id='0')
-  c=ET.SubElement(root,'channel');ET.SubElement(c,'end',pd='ladybird_web',id='9');ET.SubElement(c,'end',pd='ladybird_worker',id='1')
-  # Keep HTTPS completion separate from worker-agent control.
-  c=ET.SubElement(root,'channel');ET.SubElement(c,'end',pd='ladybird_worker',id='6');ET.SubElement(c,'end',pd='browser_https',id='6')
-  c=ET.SubElement(root,'channel')
-  ET.SubElement(c,'end',pd='ladybird_worker',id='7',pp='true',notify='false')
-  ET.SubElement(c,'end',pd='timer_driver',id='15',notify='true')
+  from worker_slots import attach_worker_pool
+  program = native_worker.find("program_image").get("path")
+  root.remove(native_worker)
+  attach_worker_pool(root, 'ladybird_web', 0x60000000, 90, worker_image=program,
+                     worker_domains=('ladybird_worker', 'ladybird_worker_2'))
  used={m.get('mr') for pd in root.findall('protection_domain') for m in pd.findall('map')};existing={m.get('name') for m in root.findall('memory_region')}
  for m in donor.findall('memory_region'):
   if m.get('name') in used-existing:root.insert(0,m)
@@ -200,9 +174,7 @@ def build_worker(stage):
         'artifact': 'https-worker-mobile.elf',
     }, indent=2) + '\n')
 
-    # Compile a separate transport candidate with a second set of shared pages
-    # and a worker-only notification endpoint. It remains uncomposed until the
-    # matching ladybird_worker domain exists in the caller's SDF.
+    # This transport has one lane for the browser and one per worker domain.
     worker_client_target = base / 'https-worker-client-cargo'
     worker_client_env = dict(env, CARGO_TARGET_DIR=str(worker_client_target))
     worker_client_features = ['--features', ','.join(['test-fixtures', 'desktop-tcp', 'worker-client'] +
@@ -231,6 +203,7 @@ def build_worker(stage):
         'worker_client_channel': 6,
         'worker_tcp_channel': 7,
         'worker_tcp_slot': 5,
+        'worker_slots': 2,
         'linked': False,
         'sdf_requires_ladybird_worker': True,
     }, indent=2) + '\n')

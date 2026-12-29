@@ -130,6 +130,8 @@ def session(guest, *, installed=True):
     if config['System']['CPUCount'] != 4 or not config['QEMU']['Hypervisor']:
         raise ValueError('expected four-vCPU accelerated UTM')
     if installed:
+        if config['System']['MemorySize'] != manifest.get('guest_memory_mib', 2048):
+            raise ValueError('VM RAM differs from the assembled kernel memory map')
         deployed = json.loads((data / 'build-manifest.json').read_text())
         if deployed != manifest or state['loader_sha256'] != manifest['loader_sha256'] or digest(data / 'loader.img') != manifest['loader_sha256']:
             raise ValueError('running fixture needs this build installed first')
@@ -176,6 +178,8 @@ def install(guest, background=False, reset_disk=False):
     stopped = subprocess.run([CTL, 'status', state['uuid']], capture_output=True, text=True, check=True, timeout=30)
     if stopped.stdout.strip() != 'stopped':
         raise RuntimeError('UTM did not confirm this disposable VM stopped; loader was not changed')
+    from desktop_apps_run import configure_guest_memory
+    configure_guest_memory(data.parent / 'config.plist', state['uuid'], manifest.get('guest_memory_mib', 2048))
     state.update(test_passed=False, validation_scope='new build installed; checks pending')
     state.pop('boot_readiness', None)
     (guest / 'session.json').write_text(json.dumps(state, indent=2) + '\n')

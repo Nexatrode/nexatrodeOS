@@ -286,7 +286,7 @@ microkit_msginfo protected(microkit_channel ch, microkit_msginfo msginfo)
 #ifdef DESKTOP_BROWSER_NETWORK
          || ch == BROWSER_TCP_CHANNEL
 #ifdef LADYBIRD_WORKER_TCP
-         || ch == BROWSER_WORKER_TCP_CHANNEL
+         || ch == BROWSER_WORKER_TCP_CHANNEL || ch == BROWSER_WORKER_TCP_CHANNEL_2
 #endif
 #endif
          ) &&

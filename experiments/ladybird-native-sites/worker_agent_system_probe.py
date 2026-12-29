@@ -43,27 +43,9 @@ def build() -> dict:
         raise RuntimeError("base system has no Ladybird browser domain")
     browser.find("program_image").set("path", str(browser_image))
 
-    for name, size in (
-        ("worker_heap", "0x4000000"),
-        ("worker_gc_pool", "0x4000000"),
-        ("worker_vm_stack", "0x800000"),
-        ("worker_agent_page", "0x200000"),
-    ):
-        if root.find(f"memory_region[@name='{name}']") is not None:
-            raise RuntimeError(f"base system unexpectedly already contains {name}")
-        ET.SubElement(root, "memory_region", name=name, size=size, page_size="0x200000")
-    ET.SubElement(browser, "map", mr="worker_agent_page", vaddr="0x60000000",
-        perms="rw", setvar_vaddr="browser_worker_agent_page")
-    worker = ET.SubElement(root, "protection_domain", name="ladybird_worker",
-        priority="90", budget="900000", period="1000000", stack_size="0x100000")
+    # The network composer replaces this marker with the two worker domains.
+    worker = ET.SubElement(root, "protection_domain", name="ladybird_worker")
     ET.SubElement(worker, "program_image", path=str(worker_image))
-    for mr, vaddr, symbol in (
-        ("worker_heap", "0x40000000", "native_heap"),
-        ("worker_gc_pool", "0x48000000", "native_gc_pool"),
-        ("worker_vm_stack", "0x4c000000", "native_vm_stack"),
-        ("worker_agent_page", "0x60000000", "browser_worker_agent_page"),
-    ):
-        ET.SubElement(worker, "map", mr=mr, vaddr=vaddr, perms="rw", setvar_vaddr=symbol)
 
     root = network.attach(root, report_post=True, fetch_body=True)
     network_inputs = Path(os.getenv("LADYBIRD_NATIVE_NETWORK_INPUTS",

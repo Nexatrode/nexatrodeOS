@@ -1,8 +1,7 @@
 # Ladybird worker-agent port boundary
 
-The native port has a one-slot dedicated-worker candidate. The isolated
-two-domain runtime has exercised loading a classic script over HTTPS,
-bidirectional messages, termination, and sequential slot reuse. The standard
+The opt-in native profile composes two dedicated-worker protection domains.
+Each domain has its own VM, mailbox, HTTPS connection and timer. The standard
 desktop and mobile images still use the vault-backed browser profile without
 the Worker constructor.
 
@@ -82,12 +81,28 @@ Fetch response completed across dispatches. Both guests repeated timers and
 Fetch after a cold locked restart. Mobile again verified worker writable-page
 erasure and encrypted browser storage recovery.
 
+The two-worker fixture runs a classic worker with a held HTTPS request
+alongside a module worker with its own timer and Fetch requests. It verifies
+that a third worker is rejected, a canceled request cannot resume in a new
+worker, and the surviving worker can still send messages and fetch after the
+first slot is reused. The fixture checks these assertions against the HTTPS
+server's request log. The reusable mobile guest passed the full worker suite
+before and after a cold locked restart and verified that both worker domains'
+writable pages were cleared. The reusable desktop guest passed both worker
+slots, the capacity limit, classic and module recovery, and navigation cleanup.
+It repeated slot reuse, timers and Fetch after stopping and starting the same
+VM, which booted locked and required the disposable passphrase to reopen.
+
 Both unified build commands accept `--ladybird-workers`. Pass the combined
 storage stage through `--ladybird-storage-stage` on desktop and
 `--browser-storage-stage` on mobile. Use a composer built with the existing
 session, Maps, Files and Ladybird options plus `--desktop-ladybird-workers`
 or `--mobile-ladybird-workers`, respectively. The mobile composer also needs
-`--mobile-browser-storage`. Use the unified stages in
+`--mobile-browser-storage`. For the full desktop profile, use a four-core
+CNode-18 SDK built with `experiments/hvf-smp/build.py 4 --root-cnode-bits 18
+--memory-mib 3072 --output <sdk-build>` and pass `<sdk-build>/sdk` to
+`./dev desktop build --composer-sdk`. Installation aligns the reusable
+desktop VM's RAM with the assembled kernel. Use the unified stages in
 [the desktop and mobile guide](unified-desktop.md) with `--resume` and
 `install` to reuse their registered disposable VMs.
 
@@ -100,21 +115,21 @@ VMs passed navigation during worker startup and while a worker was running.
 Both confirmed cancellation of a held HTTPS script and message round trips
 with workers on the destination page.
 
-The worker-enabled profile assigns the page and dedicated worker separate
-TCP sessions and wire pages behind the HTTPS broker. Each lane advances its
+The worker-enabled profile assigns the page and each dedicated worker a separate
+TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock
-clears both lanes. Desktop uses its existing network lock transition. The
-mobile supervisor suspends the browser domains and resets their two sessions
+clears all three lanes. Desktop uses its existing network lock transition. The
+mobile supervisor suspends the browser domains and resets the three sessions
 before wiping shared memory. In the disposable desktop and mobile VMs, a test
 server held the worker script until it sent the page’s separate HTTPS
 response. The page read that response and the released worker exchanged
 messages successfully on both platforms.
 
-Keep this profile opt-in. It supports one dedicated worker at a time. The
+Keep this profile opt-in. It supports two dedicated workers at a time. The
 module profile is limited to same-origin JavaScript and JSON dependencies.
 Dynamic imports, cross-origin CORS module graphs, shared workers, and
-transferable messages remain future work. Worker readiness for everyday sites
-also depends on running multiple independently terminated workers in parallel.
+transferable messages remain future work. Broader site compatibility will need
+more worker slots or dynamic process provisioning based on measured demand.
 
 ## Upstream contract
 

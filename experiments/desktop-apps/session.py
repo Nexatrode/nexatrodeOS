@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import struct
 import xml.etree.ElementTree as ET
-from runtime_manifest import APPS, LADYBIRD, PUBLIC_APP_REGIONS
+from runtime_manifest import APPS, LADYBIRD, PUBLIC_APP_REGIONS, WORKER_DOMAINS
 
 NAMES=tuple(name for app in APPS.values() for name in (app['frontend'],*app['services']))
 assert len(NAMES)==14
@@ -15,7 +15,7 @@ MAP_NAMES=('offline_map','map_store')
 def names(maps=False,files=False,ladybird=False,ladybird_workers=False):
     apps=dict(APPS)
     if ladybird:
-        services=(*LADYBIRD['services'], *(('browser_worker',) if ladybird_workers else ()))
+        services=(*LADYBIRD['services'], *(WORKER_DOMAINS if ladybird_workers else ()))
         apps['ladybird']={**LADYBIRD,'services':services};apps.pop('netsurf')
     return tuple(name for app in apps.values() for name in (app['frontend'],*app['services']))+(MAP_NAMES if maps else ())+(('files_picker',) if files else ())
 BASE=0x2000000000

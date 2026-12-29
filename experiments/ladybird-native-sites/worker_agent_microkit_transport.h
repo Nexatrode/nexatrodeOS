@@ -13,6 +13,11 @@ extern "C" {
  * symbol for the shared 2 MiB mailbox page. */
 extern uintptr_t browser_worker_agent_page;
 
+#define LADYBIRD_WORKER_SLOT_COUNT 2u
+
+/* The browser keeps the slot in the low bits of each unique agent ID. */
+int native_worker_slot_available(unsigned slot);
+
 int native_worker_agent_publish(uint16_t kind, uint32_t status,
     uint64_t agent_id, uint64_t owner_token, uint32_t port_id, uint64_t sequence,
     uint8_t const* payload, uint32_t payload_length);

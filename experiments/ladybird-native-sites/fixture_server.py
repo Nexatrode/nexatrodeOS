@@ -288,6 +288,91 @@ const interval = setInterval(() => {
 }, 270);
 '''
 
+WORKER_POOL_PAGE = b'''
+const live = new Set();
+function open(script, options) {
+    const worker = new Worker(script, options);
+    live.add(worker);
+    return worker;
+}
+function message(worker, request) {
+    return new Promise((resolve, reject) => {
+        worker.onerror = event => reject(new Error(event.message || 'worker failed'));
+        worker.onmessage = event => resolve(event.data);
+        if (request !== undefined) worker.postMessage(request);
+    });
+}
+function check(condition) {
+    if (!condition) throw new Error('worker pool isolation or recovery failed');
+}
+function close(worker) {
+    worker.terminate();
+    live.delete(worker);
+}
+async function run() {
+    const first = open('first.js');
+    const second = open('second.js', {type: 'module'});
+    check(await message(second) === 'second ready');
+    check(await message(second, 'fetch') === 'second response');
+    check(await new Promise(resolve => {
+        const denied = open('excess.js');
+        denied.onerror = () => resolve(true);
+        denied.onmessage = () => resolve(false);
+        setTimeout(() => resolve(false), 8000);
+    }));
+
+    // The server withholds the first worker response until after this
+    // page proves the second worker's response and reuses the first slot.
+    close(first);
+    check(await message(second, 'after') === 'second after terminate');
+    const replacement = open('replacement.js');
+    check(await message(replacement) === 'replacement active');
+    check(await (await fetch('release.txt')).text() === 'released');
+    check(await message(second, 'still') === 'second still active');
+    close(replacement);
+    close(second);
+    await fetch('pass.txt');
+    __httpsCheck('native-worker-pool', true);
+}
+run().catch(error => {
+    for (const worker of live) worker.terminate();
+    __httpsCheck('native-worker-pool', false, String(error));
+});
+'''
+
+WORKER_POOL_SECOND = b'''
+self.onmessage = async ({data}) => {
+    const response = await fetch(data + '.txt');
+    postMessage(await response.text());
+};
+setTimeout(() => postMessage('second ready'), 30);
+'''
+
+
+class WorkerPoolFixture:
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def response(self, path):
+        base = '/native-worker-pool/'
+        if not path.startswith(base):
+            return None
+        if path == base + 'test.html':
+            self.started.clear()
+            self.release.clear()
+        elif path == base + 'held.txt':
+            self.started.set()
+            released = self.release.wait(40)
+            return (200 if released else 504), 'text/plain', b'first response'
+        elif path == base + 'fetch.txt':
+            started = self.started.wait(15)
+            return (200, 'text/plain', b'second response') if started else (504, 'text/plain', b'first lane never started')
+        elif path == base + 'release.txt':
+            self.release.set()
+            return 200, 'text/plain', b'released'
+        return None
+
 
 def worker_fetch_fixture_response(method, path, request_headers, body=b'', *, slow_started=None):
     base = '/native-worker-fetch/'
@@ -441,6 +526,16 @@ self.postMessage('ready');
  content[worker_timers+'replacement.js']=('text/javascript',b"setTimeout(() => postMessage('replacement ready'), 15000);")
  for name in ('pass.txt','retired.txt'):
   content[worker_timers+name]=('text/plain',b'worker timer fixture')
+ worker_pool='/native-worker-pool/'
+ content[worker_pool+'test.html']=('text/html',b'<!doctype html><title>Concurrent workers</title><script defer src="page.js"></script><p>Concurrent workers</p>')
+ content[worker_pool+'page.js']=('text/javascript',WORKER_POOL_PAGE)
+ content[worker_pool+'first.js']=('text/javascript',b"fetch('held.txt').then(()=>fetch('stale.txt'));")
+ content[worker_pool+'second.js']=('text/javascript',WORKER_POOL_SECOND)
+ content[worker_pool+'replacement.js']=('text/javascript',b"setTimeout(() => postMessage('replacement active'), 20);")
+ content[worker_pool+'excess.js']=('text/javascript',b"postMessage('unexpected third worker');")
+ for name,value in (('after.txt',b'second after terminate'),('still.txt',b'second still active'),
+                    ('pass.txt',b'passed'),('stale.txt',b'unexpected stale worker')):
+  content[worker_pool+name]=('text/plain',value)
  for name in ('pass.txt','blocked-pass.txt','after-abort.txt','blocked-target.txt','no-cors.txt'):
   content[worker_fetch+name]=('text/plain',b'worker fetch fixture')
  content['/native-worker-parallel.html']=('text/html',b'<!doctype html><title>Concurrent worker HTTPS</title><script defer src="/native-worker-parallel.js"></script><p>Concurrent worker HTTPS</p>')
@@ -1400,7 +1495,7 @@ addEventListener('load',()=>__httpsCheck('webfont-fallback-ready',true));
  return content
 @contextlib.contextmanager
 def serving(stage):
- cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=WorkerParallelFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
+ cfg=json.loads((stage/'fixture.json').read_text());content=routes(cfg['good_port'],cfg['cors_port']);replacement=threading.Event();worker_navigation=threading.Event();worker_parallel=WorkerParallelFixture();worker_pool=WorkerPoolFixture();worker_fetch_slow=threading.Event();log=stage/'requests.jsonl';lock=threading.Lock();servers=[];threads=[];retry_count=0
  class Handler(http.server.BaseHTTPRequestHandler):
   protocol_version='HTTP/1.1'
   def log_message(self,*args):pass
@@ -1501,6 +1596,7 @@ __httpsCheck('cookie-return-visible',value.includes('server=visible')&&value.inc
     status,mime,body,extra=worker_fetch;headers.update(extra)
    elif (destination:=worker_fixture_redirect(path,cfg['cors_port'])) is not None:
     status=302;headers['Location']=destination;mime,body='text/plain',b'redirect'
+   elif (pool := worker_pool.response(path)) is not None:status,mime,body=pool
    elif (parallel := worker_parallel.response(path)) is not None:status,mime,body=parallel
    elif path in content:mime,body=content[path]
    else:status=404;mime,body='text/plain',b'not found'

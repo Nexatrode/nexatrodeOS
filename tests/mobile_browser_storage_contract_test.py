@@ -98,10 +98,10 @@ class MobileLadybirdStorageContract(unittest.TestCase):
     def test_mobile_os_lock_supervises_dedicated_ladybird_worker_memory(self):
         domains = {name: object() for name in
                    ("offline_map", "map_store", "native_browser", "browser_https",
-                    "image_decoder", "browser_worker")}
+                    "image_decoder", "browser_worker", "browser_worker_2")}
         members = maps_session.session_members(domains, include_browser_storage=False)
         self.assertEqual(members, ("offline_map", "map_store", "native_browser",
-                                   "browser_https", "image_decoder", "browser_worker"))
+                                   "browser_https", "image_decoder", "browser_worker", "browser_worker_2"))
 
     def test_scrub_ranges_include_writable_pages_but_skip_readonly_rtc(self):
         domains = {}
@@ -268,8 +268,8 @@ class MobileLadybirdStorageContract(unittest.TestCase):
         source = (ROOT / "experiments/mobile-browser/build.py").read_text()
         self.assertIn("shared=(set(maps('native_browser'))|set(maps('browser_https')))&set(maps(name))", source)
         self.assertIn("{'browser_transfer'} if browser_storage and name=='vault' else", source)
-        self.assertIn("if ladybird_workers and name=='browser_worker' else set()", source)
-        self.assertIn("('vault','wallet_app','simplex_agent','messages_app','image_decoder','browser_worker')", source)
+        self.assertIn("if ladybird_workers and name in WORKER_DOMAINS else set()", source)
+        self.assertIn("('vault','wallet_app','simplex_agent','messages_app','image_decoder')+WORKER_DOMAINS", source)
 
     def test_mobile_session_frame_helpers_parse_embedded_frames_and_merge_spans(self):
         import struct, tempfile
