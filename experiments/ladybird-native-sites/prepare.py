@@ -9,6 +9,7 @@ from toolchain import manifest_tool,resolve_pinned_tool
 from extend import function as extract_upstream_function
 from extend import patch as patch_upstream_function
 from adapt import masked as mask_cpp
+import dialog_profile
 BASE=ROOT/'build/ladybird-native-https';LAYOUT=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-sites'
 NATIVE_HISTORY_API_CANDIDATE=os.getenv('LADYBIRD_NATIVE_HISTORY_API_CANDIDATE','1')!='0'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -690,13 +691,11 @@ if (m_lazy_load_intersection_observer) {
 
 '''+destroy_marker,1)
  text=patch_upstream_function(text,'void Document::destroy()',destroy_body)
- # Native text controls paint their caret and selection in the host widget;
- # upstream's DOM shadow-text cursor is intentionally absent. A textarea is
- # nevertheless a valid focused control, so admit it to this null-cursor path.
+ # Native text controls paint their caret and selection in the host widget.
  if '#include <LibWeb/HTML/HTMLTextAreaElement.h>' not in text:
   text='#include <LibWeb/HTML/HTMLTextAreaElement.h>\n'+text
  text=patch_upstream_function(text,'GC::Ptr<DOM::Position> Document::cursor_position() const',
-  'VERIFY(!focused_area() || is<HTML::HTMLInputElement>(focused_area().ptr()) || is<HTML::HTMLTextAreaElement>(focused_area().ptr()) || is<HTML::HTMLButtonElement>(focused_area().ptr()));return nullptr; // Native widget has no DOM shadow-text cursor.')
+  'return nullptr; // Native widget has no DOM shadow-text cursor.')
  text=patch_upstream_function(text,'GC::Ptr<CSS::ComputedProperties const> Document::update_style_for_element(','''VERIFY(!abstract_element.pseudo_element().has_value());
 auto& element=const_cast<Element&>(abstract_element.element());
 if(needs_style_update() || child_needs_style_update())update_style();
@@ -1071,7 +1070,7 @@ WEB_SET_PROTOTYPE_FOR_INTERFACE(Window);'''
  from grid_profile import generate as generate_grid
  generate_grid()
  from inline_style_profile import prepare_inline_style_profile,INLINE_STAGE
- prepare_inline_style_profile()
+ prepare_inline_style_profile(focus_methods=NATIVE_HISTORY_API_CANDIDATE)
  # The generated HTMLConstructor for HTMLElement is an upstream stub because
  # ordinary HTMLElement instances cannot be constructed from JS. Custom
  # element subclasses do need the HTML constructor path: during an upgrade,
@@ -1200,6 +1199,8 @@ WEB_SET_PROTOTYPE_FOR_INTERFACE(Window);'''
   native=extract_upstream_function(upstream_node,signature)
   assert node_profile.count(adapted)==1 and native.startswith(signature)
   node_profile=node_profile.replace(adapted,native,1)
+ if NATIVE_HISTORY_API_CANDIDATE:
+  node_profile=dialog_profile.adapt_node(node_profile)
  node_profile_path.write_text(node_profile)
  scope_path=STAGE/'profile/StyleScope.cpp'
  scope=scope_path.read_text()
@@ -1339,6 +1340,8 @@ default:
  if os.getenv('LADYBIRD_NATIVE_FETCH_CANDIDATE','1')!='0':
   from navigator_profile import window_with_navigator
   window_profile=window_with_navigator(window_profile,window_source,extract_upstream_function)
+ if NATIVE_HISTORY_API_CANDIDATE:
+  window_profile=dialog_profile.adapt_window(window_profile,window_source,extract_upstream_function)
  (STAGE/'profile/Window.cpp').write_text(window_profile)
  nav_profile.prepare_upstream_traversable()
  if NATIVE_HISTORY_API_CANDIDATE:

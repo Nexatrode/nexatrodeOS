@@ -896,7 +896,7 @@ def main():
                     lambda path:enter_address(fetch_fixture_origin+path),
                     lambda:tap_p(330*3,80*SCALE+18*3),
                     trace,lambda check,seconds:until(check,seconds,awake=True),
-                    serial_marker,
+                    serial_marker, dialog_keys=key, dialog_close_key="ret",
                 )
                 result=dict(passed=True,saved_data_used=False,loader_sha256=m['loader_sha256'],
                             scope='HTTPS resource burst, Stop and replacement navigation')

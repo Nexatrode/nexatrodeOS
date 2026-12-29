@@ -291,7 +291,7 @@ def verify_browser_resource_queue(monitor, trace_path, stage, life, viewport, ap
     exercise_resource_queue(
         stage, browser.address, lambda: browser.keys(["esc"]), browser.output,
         lambda check, seconds: life.until(check, timeout=seconds, awake=True),
-        serial_marker,
+        serial_marker, dialog_keys=lambda key: browser.keys([key]),
     )
 
 

@@ -20,6 +20,7 @@ from font_computer_profile import adapt as adapt_native_web_fonts
 from pending_response_instrumentation import instrument_pending_response
 from intersection_observer_profile import prepare as prepare_intersection_observer
 import time_zone_profile
+import dialog_profile
 TOOLCHAIN_MANIFESTS=(STAGE/'build.json',BASE/'build.json')
 CLANG=str(manifest_tool_from(TOOLCHAIN_MANIFESTS,'clang'))
 OBJCOPY=str(Path(CLANG).with_name('llvm-objcopy'))
@@ -914,7 +915,7 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
    text=replace_body(text,'bool Document::content_blocker_style_sheet_may_need_refresh_for_class_or_id(',
                      '    (void)id;\n    (void)class_names;\n    return false;')
    text=replace_body(text,'GC::Ptr<DOM::Position> Document::cursor_position() const',
-                     '    VERIFY(!focused_area() || is<HTML::HTMLInputElement>(focused_area().ptr()) || is<HTML::HTMLTextAreaElement>(focused_area().ptr()) || is<HTML::HTMLButtonElement>(focused_area().ptr()) || is<HTML::HTMLSelectElement>(focused_area().ptr()));\n    return nullptr; // Native widget owns text caret rendering.')
+                     '    return nullptr; // Native widget owns text caret rendering.')
    if 'VERIFY_NOT_REACHED();\n    return {};' in text[text.index('Optional<URL::URL> Document::encoding_parse_url('):text.index('Optional<URL::URL> Document::encoding_parse_url(')+240]:
     text=text.replace('Optional<URL::URL> Document::encoding_parse_url(StringView) const', 'Optional<URL::URL> Document::encoding_parse_url(StringView url) const', 1)
     text=replace_body(text,'Optional<URL::URL> Document::encoding_parse_url(',
@@ -965,6 +966,9 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
    adapted=STAGE/'profile/HistoryIncrementalDocumentParser.cpp';adapted.write_text(text);source=adapted
   inline_binding_units=('HTMLParser','binding_HTMLElement_inline','binding_CSSStyleDeclaration_inline','binding_CSSStyleProperties_inline','InlineStyleIntrinsics','InlineStyleNamedStyles')
   command=[CLANG+'++',*(['-I',str(INLINE_STAGE/'generated')] if name in inline_binding_units else []),*(['-I',str(ROOT/'experiments/ladybird-native-crypto')] if name in ('CSPDirectiveOperations','SRI','FetchSRI','HTTPUtilities') and (INNER_HTML_ENABLED or GET_FORMS_ENABLED or FETCH_API_ENABLED) else []),*(['-I',str(ROOT/'build/ladybird-native-network-next/generated')] if name=='binding_Document' and os.getenv('LADYBIRD_URL_SEARCH_PARAMS_CANDIDATE') else []),*(['-I',str(HERE/'third_party/woff2/include'),'-I',str(HERE/'third_party/brotli/c/include')] if name=='NativeFontLoading' else []),*flags,*(['-I',str(HERE)] if name=='DOMParser' else []),*(['-DLADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE=1'] if name in ('LayoutHost','painter') and UPSTREAM_DISPLAYLIST_CANDIDATE else []),*(['-DNATIVE_SESSION_STORAGE_TAB_CONTEXT=1'] if name=='WindowHost' else []),*(['-DLADYBIRD_NATIVE_HISTORY_API_CANDIDATE=1'] if name in ('WindowHost','painter') and NATIVE_HISTORY_API_ENABLED else []),*(['-DLADYBIRD_MOBILE_WINDOW=1'] if name=='UpstreamWindowAnimationFramesMobile' else []),*(['-DLADYBIRD_SITE_UPSTREAM_HISTORY=1'] if name in ('HTTPS','painter') and NATIVE_HISTORY_API_ENABLED else []),*(['-DNATIVE_FETCH_API_CANDIDATE=1'] if name in ('HTTPS','painter','ResourceLoader') and FETCH_API_ENABLED else []),*(['-DNATIVE_INNER_HTML_CANDIDATE=1'] if name in ('WindowHost','HTTPS','painter','LinkTransport','Images','ParserBoundary') and INNER_HTML_ENABLED else []),*(['-DNATIVE_BROWSER_RUNTIME=1'] if name=='BrowserRuntimeProbe' else []),*(['-include',str(STAGE/'source/Libraries/LibWeb/DOM/Document.h')] if name in ('binding_HTMLLinkElement','binding_HTMLScriptElement','binding_Document','binding_HTMLImageElement') else []),'-c',str(source),'-o',str(target)];(STAGE/(name+'.command.json')).write_text(json.dumps(command,indent=2)+'\n')
+  if NATIVE_HISTORY_API_ENABLED and name in ('ElementFactory','NativeCSS','painter'):
+   command.insert(1,'-DLADYBIRD_NATIVE_DIALOGS=1')
+   (STAGE/(name+'.command.json')).write_text(json.dumps(command,indent=2)+'\n')
   with (STAGE/(name+'.log')).open('w') as log:r=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT)
   if r.returncode:raise RuntimeError(name+': '+(STAGE/(name+'.log')).read_text()[-8000:])
   return str(target)
@@ -1702,6 +1706,11 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
  jobs += [('NativeRequestAdapter',STAGE/'NativeRequestAdapter.cpp'),('NativeModules',HERE/'native_modules.cpp')]
  jobs += [(n,STAGE/(n+'.cpp')) for n in ('HTMLParser','HTMLTokenizer','FFIHelpers','Microtask')]
  jobs += [('HTMLSourceElement',HERE/'source_element.cpp')]
+ focus_source=STAGE/'source/Libraries/LibWeb/HTML/Focus.cpp'
+ if NATIVE_HISTORY_API_ENABLED:
+  native_focus=STAGE/'profile/NativeDialogFocus.cpp'
+  native_focus.write_text(dialog_profile.adapt_focus(focus_source.read_text(),extract_upstream_function))
+  focus_source=native_focus
  jobs += [('CSSConditionRule',STAGE/'source/Libraries/LibWeb/CSS/CSSConditionRule.cpp'),
           ('CSSMediaRule',STAGE/'source/Libraries/LibWeb/CSS/CSSMediaRule.cpp'),
           ('NativeCSSFontFaceRule',STAGE/'source/Libraries/LibWeb/CSS/CSSFontFaceRule.cpp'),
@@ -1712,7 +1721,7 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
           ('binding_CSSFontFaceRule',STAGE/'generated/LibWeb/Bindings/CSSFontFaceRule.cpp'),
           ('CSSRuleParsing',STAGE/'profile/RuleParsing.cpp'),
           ('NativePseudoClassInvalidator',STAGE/'source/Libraries/LibWeb/CSS/Invalidation/PseudoClassInvalidator.cpp'),
-          ('NativeFocus',STAGE/'source/Libraries/LibWeb/HTML/Focus.cpp'),
+          ('NativeFocus',focus_source),
           ('NativeNavigableServices',STAGE/'profile/NativeNavigableServices.cpp'),
           ('NativeHTMLFragment',HERE/'native_html_fragment.cpp'),
           ('NativeInvalidationSet',STAGE/'source/Libraries/LibWeb/CSS/InvalidationSet.cpp'),
@@ -2157,13 +2166,15 @@ bool is_exposed(InterfaceName name, JS::Realm& realm)
    ('HistoryNavigationTransition',STAGE/'source/Libraries/LibWeb/HTML/NavigationTransition.cpp'),
    ('HistoryCurrentEntryChangeEvent',STAGE/'source/Libraries/LibWeb/HTML/NavigationCurrentEntryChangeEvent.cpp'),
    ('HistoryCustomElementDefinition',STAGE/'source/Libraries/LibWeb/HTML/CustomElements/CustomElementDefinition.cpp'),
-   ('HistoryDialogElement',STAGE/'source/Libraries/LibWeb/HTML/HTMLDialogElement.cpp'),
+   ('HistoryDialogElement',STAGE/'profile/NativeHTMLDialogElement.cpp'),
    ('HistoryToggleEvent',STAGE/'source/Libraries/LibWeb/HTML/ToggleEvent.cpp'),
    ('HistoryCloseWatcher',STAGE/'source/Libraries/LibWeb/HTML/CloseWatcher.cpp'),
    ('HistoryAutoplayAllowlist',STAGE/'source/Libraries/LibWeb/PermissionsPolicy/AutoplayAllowlist.cpp'),
    ('HistoryViewTransition',STAGE/'source/Libraries/LibWeb/ViewTransition/ViewTransition.cpp'),
    ('NativeCompositorSurfaceClearProvider',STAGE/'profile/NativeCompositorSurfaceClearProvider.cpp'),
   ]
+  dialog_source=STAGE/'source/Libraries/LibWeb/HTML/HTMLDialogElement.cpp'
+  (STAGE/'profile/NativeHTMLDialogElement.cpp').write_text(dialog_profile.adapt_dialog(dialog_source.read_text()))
  history_bindings=('HashChangeEvent','PopStateEvent','ToggleEvent','CloseWatcher','HTMLDialogElement','CustomElementRegistry','CustomEvent','FontFaceSetLoadEvent','NavigationDestination','NavigationHistoryEntry','NavigationTransition','NavigationCurrentEntryChangeEvent','NavigateEvent')
  if NATIVE_HISTORY_API_ENABLED:history_bindings=('History','Storage','StorageEvent','Navigation','Location')+history_bindings
  jobs += [('binding_'+n,STAGE/'generated/LibWeb/Bindings'/(n+'.cpp')) for n in history_bindings]
@@ -2921,6 +2932,8 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  upstream_selector=(STAGE/'source/Libraries/LibWeb/CSS/SelectorEngine.cpp').read_text()
  selector_lists=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Is:'):upstream_selector.index('    case CSS::PseudoClass::Not:')]
  target_selector=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Target:'):upstream_selector.index('    case CSS::PseudoClass::Dir:')]
+ if NATIVE_HISTORY_API_ENABLED:
+  target_selector+=dialog_profile.modal_selector(upstream_selector)
  denial='    default:printf("LIBWEB|DENY|CSS-pseudo-class-unprovided\\n");VERIFY_NOT_REACHED();'
  assert selector_text.count(denial)==1
  selector_text=selector_text.replace(denial,selector_lists+target_selector+'    default:return false;',1)

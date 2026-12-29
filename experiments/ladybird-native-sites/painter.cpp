@@ -61,6 +61,10 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
+#ifdef LADYBIRD_NATIVE_DIALOGS
+#include <LibWeb/HTML/CloseWatcherManager.h>
+#include "modal_dialog.h"
+#endif
 #include <LibWeb/HTML/DocumentReadyState.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
@@ -235,7 +239,7 @@ static bool page_hit_contains(float x,float y,float left,float top,float width,f
  return x>=left&&x<left+width&&content_y>=top&&content_y<top+height;
 }
 static Web::DOM::Element* pointer_target_at(float x,float y){
- for(size_t i=pointer_hits.size();i>0;--i){auto const& hit=pointer_hits[i-1];if(hit.target&&page_hit_contains(x,y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed))return hit.target.ptr();}
+ for(size_t i=pointer_hits.size();i>0;--i){auto const& hit=pointer_hits[i-1];if(hit.target&&page_hit_contains(x,y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed))return hit.target->is_inert()?nullptr:hit.target.ptr();}
  return nullptr;
 }
 bool client_rect(Web::DOM::Element const& element,float& x,float& y,float& width,float& height){
@@ -282,7 +286,7 @@ static void apply_pending_pointer_capture(float client_x,float client_y,float pa
  }
 }
 static Web::DOM::EventTarget& pointer_event_target(float client_x,float client_y,float page_y){
- if(pointer_capture_target&&pointer_capture_target->is_connected())return *pointer_capture_target;
+ if(pointer_capture_target&&pointer_capture_target->is_connected()&&!pointer_capture_target->is_inert())return *pointer_capture_target;
  auto* target=pointer_target_at(client_x,page_y);
  return target?static_cast<Web::DOM::EventTarget&>(*target):static_cast<Web::DOM::EventTarget&>(*active_document);
 }
@@ -432,6 +436,7 @@ static ClickHit click_hit_at(float x,float page_y){
    auto* node=hit.has_value()?hit->dom_node():nullptr;
    auto* element=as_if<Web::DOM::Element>(node);
    if(!element&&node)element=node->parent_element().ptr();
+   if(element&&element->is_inert())return {};
    for(auto* current=element;current;current=current->parent_element()){
     if(auto* anchor=as_if<Web::HTML::HTMLAnchorElement>(current))return {element,anchor->href()};
    }
@@ -556,9 +561,10 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
  // geometry for those controls so Tab can focus and reveal them too.
  if(active_document)active_document->for_each_in_subtree_of_type<Web::DOM::Element>([&](Web::DOM::Element& element){
   if(!is<Web::HTML::HTMLInputElement>(element)&&!is<Web::HTML::HTMLSelectElement>(element)&&!is<Web::HTML::HTMLTextAreaElement>(element)&&!is<Web::HTML::HTMLButtonElement>(element))return Web::TraversalDecision::Continue;
-  auto layout_node=element.layout_node();
+  // Capture runs before layout is committed. Use only nodes in this pass.
+  auto layout_node=element.unsafe_layout_node();
   auto* box=layout_node?as_if<Web::Layout::Box>(*layout_node):nullptr;
-  if(!box)return Web::TraversalDecision::Continue;
+  if(!box||!box->is_descendant_of(viewport))return Web::TraversalDecision::Continue;
   if(controls.size()>=PageLimits::controls){NativePage::fail("Too many controls for this browser profile");return Web::TraversalDecision::Break;}
   auto const& used=state.get(*box);
   auto origin=visual_offset(state,*box);
@@ -890,13 +896,13 @@ static void load_page(unsigned id,bool remember,NavKind mode,int target){
  if(script_trial==30)extra_html=MUST(extra_html.replace("</head>"sv,"<script>import('resource://ladybird-demo/assets/module-data.json',{with:{type:'json'}}).then(m=>__scriptCheck('dynamic-json-module-ran',m.default.value===42),()=>__scriptCheck('dynamic-json-module-ran',false))</script></head>"sv,ReplaceMode::All));
  if(script_trial==31)extra_html=MUST(extra_html.replace("</head>"sv,"<script type=\"importmap\">{\"imports\":{\"nexa-package/\":\"resource://ladybird-demo/assets/packages/\"},\"scopes\":{\"resource://ladybird-demo/assets/scoped/\":{\"nexa-data\":\"resource://ladybird-demo/assets/scoped-data.json\"}}}</script><script id=\"scoped-import-map-module\" type=\"module\" src=\"assets/scoped/importmap-scope-module.js\"></script></head>"sv,ReplaceMode::All));
  html=extra_html.bytes_as_string_view().characters_without_null_termination();}
+ NativeCSS::install_ua(doc,"html,body,div,p,h1,h2,form,input,button{display:block;}head,title,script,style,link{display:none;}img{display:block;}span,a{display:inline;}table{display:table;}caption{display:table-caption;}colgroup{display:table-column-group;}col{display:table-column;}thead{display:table-header-group;}tbody{display:table-row-group;}tfoot{display:table-footer-group;}tr{display:table-row;}td,th{display:table-cell;}"sv);
  NativeScripts::begin(doc);
  if(readiness_case)install_readiness_test_helpers(doc);
  NativeHTML::parse(doc,StringView{html,__builtin_strlen(html)},false);
  printf("PARSER|LOCAL-AFTER-PARSE|generation=%u\n",generation);
  bool parser_pending=NativeHTML::pending(doc);
  if(script_trial==22){VERIFY(parser_pending);printf("BLOCK|EXPECTED-PAUSE\n");}
- NativeCSS::install_ua(doc,"html,body,div,p,h1,h2,form,input,button{display:block;}head,title,script,style,link{display:none;}img{display:block;}span,a{display:inline;}table{display:table;}caption{display:table-caption;}colgroup{display:table-column-group;}col{display:table-column;}thead{display:table-header-group;}tbody{display:table-row-group;}tfoot{display:table-footer-group;}tr{display:table-row;}td,th{display:table-cell;}"sv);
  printf("PARSER|LOCAL-AFTER-UA-CSS\n");
 #ifdef LADYBIRD_MOBILE_WINDOW
  doc.navigable()->set_viewport_size({360.f,content_height()});
@@ -943,9 +949,9 @@ static void install_https(StringView html,URL::URL const& url
  https_document=true;page_id=0;script_trial=image_trial=0;scroll_y=0;address_focused=select_all=false;
  __builtin_strcpy(address_text,encoded.characters());__builtin_strcpy(committed_url,address_text);
  install_site_check(doc);
+ NativeCSS::install_ua(doc,"html,body,div,p,h1,h2,h3,h4,h5,h6,form,input,button,ul,ol,li,section,main,header,footer,nav,dl,dt,dd,pre,blockquote{display:block;}head,title,script,style,link,meta{display:none;}img{display:block;}span,a,b,i,strong,em{display:inline;}table{display:table;}caption{display:table-caption;}colgroup{display:table-column-group;}col{display:table-column;}thead{display:table-header-group;}tbody{display:table-row-group;}tfoot{display:table-footer-group;}tr{display:table-row;}td,th{display:table-cell;}body{margin:12px;color:#23374f;font-size:16px;}"sv);
  NativeScripts::begin(doc);if(auto error=NativeHTML::try_parse(doc,html,false)){show_page_error(url,error);return;}
  bool parser_pending=NativeHTML::pending(doc);
- NativeCSS::install_ua(doc,"html,body,div,p,h1,h2,h3,h4,h5,h6,form,input,button,ul,ol,li,section,main,header,footer,nav,dl,dt,dd,pre,blockquote{display:block;}head,title,script,style,link,meta{display:none;}img{display:block;}span,a,b,i,strong,em{display:inline;}table{display:table;}caption{display:table-caption;}colgroup{display:table-column-group;}col{display:table-column;}thead{display:table-header-group;}tbody{display:table-row-group;}tfoot{display:table-footer-group;}tr{display:table-row;}td,th{display:table-cell;}body{margin:12px;color:#23374f;font-size:16px;}"sv);
  auto collect_inline_css=[&](Web::DOM::Document& target){
   size_t inline_css_bytes=0;
   target.for_each_in_inclusive_subtree_of_type<Web::DOM::Element>([&](auto& element){
@@ -1125,6 +1131,7 @@ static bool adopt_committed_document(){
  NativeResources::retire();
  retire_form_focus();active_document=*committed;
  install_site_check(*committed);
+ NativeCSS::install_ua(*committed,"html,body,div,p,h1,h2,h3,h4,h5,h6,form,input,button,ul,ol,li,section,main,header,footer,nav,dl,dt,dd,pre,blockquote{display:block;}head,title,script,style,link,meta{display:none;}img{display:block;}span,a,b,i,strong,em{display:inline;}table{display:table;}caption{display:table-caption;}colgroup{display:table-column-group;}col{display:table-column;}thead{display:table-header-group;}tbody{display:table-row-group;}tfoot{display:table-footer-group;}tr{display:table-row;}td,th{display:table-cell;}body{margin:12px;color:#23374f;font-size:16px;}"sv);
  NativeScripts::begin(*committed);
  NativeResources::start(*committed);
  printf("BROWSER|DOCUMENT-HOST-ATTACHED|scripts=1|resources=1\n");
@@ -1135,7 +1142,6 @@ static bool adopt_committed_document(){
  __builtin_strcpy(committed_url,address_text);retry_url[0]=0;retry_kind=NavKind::None;retry_target=-1;
  https_document=committed->url().scheme()=="https"sv;showing_error=false;resources_loading=https_document;
  navigation_job=0;page_id=0;scroll_y=0;maximum_scroll=0;address_focused=select_all=false;
- NativeCSS::install_ua(*committed,"html,body,div,p,h1,h2,h3,h4,h5,h6,form,input,button,ul,ol,li,section,main,header,footer,nav,dl,dt,dd,pre,blockquote{display:block;}head,title,script,style,link,meta{display:none;}img{display:block;}span,a,b,i,strong,em{display:inline;}table{display:table;}caption{display:table-caption;}colgroup{display:table-column-group;}col{display:table-column;}thead{display:table-header-group;}tbody{display:table-row-group;}tfoot{display:table-footer-group;}tr{display:table-row;}td,th{display:table-cell;}body{margin:12px;color:#23374f;font-size:16px;}"sv);
  committed->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
  // The parser may call PageClient::request_frame() before this document is
  // committed to its navigable. Make the committed document's first rendering
@@ -1437,7 +1443,17 @@ void input(unsigned kind,int a,int b,int flags){
   navigate();return;
  }
  if(b && a==1 && open_select){if(!page_id&&!address_focused&&form_key(a,b,flags))return;open_select=nullptr;refresh_forms();return;}
- if(b && a==1 && !address_focused){stop_loading();return;}
+ if(b && a==1 && !address_focused){
+#ifdef LADYBIRD_NATIVE_DIALOGS
+  if(NativeDialogs::active_modal(*active_document)){
+   browser_shortcut_keyup=a;
+   active_document->window()->close_watcher_manager()->process_close_watchers();
+   refresh_forms();
+   return;
+  }
+#endif
+  stop_loading();return;
+ }
  if(b && a==61){++script_trial;load_page(1,false);return;}
  if(b && a==63){script(*active_document,"(()=>{let link=document.getElementById('override');link.addEventListener('load',__fixtureStale);link.addEventListener('error',__fixtureStale);link.href='assets/green.css';return true})()"sv);printf("LINK|NAVIGATION-ARMED\n");load_page(page_id?0:1,true);return;}
  if(b && a==64){run_link_checks(*active_document);return;}

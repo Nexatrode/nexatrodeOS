@@ -69,12 +69,17 @@ Scope and non-claims:
   and preferred languages. HTTPS requests send the same User-Agent as
   `navigator.userAgent`. `navigator.onLine` uses Ladybird's current default
   and does not monitor reachability. Beacon, geolocation, and other
-  platform APIs need separate native support. The MDN Worker article ran
-  past the missing `navigator` binding on both profiles. A script then
-  reported that `HTMLDialogElement` was missing, and the page hit the
-  document script-admission limit. Both guests reached idle and navigated
-  to Example.com afterward. These runs used the existing disposable VMs
-  through UTM's headless QEMU runtime.
+  platform APIs need separate native support.
+- The browser exposes upstream `HTMLDialogElement` with modal placement,
+  cancelable `requestClose()`, and focus restoration. Its user-agent styles
+  are installed before page scripts run. Both disposable UTM guests
+  verified that Tab skips controls outside the modal. Escape closed it on
+  desktop, and Enter activated the focused Close button on mobile.
+  Mobile reserves Escape for system Back. The desktop MDN Worker article
+  ran past the previously missing dialog binding, reached idle, and
+  navigated to Example.com afterward. MDN still encounters a missing
+  element `scrollTo()` method and the document script-admission limit.
+  These checks reused the existing VMs through UTM's headless QEMU runtime.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

@@ -52,7 +52,6 @@ class Contracts(unittest.TestCase):
   self.assertIn("'OptionConstructor',STAGE/'source/Libraries/LibWeb/Bindings/OptionConstructor.cpp'",build)
   self.assertIn("'HTMLOptionsCollection','HTMLOptionElement','HTMLOptGroupElement'",build)
   self.assertIn("void HTMLSelectElement::show_the_picker_if_applicable()",build)
-  self.assertIn('is<HTML::HTMLSelectElement>(focused_area().ptr())',build)
   self.assertIn('multiple.options.length===10',fixture)
   self.assertIn('select-controls-ready',exercise)
   parser_profile=(HERE/'upstream_parser_profile.py').read_text()

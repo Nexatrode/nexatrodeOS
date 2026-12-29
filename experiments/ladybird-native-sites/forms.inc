@@ -5,7 +5,7 @@
 #include <LibWeb/Bindings/ExceptionOrUtils.h>
 #include <LibWeb/HTML/Numbers.h>
 static GC::Ptr<Web::DOM::Element> control(StringView id){return active_document->get_element_by_id(MUST(FlyString::from_utf8(id)));}
-static bool control_enabled(Web::DOM::Element& element){return !element.is_actually_disabled();}
+static bool control_enabled(Web::DOM::Element& element){return !element.is_actually_disabled()&&!element.is_inert();}
 static bool current_document_control(Web::DOM::Element& element){return active_document&&element.is_connected()&&element.owner_document()==active_document.ptr();}
 static void refresh_forms(){
  // Focus and value changes can update the form controls without invalidating
@@ -269,6 +269,10 @@ static void choose_select_popup_option(size_t index){
 }
 static bool form_key(unsigned code,int value,int flags){
  auto& doc=*active_document;GC::Root<Web::DOM::Element> target=native_focused_control&&current_document_control(*native_focused_control)?native_focused_control:const_cast<Web::DOM::Element*>(doc.active_element());
+#ifdef LADYBIRD_NATIVE_DIALOGS
+ if(auto* modal=NativeDialogs::active_modal(doc);modal&&(!target||target->is_inert()))
+  target=const_cast<Web::HTML::HTMLDialogElement*>(modal);
+#endif
  if(!target || target==doc.body())target=doc.document_element();
  if(!target)return false;
  char c=ascii(code,flags&1);String key=c?MUST(String::from_utf8(StringView{&c,1})):"Unidentified"_string;

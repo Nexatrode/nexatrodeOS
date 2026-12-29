@@ -1562,6 +1562,46 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ content['/queue-dialog.html'] = ('text/html', b'''
+<!doctype html><title>Native HTML dialog</title>
+<button id="opener" type="button">Open dialog</button>
+<button id="outside" type="button">Outside control</button>
+<dialog id="dialog"><button id="inside" type="button">Close dialog</button></dialog>
+<script>
+const dialog = document.getElementById('dialog');
+const opener = document.getElementById('opener');
+const inside = document.getElementById('inside');
+__httpsCheck('queue-dialog-interface', dialog instanceof HTMLDialogElement &&
+    document.createElement('dialog') instanceof HTMLDialogElement && !dialog.open);
+__httpsCheck('queue-dialog-hidden', getComputedStyle(dialog).display === 'none');
+dialog.show();
+__httpsCheck('queue-dialog-show', dialog.open && !dialog.matches(':modal'));
+dialog.close('initial');
+__httpsCheck('queue-dialog-close', !dialog.open && dialog.returnValue === 'initial');
+opener.focus();
+dialog.showModal();
+__httpsCheck('queue-dialog-modal', dialog.open && dialog.matches(':modal') &&
+    getComputedStyle(dialog).position === 'fixed');
+function preventClose(event) { event.preventDefault(); }
+dialog.addEventListener('cancel', preventClose);
+dialog.requestClose('canceled');
+__httpsCheck('queue-dialog-cancel', dialog.open && dialog.returnValue === 'initial');
+dialog.removeEventListener('cancel', preventClose);
+dialog.requestClose('accepted');
+__httpsCheck('queue-dialog-return', !dialog.open && dialog.returnValue === 'accepted' &&
+    document.activeElement === opener);
+dialog.showModal();
+__httpsCheck('queue-dialog-ready', dialog.open);
+inside.addEventListener('click', () => dialog.close());
+inside.addEventListener('focus', () => {
+    __httpsCheck('queue-dialog-keyboard-focus', document.activeElement === inside);
+});
+dialog.addEventListener('close', () => {
+    if (!dialog.open)
+        __httpsCheck('queue-dialog-keyboard-close', document.activeElement === opener);
+});
+</script>
+''')
  content['/queue-navigator.html'] = ('text/html', b'''
 <!doctype html><title>Native Navigator</title><script>
 __httpsCheck('queue-navigator-object', navigator === window.navigator &&

@@ -4,6 +4,9 @@
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
+#ifdef LADYBIRD_NATIVE_DIALOGS
+#include <LibWeb/HTML/HTMLDialogElement.h>
+#endif
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
@@ -115,6 +118,10 @@ WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document,FlyStrin
     if(ns==Namespace::HTML && local=="picture"sv)return document.realm().create<HTML::HTMLPictureElement>(document,move(name));
     if(ns==Namespace::HTML && local=="source"sv)return document.realm().create<HTML::HTMLSourceElement>(document,move(name));
     if(ns==Namespace::HTML && local=="form"sv)return document.realm().create<HTML::HTMLFormElement>(document,move(name));
+#ifdef LADYBIRD_NATIVE_DIALOGS
+    if(ns==Namespace::HTML && local=="dialog"sv)
+        return document.realm().create<HTML::HTMLDialogElement>(document,move(name));
+#endif
     if(ns==Namespace::HTML && local=="button"sv)return document.realm().create<HTML::HTMLButtonElement>(document,move(name));
     if(ns==Namespace::HTML && local=="input"sv)return document.realm().create<HTML::HTMLInputElement>(document,move(name));
     if(ns==Namespace::HTML && local=="textarea"sv)return document.realm().create<HTML::HTMLTextAreaElement>(document,move(name));

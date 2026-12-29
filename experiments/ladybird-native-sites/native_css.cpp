@@ -112,6 +112,18 @@ void install(Web::DOM::Document& document,StringView css) {
 }
 void install_ua(Web::DOM::Document& document,StringView css) {
     VERIFY(css.length()<=4096);select_document(document);
+#ifdef LADYBIRD_NATIVE_DIALOGS
+    // Keep these UA rules in the same cascade as the existing native
+    // stylesheet so author CSS can style the dialog and its backdrop.
+    auto with_dialogs = MUST(String::formatted("{}{}", css,
+        "dialog{display:none;position:absolute;left:0;right:0;width:fit-content;height:fit-content;"
+        "margin:auto;padding:1em;border:solid;background-color:white;color:black;}"
+        "dialog[open]{display:block;}"
+        "dialog:modal{position:fixed;top:0;bottom:0;overflow:auto;"
+        "max-width:calc(100% - 6px - 2em);max-height:calc(100% - 6px - 2em);}"
+        "dialog::backdrop{background-color:rgba(0,0,0,.25);}"sv));
+    css = with_dialogs;
+#endif
     ua_sheet=Web::parse_css_stylesheet(Web::CSS::Parser::ParsingParams(document),css,{});
     VERIFY(ua_sheet->rules().length()<=32);document.set_needs_style_update(true);
 }

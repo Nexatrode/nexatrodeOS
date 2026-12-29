@@ -150,7 +150,7 @@ def intrinsics(original,generated):
  sig='WEB_API void Intrinsics::create_web_prototype_and_constructor<CSSStyleDeclarationPrototype>'
  return replace(original,sig,extract(generated,sig))
 
-def prepare(stage):
+def prepare(stage, *, html_element_methods=''):
  stage.mkdir(exist_ok=True);(stage/'generated/LibWeb/Bindings').mkdir(parents=True,exist_ok=True)
  source=stage/'source'
  if not source.exists():source.symlink_to(SITES/'source',target_is_directory=True)
@@ -159,7 +159,7 @@ def prepare(stage):
   if p.name!='Bindings' and not target.exists():target.symlink_to(p,target_is_directory=p.is_dir())
  spec=importlib.util.spec_from_file_location('inline_binding_generator',ROOT/'experiments/ladybird-native-layout/generate.py');g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
  g.STAGE=stage;g.HERE=HERE;g.PROFILES=json.loads((SITES/'binding-profile.json').read_text())['interfaces']
- g.PROFILES['HTML/HTMLElement']='[SameObject, PutForwards=cssText, ImplementedAs=style_for_bindings] readonly attribute CSSStyleProperties style;'
+ g.PROFILES['HTML/HTMLElement']='[SameObject, PutForwards=cssText, ImplementedAs=style_for_bindings] readonly attribute CSSStyleProperties style;' + html_element_methods
  g.PROFILES['CSS/CSSStyleDeclaration']='attribute CSSOMString cssText; readonly attribute unsigned long length; getter CSSOMString item(unsigned long index); CSSOMString getPropertyValue(CSSOMString property); CSSOMString getPropertyPriority(CSSOMString property); undefined setProperty(CSSOMString property, [LegacyNullToEmptyString] CSSOMString value, optional [LegacyNullToEmptyString] CSSOMString priority = ""); CSSOMString removeProperty(CSSOMString property);'
  g.PROFILES['CSS/CSSStyleProperties']=' '.join(f'[LegacyNullToEmptyString, ImplementedAs={method}] attribute CSSOMString {name};' for name,method in NAMED.items())
  g.main()

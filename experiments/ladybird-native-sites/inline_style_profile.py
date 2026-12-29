@@ -21,7 +21,7 @@ EFFECT_PROPERTIES = "opacity transform mix-blend-mode filter backdrop-filter".sp
 BORDER_PROPERTIES = "border-width border-style border-color border-image border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-top-color border-right-color border-bottom-color border-left-color border-image-source border-image-slice border-image-width border-image-outset border-image-repeat border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius box-shadow".split()
 
 
-def prepare_inline_style_profile() -> None:
+def prepare_inline_style_profile(*, focus_methods=False) -> None:
     if str(INLINE_DIR) not in sys.path:
         sys.path.insert(0, str(INLINE_DIR))
     import inline_profile
@@ -63,7 +63,10 @@ def prepare_inline_style_profile() -> None:
         camel = parts[0] + "".join(part.capitalize() for part in parts[1:])
         inline_profile.NAMED[camel] = name.replace("-", "_")
 
-    inline_profile.prepare(INLINE_STAGE)
+    inline_profile.prepare(
+        INLINE_STAGE,
+        html_element_methods=" undefined focus(); undefined blur();" if focus_methods else "",
+    )
 
     # The shared profile must retain the flex parser's allowlist and safe
     # shorthand closure; inline_profile.prepare() also serves an older,

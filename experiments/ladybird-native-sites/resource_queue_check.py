@@ -5,7 +5,7 @@ import json
 import time
 
 
-def exercise_resource_queue(stage, address, stop, trace, until, marker):
+def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialog_keys=None, dialog_close_key="esc"):
     request_log = stage / "requests.jsonl"
 
     def checkpoint():
@@ -78,6 +78,29 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker):
     request = requested(offset, "/queue-navigator.html")
     assert request is not None and request["user_agent"] == "Ladybird-NexatrodeOS/0.1", request
     print("PASS upstream Navigator identity, language, and matching HTTPS User-Agent", flush=True)
+
+    if dialog_keys is not None:
+        def dialog_check(check, start):
+            prefix = f"|queue-dialog-{check}|ok="
+
+            def passed():
+                output = trace()[start:]
+                assert prefix + "0" not in output, output[-3000:]
+                return marker(prefix + "1", output)
+
+            until(passed, 45)
+
+        start = len(trace())
+        address("/queue-dialog.html")
+        for check in ("interface", "hidden", "show", "close", "modal", "cancel", "return", "ready"):
+            dialog_check(check, start)
+        until(lambda: marker("SITE|IDLE|pending=0", trace()[start:]), 45)
+        dialog_keys("tab")
+        dialog_check("keyboard-focus", start)
+        start = len(trace())
+        dialog_keys(dialog_close_key)
+        dialog_check("keyboard-close", start)
+        print("PASS HTML dialogs show, close, cancel, and keep and restore keyboard focus", flush=True)
 
     for mode in ("stop", "replace"):
         offset = checkpoint()
