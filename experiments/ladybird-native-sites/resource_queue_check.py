@@ -6,6 +6,21 @@ import re
 import time
 
 
+def exercise_constructed_stylesheet(address, trace, until, marker):
+    start = len(trace())
+    address("/queue-constructed-css.html")
+    checks = ("constructor", "adoption", "replace", "rules", "enabled", "removal", "origin", "limits", "ready")
+
+    def passed():
+        output = trace()[start:]
+        for check in checks:
+            assert f"|queue-constructed-{check}|ok=0" not in output, output[-6000:]
+        return all(marker(f"|queue-constructed-{check}|ok=1", output) for check in checks)
+
+    until(passed, 90)
+    print("PASS constructed stylesheets, document and shadow adoption, updates, and origin limits", flush=True)
+
+
 def exercise_scroll_api(address, trace, until, marker):
     start = len(trace())
     address("/queue-scroll-api.html")
@@ -18,7 +33,12 @@ def exercise_scroll_api(address, trace, until, marker):
             return marker(prefix + "1", output)
 
         until(passed, 45)
-    until(lambda: re.search(r"PAINT\|(?:MOBILE-)?FRAME\|[^\r\n]*\|scroll=124\b", trace()[start:]), 45)
+    def presented():
+        output = trace()[start:]
+        # GPU and input diagnostics can interrupt a single UART frame record.
+        return re.search(r"PAINT\|(?:MOBILE-)?FRAME\|.{0,240}?\|scroll=124\b", output, re.S)
+
+    until(presented, 45)
     print("PASS upstream element and viewport scrolling, scroll events, and presentation", flush=True)
 
 
@@ -120,6 +140,7 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialo
         print("PASS HTML dialogs show, close, cancel, and keep and restore keyboard focus", flush=True)
 
     exercise_scroll_api(address, trace, until, marker)
+    exercise_constructed_stylesheet(address, trace, until, marker)
 
     for mode in ("stop", "replace"):
         offset = checkpoint()

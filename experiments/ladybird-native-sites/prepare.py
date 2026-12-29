@@ -11,6 +11,7 @@ from extend import patch as patch_upstream_function
 from adapt import masked as mask_cpp
 import dialog_profile
 import scroll_profile
+import constructed_stylesheet_profile
 BASE=ROOT/'build/ladybird-native-https';LAYOUT=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-sites'
 NATIVE_HISTORY_API_CANDIDATE=os.getenv('LADYBIRD_NATIVE_HISTORY_API_CANDIDATE','1')!='0'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -376,6 +377,8 @@ def enable_native_shadow_root_bindings():
     # inherited tree accessors such as textContent; only expose the attributes
     # currently backed by the real native object.
     interfaces['DOM/ShadowRoot']='readonly attribute ShadowRootMode mode; readonly attribute Element host;'
+    if NATIVE_HISTORY_API_CANDIDATE:
+        constructed_stylesheet_profile.add_bindings(interfaces, STAGE/'source/Libraries/LibWeb')
     profile_path.write_text(json.dumps(profile,indent=2)+'\n')
     spec=importlib.util.spec_from_file_location('ladybird_shadow_root_bindings_generator',ROOT/'experiments/ladybird-native-layout/generate.py')
     generator=importlib.util.module_from_spec(spec);spec.loader.exec_module(generator)
@@ -723,6 +726,8 @@ def main():
  # Document.currentScript), yielding duplicate generated C++ members.
  for name in ('source','generated','profile'):
   sync_tree(BASE/name,STAGE/name)
+ if NATIVE_HISTORY_API_CANDIDATE:
+  constructed_stylesheet_profile.prepare_observable_array(STAGE)
  # The pinned Ladybird source archive is split: the worker host lives under
  # Services/WebWorker rather than Libraries. Keep that upstream implementation
  # in the staged source tree without pulling in Ladybird's POSIX service
@@ -1350,6 +1355,7 @@ default:
  if NATIVE_HISTORY_API_CANDIDATE:
   window_profile=dialog_profile.adapt_window(window_profile,window_source,extract_upstream_function)
   window_profile=scroll_profile.adapt_window(window_profile,window_source,extract_upstream_function)
+  window_profile=constructed_stylesheet_profile.adapt_window(window_profile)
  (STAGE/'profile/Window.cpp').write_text(window_profile)
  nav_profile.prepare_upstream_traversable()
  if NATIVE_HISTORY_API_CANDIDATE:

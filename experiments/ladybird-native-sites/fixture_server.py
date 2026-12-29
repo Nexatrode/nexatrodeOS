@@ -1562,6 +1562,75 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ content['/queue-constructed-css.html'] = ('text/html', b'''
+<!doctype html><html><head><title>Constructed stylesheets</title>
+<link id="same" rel="stylesheet" href="/queue-constructed-same.css">
+<link id="cross" rel="stylesheet" href="https://10.0.2.2:__CORS_PORT__/queue-constructed-cross.css">
+</head><body><div id="target">Document style</div>
+<div id="host"><template shadowrootmode="open"><div id="target">Shadow style</div></template></div>
+<div id="linked">Linked style</div>
+<script>
+addEventListener('load', async () => {
+    const check = (name, ok, detail = '') => __httpsCheck('queue-constructed-' + name, ok, detail);
+    const throws = (name, run) => {
+        try { run(); return false; } catch (error) { return error.name === name; }
+    };
+    try {
+        const target = document.getElementById('target');
+        const host = document.getElementById('host');
+        const root = host.shadowRoot;
+        const inner = root.firstChild;
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('@import url("/queue-constructed-should-not-fetch.css"); #target { width: 123px; }');
+        check('constructor', sheet instanceof StyleSheet && sheet.cssRules instanceof CSSRuleList &&
+            sheet.cssRules === sheet.rules && sheet.cssRules.length === 1 && sheet.cssRules.item(0) === sheet.cssRules[0]);
+        document.adoptedStyleSheets = [sheet];
+        const width = node => getComputedStyle(node).width;
+        const isolated = width(inner) !== '123px';
+        root.adoptedStyleSheets.push(sheet);
+        check('adoption', isolated && width(target) === '123px' && width(inner) === '123px' &&
+            document.adoptedStyleSheets[0] === sheet && root.adoptedStyleSheets.length === 1,
+            `${width(target)} / ${width(inner)}`);
+        const replacement = await sheet.replace('#target { width: 146px; }');
+        check('replace', replacement === sheet && width(target) === '146px' && width(inner) === '146px',
+            `${replacement === sheet} / ${width(target)} / ${width(inner)}`);
+        sheet.insertRule('#target { width: 171px; }', 1);
+        const inserted = width(target) === '171px' && width(inner) === '171px';
+        sheet.deleteRule(1);
+        check('rules', inserted && width(target) === '146px' && width(inner) === '146px',
+            `${inserted} / ${width(target)} / ${width(inner)}`);
+        sheet.disabled = true;
+        const disabled = width(target) !== '146px' && width(inner) !== '146px';
+        sheet.disabled = false;
+        check('enabled', disabled && width(target) === '146px' && width(inner) === '146px',
+            `${disabled} / ${width(target)} / ${width(inner)}`);
+        const list = root.adoptedStyleSheets;
+        list.push(sheet);
+        list.pop();
+        sheet.replaceSync('#target { width: 151px; }');
+        const duplicate = width(inner) === '151px';
+        list.length = 0;
+        check('removal', duplicate && list.length === 0 && width(inner) !== '151px' && width(target) === '151px',
+            `${duplicate} / ${list.length} / ${width(target)} / ${width(inner)}`);
+        const link = document.getElementById('cross').sheet;
+        const own = document.getElementById('same').sheet;
+        check('origin', own.cssRules.length === 1 && width(document.getElementById('linked')) === '93px' &&
+            throws('SecurityError', () => link.cssRules) && throws('SecurityError', () => link.rules) &&
+            throws('SecurityError', () => link.insertRule('div { color: red }')) &&
+            throws('SecurityError', () => link.deleteRule(0)));
+        check('limits', throws('RangeError', () => { list.length = 1000; }) &&
+            throws('TypeError', () => Object.defineProperty(list, '0', {
+                value: {}, enumerable: true, writable: true, configurable: true })) &&
+            throws('NotAllowedError', () => list.push(own)) &&
+            throws('QuotaExceededError', () => sheet.replaceSync(' '.repeat(65537))) && width(target) === '151px');
+        check('ready', true);
+    } catch (error) {
+        check('ready', false, `${error.name}: ${error.message}`);
+    }
+});
+</script></body></html>'''.replace(b'__CORS_PORT__',str(cors_port).encode()))
+ content['/queue-constructed-same.css'] = ('text/css', b'#linked { height: 28px; }')
+ content['/queue-constructed-cross.css'] = ('text/css', b'#linked { width: 93px; }')
  content['/queue-scroll-api.html'] = ('text/html', b'''
 <!doctype html><title>Native scrolling APIs</title>
 <style>

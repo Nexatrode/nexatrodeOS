@@ -23,6 +23,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
+#include <LibWeb/DOM/ShadowRoot.h>
 namespace NativeCSS {
 static GC::Root<Web::CSS::CSSStyleSheet> sheet,ua_sheet;
 static GC::Root<Web::DOM::Document> owner;
@@ -49,7 +50,10 @@ static AttributeFingerprint attribute_fingerprint(Web::DOM::Document& document)
     };
     size_t elements = 0;
     bool within_limits = true;
-    document.for_each_in_inclusive_subtree_of_type<Web::DOM::Element>([&](auto& element) {
+    document.for_each_shadow_including_inclusive_descendant([&](Web::DOM::Node& node) {
+        if (!node.is_element())
+            return Web::TraversalDecision::Continue;
+        auto& element = static_cast<Web::DOM::Element&>(node);
         if (++elements > PageLimits::nodes) {
             within_limits = false;
             return Web::TraversalDecision::Break;
@@ -96,8 +100,10 @@ void for_each_sheet(Web::DOM::Document const& document,Web::CSS::CascadeOrigin o
     if(origin!=Web::CSS::CascadeOrigin::Author)return;
     if(sheet && !sheet->disabled())callback(*sheet);
     if(document.style_sheets().length()>NativeResourceLimits::document_stylesheets){NativePage::fail("Too many stylesheets for this browser profile");return;}
-    for(auto const& entry:document.style_sheets().sheets())if(!entry->disabled() && entry->media()->evaluate(document))callback(*entry);
-
+    document.for_each_active_css_style_sheet([&](auto& entry) {
+        if (!entry.disabled() && entry.media()->evaluate(document))
+            callback(entry);
+    });
 }
 void install(Web::DOM::Document& document,StringView css) {
     select_document(document);
@@ -159,11 +165,20 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
         }
     };
     size_t visited=0;
-    for_each_sheet(element.element().document(),origin,[&](auto& selected){
-    size_t rule_index=0;
-    collect_matching_rules(collect_matching_rules,selected.rules(),selected,rule_index,visited,0);
-    ++sheet_index;
-    });
+    Function<void(CSS::CSSStyleSheet&)> collect_sheet = [&](CSS::CSSStyleSheet& selected) {
+        size_t rule_index=0;
+        collect_matching_rules(collect_matching_rules,selected.rules(),selected,rule_index,visited,0);
+        ++sheet_index;
+    };
+    auto* shadow_root = as_if<DOM::ShadowRoot>(element.element().root());
+    if (origin != CSS::CascadeOrigin::Author || !shadow_root || shadow_root->uses_document_style_sheets())
+        for_each_sheet(document, origin, collect_sheet);
+    if (origin == CSS::CascadeOrigin::Author && shadow_root) {
+        shadow_root->for_each_active_css_style_sheet([&](auto& selected) {
+            if (selected.media()->evaluate(document))
+                collect_sheet(selected);
+        });
+    }
     Vector<size_t> order;for(size_t i=0;i<matches.size();++i)order.append(i);
     quick_sort(order,[&](auto a,auto b){return matches[a].specificity==matches[b].specificity ? (matches[a].style_sheet_index==matches[b].style_sheet_index ? matches[a].rule_index<matches[b].rule_index : matches[a].style_sheet_index<matches[b].style_sheet_index) : matches[a].specificity<matches[b].specificity;});
     Vector<CSS::MatchingRule> sorted;
@@ -174,7 +189,7 @@ void flush(Web::DOM::Document& document) {
     using namespace Web;
     if(owner.ptr()!=&document)return;
     printf("NATIVE-CSS|FLUSH-ENTER|version=%llu|needs=%u|child=%u|sheets=%zu\n",static_cast<unsigned long long>(document.dom_tree_version()),document.needs_style_update()?1u:0u,document.child_needs_style_update()?1u:0u,document.style_sheets().length());
-    bool needs_style_update=document.needs_style_update() || document.child_needs_style_update();
+    bool needs_style_update=document.needs_full_style_update() || document.needs_style_update() || document.child_needs_style_update();
     bool dom_tree_changed=last_style_dom_tree_version!=document.dom_tree_version();
     auto current_attribute_fingerprint=attribute_fingerprint(document);
     printf("NATIVE-CSS|FINGERPRINT-DONE|within=%u\n",current_attribute_fingerprint.within_limits?1u:0u);
@@ -213,7 +228,10 @@ void flush(Web::DOM::Document& document) {
     document.style_computer().reset_ancestor_filter();
     if(document.navigable())document.set_needs_full_layout_tree_update(true);
     unsigned count=0;
-    document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](auto& element){
+    document.for_each_shadow_including_inclusive_descendant([&](DOM::Node& node){
+        if (!node.is_element())
+            return TraversalDecision::Continue;
+        auto& element = static_cast<DOM::Element&>(node);
         if(++count>PageLimits::nodes){NativePage::fail("Too many styled elements");return TraversalDecision::Break;}
         if(auto inline_css=element.attribute("style"_fly_string);inline_css.has_value()){
             auto view=inline_css->bytes_as_string_view();
@@ -234,10 +252,12 @@ void flush(Web::DOM::Document& document) {
         element.set_child_needs_style_update(false);
         return TraversalDecision::Continue;
     });
-    document.for_each_in_inclusive_subtree([](DOM::Node& node){
+    document.for_each_shadow_including_inclusive_descendant([](DOM::Node& node){
         node.set_needs_style_update(false);node.set_child_needs_style_update(false);
+        node.set_entire_subtree_needs_style_update(false);
         return TraversalDecision::Continue;
     });
+    document.set_needs_full_style_update(false);
     last_style_dom_tree_version=document.dom_tree_version();
     last_style_attribute_fingerprint=current_attribute_fingerprint.value;
     printf("NATIVE-CSS|FLUSH-RETURN|count=%u|failed=%u\n",count,NativePage::failure?1u:0u);

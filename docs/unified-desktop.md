@@ -85,8 +85,18 @@ Scope and non-claims:
   page using the committed layout. Both reusable UTM guests passed nested
   element scrolling, viewport scrolling, and frame presentation checks.
   The MDN Worker article ran past the previously missing `scrollTo()`
-  method. It still encounters a missing `CSSStyleSheet` constructor and
-  the document script-admission limit.
+  method.
+- The native browser exposes upstream `CSSStyleSheet`, `CSSRuleList` and
+  `adoptedStyleSheets` for the document and declarative shadow roots.
+  JavaScript can replace and edit rules, and the native style refresh keeps
+  ordinary shadow roots separate from document author styles. Cross-origin
+  linked CSS can apply while CSSOM rule reads and writes raise `SecurityError`.
+  Constructed CSS mutation uses the native 64 KiB text limit. Each adoption
+  list holds at most 32 entries. The MDN Worker article runs past its previous
+  missing `CSSStyleSheet` error. It still reaches missing `attachShadow()`,
+  `HTMLAnchorElement`, and `matchMedia()`, and the document script limit.
+  Both reusable UTM guests passed creation, adoption, replacement, rule
+  edits, removal, and cross-origin CSSOM checks.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

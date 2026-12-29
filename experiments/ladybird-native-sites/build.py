@@ -21,6 +21,7 @@ from pending_response_instrumentation import instrument_pending_response
 from intersection_observer_profile import prepare as prepare_intersection_observer
 import time_zone_profile
 import dialog_profile
+import constructed_stylesheet_profile
 TOOLCHAIN_MANIFESTS=(STAGE/'build.json',BASE/'build.json')
 CLANG=str(manifest_tool_from(TOOLCHAIN_MANIFESTS,'clang'))
 OBJCOPY=str(Path(CLANG).with_name('llvm-objcopy'))
@@ -215,6 +216,8 @@ def main():
   if compile_selection is not None and 'NativeCSSImportRule' in compile_selection:
    compile_selection.update(('NativeCSSFontFaceRule','CSSRuleParsing','CSSStyleSheet','binding_CSSFontFaceRule'))
   if not should_compile_target(name,compile_selection,bool(INNER_HTML_ENABLED)):assert target.is_file(),target;return str(target)
+  if name=='binding_CSSStyleSheet' and NATIVE_HISTORY_API_ENABLED:
+   source.write_text(constructed_stylesheet_profile.adapt_stylesheet_binding(source.read_text()))
   if name=='NativeDisplayList':
    text=source.read_text()
    begin=text.index('    auto header_bytes = display_list_object_bytes(header);')
@@ -334,8 +337,13 @@ def main():
     text=text[:body_start]+body+text[body_end:]
    adapted=STAGE/'profile/NativeHTMLTextAreaElement.cpp'
    adapted.write_text(text);source=adapted
-  if name=='InlineStyleIntrinsics' and INNER_HTML_ENABLED:
-   source=prepare_intrinsics_extension_candidate(STAGE,source)
+  if name=='InlineStyleIntrinsics':
+   if INNER_HTML_ENABLED:source=prepare_intrinsics_extension_candidate(STAGE,source)
+   if NATIVE_HISTORY_API_ENABLED:
+    upstream=(STAGE/'generated/LibWeb/Bindings/IntrinsicDefinitions.cpp').read_text()
+    adapted=STAGE/'profile/ConstructedStyleIntrinsics.cpp'
+    adapted.write_text(constructed_stylesheet_profile.adapt_intrinsics(source.read_text(),upstream,extract_upstream_function))
+    source=adapted
   if name=='CSPBlockingAlgorithms' and (INNER_HTML_ENABLED or GET_FORMS_ENABLED):
    # This native headless realm does not expose a Window global through the
    # upstream global-object CSP lookup yet. The element's Document already
@@ -971,6 +979,10 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
     text=text.replace(before,after,1)
    adapted=STAGE/'profile/HistoryIncrementalDocumentParser.cpp';adapted.write_text(text);source=adapted
   inline_binding_units=('HTMLParser','binding_HTMLElement_inline','binding_CSSStyleDeclaration_inline','binding_CSSStyleProperties_inline','InlineStyleIntrinsics','InlineStyleNamedStyles')
+  if NATIVE_HISTORY_API_ENABLED and name=='InlineStyleIntrinsics':
+   # Keep unrelated inline-style headers first, while this factory uses the
+   # regenerated CSSRuleList class instead of its earlier empty prototype.
+   source.write_text(source.read_text().replace('#include <LibWeb/Bindings/CSSRuleList.h>',f'#include "{STAGE}/generated/LibWeb/Bindings/CSSRuleList.h"',1))
   command=[CLANG+'++',*(['-I',str(INLINE_STAGE/'generated')] if name in inline_binding_units else []),*(['-I',str(ROOT/'experiments/ladybird-native-crypto')] if name in ('CSPDirectiveOperations','SRI','FetchSRI','HTTPUtilities') and (INNER_HTML_ENABLED or GET_FORMS_ENABLED or FETCH_API_ENABLED) else []),*(['-I',str(ROOT/'build/ladybird-native-network-next/generated')] if name=='binding_Document' and os.getenv('LADYBIRD_URL_SEARCH_PARAMS_CANDIDATE') else []),*(['-I',str(HERE/'third_party/woff2/include'),'-I',str(HERE/'third_party/brotli/c/include')] if name=='NativeFontLoading' else []),*flags,*(['-I',str(HERE)] if name=='DOMParser' else []),*(['-DLADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE=1'] if name in ('LayoutHost','painter') and UPSTREAM_DISPLAYLIST_CANDIDATE else []),*(['-DNATIVE_SESSION_STORAGE_TAB_CONTEXT=1'] if name=='WindowHost' else []),*(['-DLADYBIRD_NATIVE_HISTORY_API_CANDIDATE=1'] if name in ('WindowHost','painter') and NATIVE_HISTORY_API_ENABLED else []),*(['-DLADYBIRD_MOBILE_WINDOW=1'] if name=='UpstreamWindowAnimationFramesMobile' else []),*(['-DLADYBIRD_SITE_UPSTREAM_HISTORY=1'] if name in ('HTTPS','painter') and NATIVE_HISTORY_API_ENABLED else []),*(['-DNATIVE_FETCH_API_CANDIDATE=1'] if name in ('HTTPS','painter','ResourceLoader') and FETCH_API_ENABLED else []),*(['-DNATIVE_INNER_HTML_CANDIDATE=1'] if name in ('WindowHost','HTTPS','painter','LinkTransport','Images','ParserBoundary') and INNER_HTML_ENABLED else []),*(['-DNATIVE_BROWSER_RUNTIME=1'] if name=='BrowserRuntimeProbe' else []),*(['-include',str(STAGE/'source/Libraries/LibWeb/DOM/Document.h')] if name in ('binding_HTMLLinkElement','binding_HTMLScriptElement','binding_Document','binding_HTMLImageElement') else []),'-c',str(source),'-o',str(target)];(STAGE/(name+'.command.json')).write_text(json.dumps(command,indent=2)+'\n')
   if NATIVE_HISTORY_API_ENABLED and name in ('ElementFactory','NativeCSS','painter'):
    command.insert(1,'-DLADYBIRD_NATIVE_DIALOGS=1')
@@ -1464,6 +1476,11 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
  if NATIVE_HISTORY_API_ENABLED:
   jobs.extend((('TraversableHistory',STAGE/'profile/TraversableNavigableUpstream.cpp'),('NativeViewportFactory',STAGE/'profile/NativeViewportFactoryProvider.cpp')))
  jobs+=svg_image_sources
+ observable_array=STAGE/'source/Libraries/LibWeb/WebIDL/ObservableArray.cpp'
+ adopted_stylesheets=STAGE/'source/Libraries/LibWeb/DOM/AdoptedStyleSheets.cpp'
+ if NATIVE_HISTORY_API_ENABLED:
+  observable_array=constructed_stylesheet_profile.observable_array_source(STAGE)
+  adopted_stylesheets=constructed_stylesheet_profile.adopted_stylesheet_source(STAGE)
  if INNER_HTML_ENABLED:
   navigable_inner_html=prepare_navigable_methods_candidate(STAGE,STAGE/'source/Libraries/LibWeb/HTML/Navigable.cpp')
   # Preserve the methods added for history/innerHTML integration, but leave
@@ -1494,8 +1511,8 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
    ('AnimationInnerHTML',STAGE/'source/Libraries/LibWeb/Animations/Animation.cpp'),
    ('AnimationEffectInnerHTML',STAGE/'source/Libraries/LibWeb/Animations/AnimationEffect.cpp'),
    ('PseudoElementParsingInnerHTML',STAGE/'source/Libraries/LibWeb/Animations/PseudoElementParsing.cpp'),
-   ('ObservableArrayInnerHTML',STAGE/'source/Libraries/LibWeb/WebIDL/ObservableArray.cpp'),
-   ('AdoptedStyleSheetsInnerHTML',STAGE/'source/Libraries/LibWeb/DOM/AdoptedStyleSheets.cpp'),
+   ('ObservableArrayInnerHTML',observable_array),
+   ('AdoptedStyleSheetsInnerHTML',adopted_stylesheets),
    ('AdoptedStyleSheetInvalidatorInnerHTML',STAGE/'source/Libraries/LibWeb/CSS/Invalidation/AdoptedStyleSheetInvalidator.cpp'),
    ('CSSInterpolationInnerHTML',STAGE/'source/Libraries/LibWeb/CSS/Interpolation.cpp'),
    ('CSSStyleSheetInvalidationInnerHTML',STAGE/'source/Libraries/LibWeb/CSS/StyleSheetInvalidation.cpp'),
@@ -1628,6 +1645,8 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
         success = false;
 
 '''+stylesheet_create)
+ if NATIVE_HISTORY_API_ENABLED:
+  link_text=constructed_stylesheet_profile.restrict_link_origin_clean(link_text)
  link_source.write_text(link_text)
  stylesheet_source=STAGE/'profile/CSSStyleSheet.cpp'
  stylesheet_text=stylesheet_source.read_text()
@@ -1644,6 +1663,8 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
   adapted=extract_upstream_function(stylesheet_text,signature)
   original=extract_upstream_function(upstream_stylesheet,signature)
   stylesheet_text=stylesheet_text.replace(adapted,original,1)
+ if NATIVE_HISTORY_API_ENABLED:
+  stylesheet_text=constructed_stylesheet_profile.adapt_stylesheet(stylesheet_text)
  stylesheet_source.write_text(stylesheet_text)
  # The native image request key includes CORS mode and credential policy.
  # Match the staged declaration so each request variant gets its own fetch.
@@ -1775,8 +1796,8 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
           ('NativeResolvedCSSFilter',STAGE/'source/Libraries/LibWeb/Painting/ResolvedCSSFilter.cpp'),
           ('NativeHTMLTextAreaElement',STAGE/'source/Libraries/LibWeb/HTML/HTMLTextAreaElement.cpp'),
           ('NativeSyntheticPseudoElement',STAGE/'source/Libraries/LibWeb/DOM/PseudoElement.cpp'),
-          ('NativeAdoptedStyleSheets',STAGE/'source/Libraries/LibWeb/DOM/AdoptedStyleSheets.cpp'),
-          ('NativeObservableArray',STAGE/'source/Libraries/LibWeb/WebIDL/ObservableArray.cpp'),
+          ('NativeAdoptedStyleSheets',adopted_stylesheets),
+          ('NativeObservableArray',observable_array),
           ('NativeIFrameElement',STAGE/'source/Libraries/LibWeb/HTML/HTMLIFrameElement.cpp'),
           ('NativeXMLSerializer',STAGE/'source/Libraries/LibWeb/HTML/XMLSerializer.cpp'),
           ('NativeVisualViewport',STAGE/'source/Libraries/LibWeb/CSS/VisualViewport.cpp'),
@@ -2121,6 +2142,7 @@ bool is_exposed(InterfaceName name, JS::Realm& realm)
   jobs += [('HTMLEmbedElement',STAGE/'source/Libraries/LibWeb/HTML/HTMLEmbedElement.cpp')]
  site_bindings=('Window','HTMLLinkElement','StyleSheetList','HTMLScriptElement','HTMLTemplateElement','HTMLDocument','XMLDocument','DOMParser','XMLSerializer','CDATASection','ProcessingInstruction','ShadowRoot','ErrorEvent','Document','Element','Attr','NamedNodeMap','HTMLImageElement','HTMLPictureElement','HTMLSourceElement','MutationObserver','MutationRecord','ResizeObserver','ResizeObserverEntry','ResizeObserverSize','IntersectionObserver','IntersectionObserverEntry')
  site_bindings += ('HTMLInputElement','NodeFilter','NodeIterator','TreeWalker')
+ if NATIVE_HISTORY_API_ENABLED:site_bindings += constructed_stylesheet_profile.BINDINGS
  jobs += [(f'DOM_{name}',STAGE/'source/Libraries/LibWeb/DOM'/f'{name}.cpp') for name in ('NodeFilter','TreeWalker')]
  if not FETCH_API_ENABLED:site_bindings += ('AbortSignal','AbortController')
  jobs += [('binding_'+n,STAGE/'generated/LibWeb/Bindings'/(n+'.cpp')) for n in site_bindings]
@@ -3111,6 +3133,9 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  replace[str(ROOT/'build/ladybird-native-layout/objects/generated_LibWeb_Bindings_Attr.cpp.o')]=str(STAGE/'binding_Attr.o')
  replace[str(ROOT/'build/ladybird-native-layout/objects/generated_LibWeb_Bindings_NamedNodeMap.cpp.o')]=str(STAGE/'binding_NamedNodeMap.o')
  replace[str(ROOT/'build/ladybird-native-layout/objects/generated_LibWeb_Bindings_MutationRecord.cpp.o')]=byname['binding_MutationRecord']
+ if NATIVE_HISTORY_API_ENABLED:
+  for name in constructed_stylesheet_profile.BINDINGS:
+   replace[str(LAYOUT/f'objects/generated_LibWeb_Bindings_{name}.cpp.o')]=byname[f'binding_{name}']
  if INNER_HTML_ENABLED:
   # The refreshed layout names the native service object directly rather than
   # the older headless_services.cpp shim.
