@@ -115,6 +115,21 @@ VMs passed navigation during worker startup and while a worker was running.
 Both confirmed cancellation of a held HTTPS script and message round trips
 with workers on the destination page.
 
+Classic and module workers can use dynamic `import()` for same-origin HTTPS
+JavaScript and JSON modules. LibWeb resolves and caches the modules and LibJS
+links and evaluates them. Static and dynamic imports share a 32-entry budget
+per worker, including failed entries. Cached and pending imports reuse an
+entry, and an import that exceeds the quota fails before starting a request.
+The replacement realm gets a fresh budget, and worker termination discards
+pending imports and cancels their network requests.
+
+The reusable desktop and mobile UTM guests passed dynamic JavaScript and
+JSON imports, cache reuse, policy rejections, quota exhaustion, and
+cancellation when a pending import's worker is replaced. Both repeated the
+checks after a cold restart into the locked screen and a passphrase unlock.
+The mobile run also verified worker memory clearing, recovery of encrypted
+localStorage and persistent cookies, and eviction of session cookies.
+
 The worker-enabled profile assigns the page and each dedicated worker a separate
 TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock
@@ -127,9 +142,9 @@ messages successfully on both platforms.
 
 Keep this profile opt-in. It supports two dedicated workers at a time. The
 module profile is limited to same-origin JavaScript and JSON dependencies.
-Dynamic imports, cross-origin CORS module graphs, shared workers, and
-transferable messages remain future work. Broader site compatibility will need
-more worker slots or dynamic process provisioning based on measured demand.
+Cross-origin CORS module graphs, shared workers, and transferable messages
+remain future work. Broader site compatibility will need more worker slots or
+dynamic process provisioning based on measured demand.
 
 ## Upstream contract
 

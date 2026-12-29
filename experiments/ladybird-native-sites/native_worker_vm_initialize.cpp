@@ -26,6 +26,7 @@ void initialize_main_thread_vm(AgentType type)
     NativeDocument::set_vm(*vm);
     ResourceLoader::initialize_packaged(vm->heap());
     install_native_worker_module_hooks(*vm);
+    vm->set_dynamic_imports_allowed(true);
 
     // Follow LibWeb's HostEnqueuePromiseJob path in the standalone worker VM.
     // LibJS's default queue does not enter the job's realm after a native

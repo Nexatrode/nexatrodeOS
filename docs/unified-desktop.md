@@ -17,6 +17,9 @@ Scope and non-claims:
   adaptation, and desktop/mobile verification. The port reuses upstream engine
   code and implements NexatrodeOS service adapters; it does not automatically
   track upstream or provide a general POSIX compatibility layer.
+- The opt-in Ladybird worker profile runs two isolated dedicated workers on
+  both UTM guests. See [worker support and recovery checks](ladybird-native-worker-agent.md)
+  for setup and current limits.
 - Maps is a bounded offline viewer/router over curated/selected map packs.
 - The UTM passphrase-wrapped session lock is software key wrapping and managed
   PD/page scrubbing inside QEMU/HVF — it is **not** Titan M / hardware security

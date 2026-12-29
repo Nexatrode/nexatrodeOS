@@ -138,9 +138,8 @@ def remove_function(source: str, signature: str) -> str:
 
 
 def worker_module_hooks(upstream: str) -> str:
-    # Extract the three LibWeb VM hooks rather than creating a parallel
-    # module resolver/linker. Dynamic import remains disabled in this worker
-    # profile, so dependency fetches always carry the original FetchContext.
+    # Reuse LibWeb's resolution, module map, and completion. Dynamic import
+    # arrives without the startup graph's native fetch hook.
     start = upstream.index("    s_main_thread_vm->host_get_import_meta_properties =")
     end = upstream.index("    s_main_thread_vm->host_unrecognized_date_string =", start)
     hooks = upstream[start:end].replace("s_main_thread_vm->", "worker_vm.")
@@ -150,15 +149,36 @@ def worker_module_hooks(upstream: str) -> str:
     hooks = hooks.replace(old_vm, "auto& vm = worker_vm;")
     start = hooks.index("        // 2. If settingsObject")
     end = hooks.index("        // 3. Let referencingScript", start)
-    hooks = hooks[:start] + """        if (!load_state) {
+    hooks = hooks[:start] + hooks[end:]
+    insert_at = hooks.index("        // 10. Let fetchOptions")
+    hooks = hooks[:insert_at] + """        // The upstream fetcher adds an entry before starting I/O. Apply the
+        // worker's lifetime limit before it can grow the map, including
+        // failed entries. Cache hits and shared pending loads need no slot.
+        auto module_type = HTML::module_type_from_module_request(module_request);
+        if (!HTML::module_type_allowed(settings_object, module_type)
+            || (!settings_object->module_map().get(url.value(), module_type.to_byte_string()).has_value()
+                && !NativeWeb::reserve_worker_module())) {
             auto completion = JS::throw_completion(JS::TypeError::create(
-                settings_object->realm(), "Dynamic import is unavailable in native workers"_string));
+                settings_object->realm(), "Native worker module type or module limit rejected the import"_string));
             JS::finish_loading_imported_module(referrer, module_request, payload, completion);
             return;
         }
 
-""" + hooks[end:]
-    includes = """#include <LibJS/Module.h>
+""" + hooks[insert_at:]
+    insert_at = hooks.index("        auto on_single_fetch_complete =")
+    hooks = hooks[:insert_at] + """        if (!perform_fetch) {
+            auto inside_settings = GC::Ref { as<HTML::WorkerEnvironmentSettingsObject>(*settings_object) };
+            perform_fetch = HTML::create_perform_the_fetch_hook(vm.heap(),
+                [inside_settings](GC::Ref<Fetch::Infrastructure::Request> request, HTML::TopLevelModule,
+                    Fetch::Infrastructure::FetchAlgorithms::ProcessResponseConsumeBodyFunction process) -> WebIDL::ExceptionOr<void> {
+                    NativeWeb::native_worker_perform_fetch(inside_settings, request, true, true, move(process));
+                    return {};
+                });
+        }
+
+""" + hooks[insert_at:]
+    includes = """#include "native_worker_fetch.h"
+#include <LibJS/Module.h>
 #include <LibJS/SourceTextModule.h>
 #include <LibJS/SyntheticModule.h>
 #include <LibWeb/WebAssembly/WebAssemblyModule.h>
@@ -169,6 +189,7 @@ def worker_module_hooks(upstream: str) -> str:
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/Fetching.h>
+#include <LibWeb/HTML/Scripting/ModuleMap.h>
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 """

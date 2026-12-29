@@ -7,6 +7,9 @@
 
 namespace NativeWeb {
 
+void reset_worker_module_budget(bool has_module_entry_point);
+bool reserve_worker_module();
+
 void native_worker_perform_fetch(
     GC::Ref<Web::HTML::WorkerEnvironmentSettingsObject>,
     GC::Ref<Web::Fetch::Infrastructure::Request>,

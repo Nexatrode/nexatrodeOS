@@ -156,24 +156,7 @@ def adapt_worker_host(source: str) -> str:
         source,
         "auto perform_fetch_function = [inside_settings, worker_global_scope, is_shared]",
         "auto perform_fetch_function = [inside_settings, worker_global_scope, is_shared, "
-        "is_module = m_type == Web::Bindings::WorkerType::Module, remaining_scripts = 32u]",
-    )
-    source = replace_once(
-        source,
-        "ProcessResponseConsumeBodyFunction process_custom_fetch_response) ->",
-        "ProcessResponseConsumeBodyFunction process_custom_fetch_response) mutable ->",
-    )
-    source = replace_once(
-        source,
-        "        Web::Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input {};",
-        "        Web::Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input {};\n"
-        "        if (!remaining_scripts) {\n"
-        "            auto error = Web::Fetch::Infrastructure::Response::network_error(vm, "
-        "\"Native worker module graph exceeds 32 scripts\"_string);\n"
-        "            process_custom_fetch_response(error, Web::Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag {});\n"
-        "            return {};\n"
-        "        }\n"
-        "        --remaining_scripts;",
+        "is_module = m_type == Web::Bindings::WorkerType::Module]",
     )
     source = replace_once(
         source,

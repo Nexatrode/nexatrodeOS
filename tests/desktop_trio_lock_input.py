@@ -73,8 +73,14 @@ class Lifecycle:
         # unique stage token at the end of a marker instead of requiring its
         # whole prefix to survive byte-for-byte.
         token=s.rsplit('|',1)[-1] or s
-        return self.until(lambda:(self.data/'trace.log').read_text(errors='replace').count(token)>=count,
-                          timeout=timeout,awake=True)
+        def published():
+            output = (self.data/'trace.log').read_text(errors='replace')
+            if count == 1:
+                from mobile_browser_utm import serial_marker
+                return serial_marker(token, output)
+            return output.count(token) >= count
+
+        return self.until(published, timeout=timeout, awake=True)
     def locked(self,epoch):
         s=self.status()
         if s[2]!=epoch or s[1]!=1 or s[5]!=2:return False
@@ -197,13 +203,15 @@ class Lifecycle:
             verify_browser_storage_recovery(self.q,c['trace'],c['storage_stage'],3,self,c['viewport'],c['app_count'])
             if c.get('ladybird_workers'):
                 from desktop_ladybird_storage_input import (
-                    exercise_worker_fetch, exercise_worker_pool, exercise_worker_timers, make_driver, verify_browser_workers,
+                    exercise_worker_dynamic_imports, exercise_worker_fetch, exercise_worker_pool,
+                    exercise_worker_timers, make_driver, verify_browser_workers,
                 )
                 verify_browser_workers(self.q,c['trace'],c['storage_stage'],3,self,c['viewport'],c['app_count'])
                 worker_browser = make_driver(self.q, c['trace'], c['storage_stage'], 3, self)
                 exercise_worker_fetch(worker_browser, c['storage_stage'])
                 exercise_worker_timers(worker_browser, c['storage_stage'])
                 exercise_worker_pool(worker_browser, c['storage_stage'])
+                exercise_worker_dynamic_imports(worker_browser, c['storage_stage'])
                 self.checks.append('worker messages, HTTPS Fetch and timer wakeups recover after cold locked reboot')
             c['browser_case'].minimize()
             self.checks.append('encrypted Ladybird localStorage and persistent cookies recover across cold locked reboot')

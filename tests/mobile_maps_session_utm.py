@@ -458,11 +458,11 @@ def main():
         erased();screenshot('manual-lock',['swipe'])
     def exercise_dedicated_workers(fixture_origin):
         from desktop_ladybird_storage_input import (
-            WORKER_FETCH_BASE, WORKER_FETCH_CASES, WORKER_POOL_BASE, WORKER_TIMERS_BASE,
+            WORKER_DYNAMIC_BASE, WORKER_FETCH_BASE, WORKER_FETCH_CASES, WORKER_POOL_BASE, WORKER_TIMERS_BASE,
             WORKER_MODULE_PAGE, WORKER_MODULE_PASS, WORKER_NAVIGATION_MODES, WORKER_PARALLEL_PASS,
             WORKER_RECOVERY_PASS, WORKER_ROUNDTRIP_PASS,
             fixture_log_offset, verify_worker_module_requests, verify_worker_navigation_trace,
-            verify_worker_fetch_requests, verify_worker_pool_requests, verify_worker_requests,
+            verify_worker_dynamic_requests, verify_worker_fetch_requests, verify_worker_pool_requests, verify_worker_requests,
             verify_worker_timer_requests, worker_fixture_passed,
         )
         assert fixture_origin, 'worker check requires the controlled HTTPS fixture'
@@ -489,6 +489,8 @@ def main():
         verify_worker_timer_requests(fixture_stage,timer_offset)
         pool_offset=visit(WORKER_POOL_BASE+'test.html',WORKER_POOL_BASE+'pass.txt',timeout=150)
         verify_worker_pool_requests(fixture_stage,pool_offset)
+        dynamic_offset=visit(WORKER_DYNAMIC_BASE+'test.html',WORKER_DYNAMIC_BASE+'pass.txt',timeout=210)
+        verify_worker_dynamic_requests(fixture_stage,dynamic_offset)
         for mode in WORKER_NAVIGATION_MODES:
             start=len(trace())
             visit(f'/native-worker-navigation-{mode}.html', WORKER_ROUNDTRIP_PASS, timeout=180)

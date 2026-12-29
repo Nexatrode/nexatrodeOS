@@ -3,6 +3,7 @@
 #include "NativeWorkerPageClient.h"
 #include "broker.h"
 #include "worker_agent_microkit_transport.h"
+#include "native_worker_fetch.h"
 #include "worker_agent_wire.h"
 
 #include <LibCore/EventLoop.h>
@@ -155,6 +156,7 @@ bool native_worker_service_start_dedicated_agent(
     active_client = GC::Root<NativeWorkerPageClient> { *client };
     active_worker_host = worker_host;
 
+    reset_worker_module_budget(request.type == Web::Bindings::WorkerType::Module);
     worker_host->run(*page, move(request.outside_port), request.outside_settings,
         request.credentials, false, agent_id, request.owner_token);
     printf("NEXA-WORKER|SERVICE|HOST-RUN|agent=%llu\\n", (unsigned long long)agent_id);

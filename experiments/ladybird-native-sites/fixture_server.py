@@ -348,13 +348,102 @@ self.onmessage = async ({data}) => {
 setTimeout(() => postMessage('second ready'), 30);
 '''
 
+WORKER_DYNAMIC_PAGE = b'''
+globalThis.nativeWorker = new Worker('classic.js');
+const worker = globalThis.nativeWorker;
+worker.onerror = event => __httpsCheck('native-worker-dynamic', false, event.message);
+worker.onmessage = async ({data}) => {
+    if (data !== 'dynamic imports passed') {
+        __httpsCheck('native-worker-dynamic', false, String(data));
+        return;
+    }
+    worker.postMessage('pending');
+    try {
+        const held = await fetch('wait-until-held.txt');
+        if (!held.ok) throw new Error('worker did not request delayed module');
+        worker.terminate();
+        const replacement = globalThis.nativeWorker = new Worker('module.js', {type: 'module'});
+        const result = await new Promise((resolve, reject) => {
+            replacement.onmessage = event => resolve(event.data);
+            replacement.onerror = () => reject(new Error('replacement module worker failed'));
+        });
+        if (result !== 'replacement passed') throw new Error(String(result));
+        replacement.terminate();
+        await fetch('release-delay.txt');
+        await fetch('pass.txt');
+        __httpsCheck('native-worker-dynamic', true);
+    } catch (error) {
+        __httpsCheck('native-worker-dynamic', false, String(error));
+    }
+};
+'''
+
+WORKER_DYNAMIC_CLASSIC = b'''
+const check = (value, label) => { if (!value) throw new Error(label); };
+async function denied(specifier, options) {
+    try { await import(specifier, options); }
+    catch (error) { check(error instanceof TypeError, 'wrong rejection'); return; }
+    throw new Error('accepted ' + specifier);
+}
+self.onmessage = () => import('./delayed.js').then(() => fetch('stale.txt'));
+(async () => {
+    const [first, second] = await Promise.all([import('./nested.js'), import('./nested.js')]);
+    check(first === second && first.answer === 42, 'namespace identity and nested graph');
+    const parsed = await import('./value.json', {with: {type: 'json'}});
+    check(parsed.default === 42, 'JSON import');
+    await denied('./mime.js');
+    await denied('./missing.js');
+    await denied('./bad-type.css', {with: {type: 'css'}});
+    await denied('./outside.js');
+    await denied('./cross-redirect.js');
+    check((await import('./nested.js')).answer === 42, 'recovery');
+    postMessage('dynamic imports passed');
+})().catch(error => postMessage(String(error)));
+'''
+
+WORKER_DYNAMIC_MODULE = b'''
+try {
+    const namespace = await import('./nested.js');
+    if (namespace.answer !== 42) throw new Error('replacement worker import failed');
+    // The entry point and the two loaded JavaScript modules leave 29 slots.
+    for (let i = 0; i < 29; ++i) {
+        if ((await import('./quota-' + i + '.js')).default !== i)
+            throw new Error('module quota rejected an allowed entry');
+    }
+    let rejected = false;
+    try { await import('./quota-29.js'); }
+    catch (error) { rejected = error instanceof TypeError; }
+    if (!rejected || (await import('./nested.js')) !== namespace)
+        throw new Error('module quota or cache reuse failed');
+    postMessage('replacement passed');
+} catch (error) {
+    postMessage(String(error));
+}
+'''
+
 
 class WorkerPoolFixture:
     def __init__(self):
         self.started = threading.Event()
         self.release = threading.Event()
+        self.delayed_module = threading.Event()
+        self.release_module = threading.Event()
 
     def response(self, path):
+        dynamic = '/native-worker-dynamic/'
+        if path == dynamic + 'test.html':
+            self.delayed_module.clear()
+            self.release_module.clear()
+        elif path == dynamic + 'delayed.js':
+            self.delayed_module.set()
+            released = self.release_module.wait(100)
+            return (200 if released else 504), 'text/javascript', b'export default true;'
+        elif path == dynamic + 'wait-until-held.txt':
+            started = self.delayed_module.wait(15)
+            return (200 if started else 504), 'text/plain', b'delayed'
+        elif path == dynamic + 'release-delay.txt':
+            self.release_module.set()
+            return 200, 'text/plain', b'released'
         base = '/native-worker-pool/'
         if not path.startswith(base):
             return None
@@ -448,6 +537,8 @@ def worker_fixture_policy_headers(path):
   return {'Content-Security-Policy': "script-src 'self'"}
  if path=='/native-worker-fetch/blocked.js':
   return {'Content-Security-Policy': "connect-src 'none'"}
+ if path=='/native-worker-dynamic/classic.js':
+  return {'Content-Security-Policy': "script-src 'self'; connect-src 'self'"}
  return {}
 
 
@@ -456,6 +547,7 @@ def worker_fixture_redirect(path, other_port):
  if path=='/native-worker-cross-redirect.js':return f'https://10.0.2.2:{other_port}/native-worker-redirect-target.js'
  if path=='/native-worker-module/entries/main.js':return '/native-worker-module/real/main.js'
  if path=='/native-worker-module/redirect-dep.js':return f'https://10.0.2.2:{other_port}/native-worker-module/blocked/redirect.js'
+ if path=='/native-worker-dynamic/cross-redirect.js':return f'https://10.0.2.2:{other_port}/native-worker-dynamic/denied.js'
  return None
 
 def routes(port=443,cors_port=443):
@@ -527,6 +619,20 @@ self.postMessage('ready');
  for name in ('pass.txt','retired.txt'):
   content[worker_timers+name]=('text/plain',b'worker timer fixture')
  worker_pool='/native-worker-pool/'
+ dynamic='/native-worker-dynamic/'
+ content[dynamic+'test.html']=('text/html',b'<!doctype html><title>Worker dynamic import</title><script defer src="page.js"></script><p>Worker dynamic import</p>')
+ content[dynamic+'page.js']=('text/javascript',WORKER_DYNAMIC_PAGE)
+ cross_url=f'https://10.0.2.2:{cors_port}{dynamic}denied.js'.encode()
+ content[dynamic+'classic.js']=('text/javascript',WORKER_DYNAMIC_CLASSIC.replace(b"'./outside.js'",b"'"+cross_url+b"'"))
+ content[dynamic+'module.js']=('text/javascript',WORKER_DYNAMIC_MODULE)
+ content[dynamic+'nested.js']=('text/javascript',b"import {value} from './nested-value.js'; export const answer = await Promise.resolve(value);")
+ content[dynamic+'nested-value.js']=('text/javascript',b'export const value = 42;')
+ content[dynamic+'value.json']=('application/json',b'42')
+ content[dynamic+'mime.js']=('text/plain',b'export default false;')
+ content[dynamic+'denied.js']=('text/javascript',b'export default false;')
+ content[dynamic+'pass.txt']=('text/plain',b'passed')
+ for i in range(30):
+  content[dynamic+f'quota-{i}.js']=('text/javascript',f'export default {i};'.encode())
  content[worker_pool+'test.html']=('text/html',b'<!doctype html><title>Concurrent workers</title><script defer src="page.js"></script><p>Concurrent workers</p>')
  content[worker_pool+'page.js']=('text/javascript',WORKER_POOL_PAGE)
  content[worker_pool+'first.js']=('text/javascript',b"fetch('held.txt').then(()=>fetch('stale.txt'));")

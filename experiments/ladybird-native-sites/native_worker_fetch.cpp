@@ -13,6 +13,22 @@
 
 namespace NativeWeb {
 
+static constexpr unsigned MAX_WORKER_MODULES = 32;
+static unsigned remaining_modules;
+
+void reset_worker_module_budget(bool has_module_entry_point)
+{
+    remaining_modules = MAX_WORKER_MODULES - (has_module_entry_point ? 1 : 0);
+}
+
+bool reserve_worker_module()
+{
+    if (remaining_modules == 0)
+        return false;
+    --remaining_modules;
+    return true;
+}
+
 static bool worker_request_allowed(
     Web::HTML::WorkerEnvironmentSettingsObject& settings,
     GC::Ref<Web::Fetch::Infrastructure::Request> request,

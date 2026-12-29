@@ -365,6 +365,34 @@ def exercise_worker_pool(browser, stage):
     verify_worker_pool_requests(stage, offset)
 
 
+WORKER_DYNAMIC_BASE = "/native-worker-dynamic/"
+
+
+def verify_worker_dynamic_requests(stage, offset):
+    with (stage / "requests.jsonl").open("rb") as log:
+        log.seek(offset)
+        paths = [json.loads(row)["path"] for row in log if row.endswith(b"\n")]
+    paths = [path.removeprefix(WORKER_DYNAMIC_BASE) for path in paths if path.startswith(WORKER_DYNAMIC_BASE)]
+    assert {"value.json", "mime.js", "missing.js", "cross-redirect.js", "delayed.js", "module.js", "pass.txt"} <= set(paths)
+    assert paths.count("nested.js") == paths.count("nested-value.js") == 2, paths
+    assert {f"quota-{i}.js" for i in range(29)} <= set(paths)
+    assert paths.index("delayed.js") < paths.index("module.js") < paths.index("release-delay.txt")
+    assert not {"stale.txt", "quota-29.js", "bad-type.css", "denied.js"} & set(paths), paths
+
+
+def exercise_worker_dynamic_imports(browser, stage):
+    offset = fixture_log_offset(stage)
+    start = browser.address(WORKER_DYNAMIC_BASE + "test.html")
+    deadline = time.monotonic() + 210
+    while not worker_fixture_passed(stage, offset, WORKER_DYNAMIC_BASE + "pass.txt"):
+        output = browser.output()[start:]
+        if "NHTTPS|CHECK|native-worker-dynamic|ok=0" in output or time.monotonic() >= deadline:
+            raise RuntimeError(output[-6000:])
+        browser.activity()
+        time.sleep(.1)
+    verify_worker_dynamic_requests(stage, offset)
+
+
 def exercise_worker_navigation(browser):
     for mode in WORKER_NAVIGATION_MODES:
         offset = fixture_log_offset(browser.stage)
