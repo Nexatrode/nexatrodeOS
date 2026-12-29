@@ -167,6 +167,18 @@ pages were zero after manual lock and again before unlocking the restarted
 guest. After unlock, encrypted localStorage and persistent cookies recovered,
 and session cookies were evicted.
 
+Both reusable UTM guests passed the worker recovery suite with the native
+page clock and timezone build (`a4bb0d46`). Before and after a cold restart
+through passphrase unlock, the suite verified classic and module workers,
+load failure recovery, dynamic imports, timers, Fetch, concurrent HTTPS,
+slot reuse, and navigation cleanup. Mobile checked writable memory for both
+worker domains at lock and before post-restart unlock. Encrypted localStorage
+and persistent cookies recovered, and session cookies were cleared.
+
+The desktop harness handles a browser-idle marker split by concurrent
+worker and network diagnostics. It matches both parts of the idle marker
+and still waits for a completed browser frame.
+
 The worker-enabled profile assigns the page and each dedicated worker a separate
 TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock

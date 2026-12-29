@@ -1,4 +1,5 @@
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,21 @@ spec.loader.exec_module(driver)
 
 
 class DesktopLadybirdStorageInputTests(unittest.TestCase):
+    def test_browser_idle_survives_worker_and_broker_serial_interleaving(self):
+        pattern = driver.browser_idle_pattern()
+        split = (
+            "SI-WORKER|SERVICE|HOST-RUN|agent=2\\nNEXA-WORKER|SERVICE|START|ok=1|agent=2\n"
+            "NEXA-WORKER|HTTPS-NOTIFY|channel=6\n"
+            "HTTPS|START|id=1|host=10.0.2.2\n"
+            "HASKELL_TCP|bind local=42002 slot=5\n"
+            "HASKELL_TCP|open slot=5 10.0.2.2:56529\n"
+            "TE|IDLE|pending=0\n"
+        )
+        self.assertEqual(re.search(pattern, split).end(), len(split))
+        self.assertIsNotNone(re.search(pattern, "SITE|IDLE|pending=0\n"))
+        self.assertIsNone(re.search(pattern, split.replace("pending=0", "pending=1")))
+        self.assertIsNone(re.search(pattern, "SIunrelated output\nTE|IDLE|pending=0\n"))
+
     def test_worker_navigation_requires_canceling_pending_script(self):
         trace = (
             "NEXA-WORKER|SERVICE|TERMINATE|agent=1\n"
@@ -59,8 +75,6 @@ class DesktopLadybirdStorageInputTests(unittest.TestCase):
             )
 
     def test_worker_check_accepts_interleaved_serial_prefix(self):
-        import re
-
         browser = Mock()
         browser.address.return_value = 0
         trace = "".join(f"NHTworker log\n|CHECK|{label}|ok=1\n" for label in driver.WORKER_CHECKS)

@@ -46,6 +46,17 @@ def normalize_interleaved_console(output):
     return output
 
 
+def browser_idle_pattern():
+    marker = "SITE|IDLE|pending=0"
+    # Concurrent worker startup can interrupt the browser write with several
+    # complete lines. Keep both halves and require a worker or broker record
+    # in the gap so an unrelated line cannot stand in for browser readiness.
+    gap = r"(?=[^\n]*(?:-WORKER\||HTTPS\||HASKELL_TCP\|))[\s\S]{1,512}?\n"
+    splits = [re.escape(marker[:split]) + gap + re.escape(marker[split:])
+              for split in range(1, len(marker))]
+    return r"(?:" + "|".join([re.escape(marker), *splits]) + r")(?:\r?\n)"
+
+
 def validate_checks(output, labels):
     """Require successful upstream __httpsCheck results for every label."""
     output = normalize_interleaved_console(output)
@@ -92,11 +103,16 @@ def make_driver(monitor, trace_path, stage, boot, life):
     if str(ROOT / "experiments/ladybird-native-fragments") not in sys.path:
         sys.path.insert(0, str(ROOT / "experiments/ladybird-native-fragments"))
     from driver import Driver
+    from frame_sync import frame_pattern
     from input_keys import keys_for_character
 
     class AwakeDriver(Driver):
         def activity(self):
             life.activity()
+
+        def idle(self, start):
+            idle = self.wait(browser_idle_pattern(), start)
+            self.wait(frame_pattern(), idle)
 
         def address(self, path):
             # Match LadybirdCase.url: do not gate keyboard navigation on the
