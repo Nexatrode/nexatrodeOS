@@ -44,6 +44,13 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker):
     until(lambda: marker("|queue-pseudo|ok=1", trace()[start:]), 90)
     print("PASS linked CSS generated content and pseudo-element selector matching", flush=True)
 
+    start = len(trace())
+    address("/queue-large-script.html")
+    for check in ("queue-large-classic", "queue-large-module", "queue-oversize-rejected", "queue-large-recovery"):
+        until(lambda: marker(f"|{check}|ok=1", trace()[start:]), 150)
+    until(lambda: marker("SITE|IDLE|pending=0", trace()[start:]), 90)
+    print("PASS 96 KiB classic script, 128 KiB module, 256 KiB dependency, and recovery from oversized import", flush=True)
+
     for mode in ("stop", "replace"):
         offset = checkpoint()
         start = len(trace())

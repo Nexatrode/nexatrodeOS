@@ -9,13 +9,14 @@ inline constexpr unsigned worker_requests = 16;
 inline constexpr unsigned loader_requests = browser_requests + 16;
 inline constexpr unsigned document_stylesheets = 32;
 
-// Per-resource cap for linked classic scripts and stylesheets. This is large
-// enough for ordinary site assets while remaining small and predictable.
+// Stylesheets and executable source have separate byte budgets.
 inline constexpr size_t linked_bytes = 64 * 1024;
+inline constexpr size_t script_bytes = 256 * 1024;
+inline constexpr size_t document_script_bytes = 4 * 1024 * 1024;
 
-inline constexpr bool can_append_linked_bytes(size_t current, size_t incoming)
+inline constexpr bool can_append_linked_bytes(size_t current, size_t incoming, size_t limit = linked_bytes)
 {
-    return current <= linked_bytes && incoming <= linked_bytes - current;
+    return current <= limit && incoming <= limit - current;
 }
 
 inline constexpr bool admits_linked_bytes(size_t size)

@@ -14,4 +14,7 @@ int main()
     assert(!can_append_linked_bytes(linked_bytes, 1));
     assert(!can_append_linked_bytes(linked_bytes + 1, 0));
     assert(!can_append_linked_bytes(1, static_cast<size_t>(-1)));
+    assert(can_append_linked_bytes(0, 75755, NativeResourceLimits::script_bytes));
+    assert(!can_append_linked_bytes(0, NativeResourceLimits::script_bytes + 1, NativeResourceLimits::script_bytes));
+    assert(!can_append_linked_bytes(NativeResourceLimits::document_script_bytes, 1, NativeResourceLimits::document_script_bytes));
 }

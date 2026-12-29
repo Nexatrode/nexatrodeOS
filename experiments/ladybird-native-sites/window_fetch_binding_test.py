@@ -14,18 +14,20 @@ from fixture_server import routes
 
 
 class WindowFetchBindingTest(unittest.TestCase):
-    def test_linked_script_and_stylesheet_budgets_are_shared_and_bounded(self):
+    def test_linked_script_and_stylesheet_budgets_are_bounded(self):
         limits = (ROOT / "experiments/ladybird-native-sites/linked_resource_limits.h").read_text()
         transport = (ROOT / "experiments/ladybird-native-sites/link_transport.cpp").read_text()
         css = (ROOT / "experiments/ladybird-native-sites/native_css.cpp").read_text()
-        classic_scripts = (ROOT / "experiments/ladybird-native-images/scripts.cpp").read_text()
+        classic_scripts = (ROOT / "experiments/ladybird-native-sites/build.py").read_text()
         modules = (ROOT / "experiments/ladybird-native-sites/native_modules.cpp").read_text()
         parser = (ROOT / "experiments/ladybird-native-sites/page_limits.h").read_text()
         self.assertIn("linked_bytes = 64 * 1024", limits)
-        self.assertIn("can_append_linked_bytes(state->body.size(),data.bytes().size())", transport)
+        self.assertIn("script_bytes = 256 * 1024", limits)
+        self.assertIn("document_script_bytes = 4 * 1024 * 1024", limits)
+        self.assertIn("can_append_linked_bytes(state->body.size(),data.bytes().size(),state->limit)", transport)
         self.assertIn("admits_linked_bytes(css.length())", css)
-        self.assertIn("admits_linked_bytes(bytes.size())", classic_scripts)
-        self.assertEqual(modules.count("admits_linked_bytes(bytes.size())"), 2)
+        self.assertIn("reserve_external_source(self->document(),bytes.size())", classic_scripts)
+        self.assertEqual(modules.count("NativeScripts::reserve_external_source("), 2)
         self.assertIn("text_bytes=bytes", parser, "total page text remains bounded by the document budget")
 
     def test_author_css_rule_work_has_one_document_wide_bound(self):

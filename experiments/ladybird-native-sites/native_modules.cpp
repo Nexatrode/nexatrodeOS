@@ -2,7 +2,7 @@
 #include "native_modules.h"
 
 #include "link_transport.h"
-#include "linked_resource_limits.h"
+#include "native_script_budget.h"
 #include "scripts.h"
 #include <AK/Vector.h>
 #include <LibGC/Root.h>
@@ -166,9 +166,8 @@ void fetch_external(Web::HTML::HTMLScriptElement& element, URL::URL url,
             }
             auto address = response.url_list().first();
             auto filename = address.serialize().to_byte_string();
-            auto source = String::from_utf8(bytes);
             if (!success || response.status() < 200 || response.status() >= 300
-                || !javascript_mime(response) || bytes.is_empty() || !NativeResourceLimits::admits_linked_bytes(bytes.size()) || source.is_error()) {
+                || !javascript_mime(response) || bytes.is_empty()) {
                 printf("MODULE|FETCH-REJECTED|status=%u|bytes=%zu\n", response.status(), bytes.size());
                 completion->function()(nullptr);
                 return;
@@ -188,6 +187,16 @@ void fetch_external(Web::HTML::HTMLScriptElement& element, URL::URL url,
                 }
             }
 
+            if (!NativeScripts::reserve_external_source(element->document(), bytes.size())) {
+                printf("SCRIPT|LIMIT|module-source-bytes\n");
+                completion->function()(nullptr);
+                return;
+            }
+            auto source = String::from_utf8(bytes);
+            if (source.is_error()) {
+                completion->function()(nullptr);
+                return;
+            }
             auto wrapper = Web::HTML::ModuleScript::create_a_javascript_module_script(
                 filename, source.value().bytes_as_string_view(), element->document().relevant_settings_object(), address);
             if (wrapper.is_error()) {
@@ -432,13 +441,19 @@ static void load(JS::ImportedModuleReferrer referrer, JS::ModuleRequest request,
             }
             bool valid_mime = module_type == "json"sv ? json_mime(response) : javascript_mime(response);
             if (!success || response.status() < 200 || response.status() >= 300
-                || !valid_mime || bytes.is_empty() || !NativeResourceLimits::admits_linked_bytes(bytes.size())) {
+                || !valid_mime || bytes.is_empty()) {
                 printf("MODULE|FETCH-REJECTED|status=%u|bytes=%zu\n", response.status(), bytes.size());
                 fail(move(referrer), move(request), move(payload), *realm,
                     "Imported module fetch failed validation"_utf16);
                 return;
             }
 
+            if (!NativeScripts::reserve_external_source(*document, bytes.size())) {
+                printf("SCRIPT|LIMIT|module-source-bytes\n");
+                fail(move(referrer), move(request), move(payload), *realm,
+                    "Imported module exceeds the document source budget"_utf16);
+                return;
+            }
             auto source = String::from_utf8(bytes);
             if (source.is_error()) {
                 fail(move(referrer), move(request), move(payload), *realm,

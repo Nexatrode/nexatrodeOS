@@ -42,8 +42,8 @@ bool csp_allows_resource(Web::DOM::Document& doc,URL::URL const& url,Web::Fetch:
 class Load final:public JS::Cell {
  GC_CELL(Load,JS::Cell);GC_DECLARE_ALLOCATOR(Load);
 public:
- Load(GC::Ref<Completion> done,GC::Ref<Web::Fetch::Infrastructure::Response> r):completion(done),response(r){}
- GC::Ref<Completion> completion;GC::Ref<Web::Fetch::Infrastructure::Response> response;ByteBuffer body;bool over=false;
+ Load(GC::Ref<Completion> done,GC::Ref<Web::Fetch::Infrastructure::Response> r,size_t limit):completion(done),response(r),limit(limit){}
+ GC::Ref<Completion> completion;GC::Ref<Web::Fetch::Infrastructure::Response> response;ByteBuffer body;size_t const limit;bool over=false;
 private:
  void visit_edges(Visitor& visitor) override{Base::visit_edges(visitor);visitor.visit(completion);visitor.visit(response);}
 };
@@ -70,7 +70,8 @@ void fetch(Web::DOM::Document& doc,URL::URL url,GC::Ref<Completion> done,bool sc
  if(!script_request)++outstanding;
  bool delayed=url.basename()=="theme.css"sv || url.basename()=="swap.css"sv || url.basename().ends_with("slow.js"sv);
  auto response=Web::Fetch::Infrastructure::Response::create(doc.vm());response->set_url_list({url});
- auto state=doc.heap().allocate<Load>(done,response);
+ auto limit=script_request?NativeResourceLimits::script_bytes:NativeResourceLimits::linked_bytes;
+ auto state=doc.heap().allocate<Load>(done,response,limit);
  auto request_headers=HTTP::HeaderList::create();
  bool cross_origin=!NativeHTTPS::same_origin(url,doc.url());
  if(cors_request&&cross_origin)request_headers->set({"Origin"sv,doc.url().origin().serialize().to_byte_string()});
@@ -78,7 +79,14 @@ void fetch(Web::DOM::Document& doc,URL::URL url,GC::Ref<Completion> done,bool sc
  if(cors_request){request.set_request_mode(Web::Fetch::Infrastructure::Request::Mode::CORS);request.set_include_credentials(cross_origin&&!include_credentials?HTTP::Cookie::IncludeCredentials::No:HTTP::Cookie::IncludeCredentials::Yes);}
  (void)Web::ResourceLoader::the().load(request,
   GC::make_root(GC::create_function(doc.heap(),[state](HTTP::HeaderList const& headers,Optional<u32> status,Optional<String> const&,Optional<Core::ImmutableBytes>,Optional<u64>){auto response_headers=HTTP::HeaderList::create(headers.headers());auto resource_url=state->response->url_list().first();if(resource_url.scheme()=="resource"sv)response_headers->set({"Content-Type"sv,NativePackage::mime_for_path(resource_url.basename())});state->response->set_header_list(move(response_headers));if(status.has_value())state->response->set_status(*status);if(auto final=NativeHTTPS::response_url();final.has_value())state->response->set_url_list({*final});})),
-  GC::make_root(GC::create_function(doc.heap(),[state](Requests::ResponseData data){if(state->over||!NativeResourceLimits::can_append_linked_bytes(state->body.size(),data.bytes().size())||state->body.try_append(data.bytes()).is_error())state->over=true;})),
+  GC::make_root(GC::create_function(doc.heap(),[state](Requests::ResponseData data){
+   if(state->over)return;
+   if(NativeResourceLimits::can_append_linked_bytes(state->body.size(),data.bytes().size(),state->limit)
+      && !state->body.try_append(data.bytes()).is_error())return;
+   printf("LINK|BODY-REJECTED|limit=%zu\n",state->limit);
+   state->over=true;
+   state->body={};
+  })),
   GC::make_root(GC::create_function(doc.heap(),[](Core::ImmutableBytes){VERIFY_NOT_REACHED();})),
   GC::make_root(GC::create_function(doc.heap(),[state,delayed,script_request](bool success,Requests::RequestTimingInfo const&,Optional<StringView>){
    auto finish=GC::create_function(state->heap(),[state,success,script_request]{if(!script_request){VERIFY(outstanding);--outstanding;}if(!success||state->over)state->response->set_status(404);else if(state->response->status()==0)state->response->set_status(200);printf("LINK|COMPLETE|url=%s|ok=%u\n",state->response->url_list().first().serialize().to_byte_string().characters(),success&&!state->over);state->completion->function()(success&&!state->over,*state->response,state->body.bytes());});

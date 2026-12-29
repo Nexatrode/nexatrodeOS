@@ -976,7 +976,34 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
  script_source=ORIGINAL/'scripts.cpp';script_text=script_source.read_text()
  script_include_local='#include "scripts.h"'
  assert script_text.count(script_include_local)==1
- script_text=script_text.replace(script_include_local,script_include_local+'\n#include "parser_bridge.h"\n#include "native_modules.h"',1)
+ script_text=script_text.replace(script_include_local,script_include_local+'\n#include "parser_bridge.h"\n#include "native_modules.h"\n#include "native_script_budget.h"',1)
+ script_session_bytes=' unsigned admitted=0,loads=0;'
+ assert script_text.count(script_session_bytes)==1
+ script_text=script_text.replace(script_session_bytes,' size_t external_source_bytes=0;\n'+script_session_bytes,1)
+ script_budget_anchor='unsigned pending(){return current?current->loads:0;}'
+ assert script_text.count(script_budget_anchor)==1
+ script_text=script_text.replace(script_budget_anchor,script_budget_anchor+'''
+bool reserve_external_source(Web::DOM::Document const& document, size_t size)
+{
+ if(!active(document) || size>NativeResourceLimits::script_bytes
+    || !NativeResourceLimits::can_append_linked_bytes(
+        current->external_source_bytes,size,NativeResourceLimits::document_script_bytes))
+  return false;
+ current->external_source_bytes+=size;
+ return true;
+}
+''',1)
+ classic_source='  auto source=String::from_utf8(bytes);'
+ classic_validation=' || !NativeResourceLimits::admits_linked_bytes(bytes.size()) || source.is_error()'
+ classic_create='  auto address=response.url_list().first();auto script=HTML::ClassicScript::create'
+ assert all(script_text.count(anchor)==1 for anchor in (classic_source,classic_validation,classic_create))
+ script_text=script_text.replace(classic_source,'',1).replace(classic_validation,'',1)
+ script_text=script_text.replace(classic_create,'''  if(!reserve_external_source(self->document(),bytes.size())){
+   printf("SCRIPT|LIMIT|source-bytes\\n");done->function()(nullptr);return;
+  }
+  auto source=String::from_utf8(bytes);
+  if(source.is_error()){done->function()(nullptr);return;}
+'''+classic_create,1)
  parser_finished_guard=' VERIFY(active(doc)); // Preparation happens exactly once at the Rust script-end handoff; EOF markers stay authoritative.'
  assert script_text.count(parser_finished_guard)==1
  script_text=script_text.replace(parser_finished_guard,''' VERIFY(active(doc));

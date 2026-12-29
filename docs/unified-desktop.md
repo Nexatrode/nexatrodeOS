@@ -43,9 +43,18 @@ Scope and non-claims:
   opened the next page. In those runs, the next request reached the server
   0.2–4.5 seconds after submission on desktop and 26.6–27.8 seconds on
   mobile. Those measurements include guest scheduling and HTTPS setup.
-  The page HTTPS lane still transfers requests serially. On the desktop
-  MDN Worker article, a 75,755-byte JavaScript dependency exceeded the
-  current linked resource limit and an SVG failed to decode.
+  The page HTTPS lane still transfers requests serially.
+- External scripts and module dependencies can each use up to 256 KiB of
+  source, with 4 MiB of external source admitted per document. The browser
+  charges the budget before decoding and parsing source, including failed
+  parses. Both reusable UTM VMs executed a 96 KiB classic script, a 128 KiB
+  module and a 256 KiB dependency, rejected a dependency one byte over the
+  limit, and imported another module afterward. Desktop MDN now downloads
+  and begins executing the 75,755-byte dependency,
+  and all 23 recorded script and stylesheet transfers completed. The
+  dependency reaches a missing `Document.createTreeWalker` binding at
+  runtime. Some SVGs still fail to decode, and the profile still limits
+  how many script elements it admits per document.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

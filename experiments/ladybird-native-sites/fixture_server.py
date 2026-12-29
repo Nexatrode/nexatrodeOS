@@ -1530,6 +1530,35 @@ window.addEventListener('load', async () => {
 ''' + ''.join(styles + modules) + '<body><h1>Resource queue burst</h1>'
   + ''.join(f'<div id="sheet-{index}">Stylesheet {index}</div>' for index in range(18))).encode())
  content['/queue-burst/pass.txt'] = ('text/plain', b'pass')
+ def padded_script(size, source):
+  return b'/*'+b'x'*(size-len(source)-4)+b'*/'+source
+
+ content['/queue-large-script.html'] = ('text/html', b'''
+<!doctype html><title>Large external scripts</title>
+<script defer src="/queue-large-classic.js"></script>
+<script type="module" src="/queue-large-entry.js"></script>
+<script>
+window.addEventListener('load', async () => {
+    try {
+        await import('/queue-oversized.js');
+        __httpsCheck('queue-oversize-rejected', false);
+    } catch {
+        __httpsCheck('queue-oversize-rejected', true);
+        const small = await import('/queue-small.js');
+        __httpsCheck('queue-large-recovery', small.value === 7 && !globalThis.oversizedExecuted);
+    }
+});
+</script>
+<p>Large scripts</p>
+''')
+ for path, size, source in (
+  ('/queue-large-classic.js', 96 * 1024, b"__httpsCheck('queue-large-classic', true);"),
+  ('/queue-large-entry.js', 128 * 1024, b"import { value } from './queue-large-dependency.js'; __httpsCheck('queue-large-module', value === 42);"),
+  ('/queue-large-dependency.js', 256 * 1024, b'export const value = 42;'),
+  ('/queue-oversized.js', 256 * 1024 + 1, b'globalThis.oversizedExecuted = true;'),
+ ):
+  content[path] = ('text/javascript', padded_script(size, source))
+ content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
  content['/queue-pseudo.html'] = ('text/html', b'''
 <!doctype html><title>Pseudo-element selectors</title>
 <link rel="stylesheet" href="/queue-pseudo.css">
