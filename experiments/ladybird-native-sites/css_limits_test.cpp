@@ -17,4 +17,6 @@ int main()
     assert(!admits_rules(1, static_cast<size_t>(-1)));
     assert(admits_rules(0, 1133, NativeCSSLimits::html_document_rule_visits));
     assert(!admits_rules(NativeCSSLimits::html_document_rule_visits, 1, NativeCSSLimits::html_document_rule_visits));
+    assert(admits_rules(0, 2598, NativeCSSLimits::https_stylesheet_rule_visits));
+    assert(!admits_rules(NativeCSSLimits::https_stylesheet_rule_visits, 1, NativeCSSLimits::https_stylesheet_rule_visits));
 }

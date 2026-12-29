@@ -1644,11 +1644,17 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
         success = false;
     else if (auto charset = mime->parameters().get("charset"sv); charset.has_value())
         mime_type_charset = charset.value();''')
- link_text=link_text.replace(stylesheet_create,'''    if (!NativeResourceLimits::admits_linked_bytes(body_bytes.size())
+ link_text=link_text.replace(stylesheet_create,'''    bool const https = response.url().has_value() && response.url()->scheme() == "https"sv;
+    if (body_bytes.size() > NativeResourceLimits::stylesheet_bytes(https)
         || document_or_shadow_root_style_sheets().length() >= NativeResourceLimits::document_stylesheets)
         success = false;
 
 '''+stylesheet_create)
+ decode_failure='        if (maybe_decoded_string.is_error()) {'
+ assert link_text.count(decode_failure)==1
+ link_text=link_text.replace(decode_failure,'''        if (maybe_decoded_string.is_error()
+            || !NativeLinks::reserve_stylesheet_source(document(),
+                max(body_bytes.size(), maybe_decoded_string.value().bytes_as_string_view().length()), https)) {''',1)
  if NATIVE_HISTORY_API_ENABLED:
   link_text=constructed_stylesheet_profile.restrict_link_origin_clean(link_text)
  link_source.write_text(link_text)

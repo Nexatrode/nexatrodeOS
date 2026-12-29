@@ -61,4 +61,19 @@ def adapt(source: str) -> str:
                 strong_this->set_loading_state(CSSStyleSheet::LoadingState::Error);
                 return;
             }''', 1)
-    return source
+    decoded_marker = "            auto decoded = decoded_or_error.release_value();"
+    assert source.count(decoded_marker) == 1, "upstream CSS import decoded value changed"
+    source = source.replace(decoded_marker, decoded_marker + '''
+            if (!NativeLinks::reserve_stylesheet_source(*strong_this->m_document,
+                    max(byte_stream->bytes().size(), decoded.bytes_as_string_view().length()), url.scheme() == "https"sv)) {
+                strong_this->set_loading_state(CSSStyleSheet::LoadingState::Error);
+                return;
+            }''', 1)
+    decode_marker = "            auto decoded_or_error = "
+    assert source.count(decode_marker) == 1, "upstream CSS import decoder changed"
+    source = source.replace(decode_marker, '''            if (byte_stream->bytes().size() > NativeResourceLimits::stylesheet_bytes(url.scheme() == "https"sv)) {
+                strong_this->set_loading_state(CSSStyleSheet::LoadingState::Error);
+                return;
+            }
+'''+decode_marker, 1)
+    return '#include "linked_resource_limits.h"\n' + source

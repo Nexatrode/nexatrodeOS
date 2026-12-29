@@ -216,7 +216,10 @@ def compile_cookie_resource_loader():
     new = 'bool allow_cookies=request.include_credentials()==HTTP::Cookie::IncludeCredentials::Yes;Optional<URL::Origin> cookie_initiator;if(allow_cookies&&request.source_url().has_value())cookie_initiator=request.source_url()->origin();auto ticket=NativeHTTPS::fetch(*request.url(),NativeHTTPS::MAX_RESPONSE_BYTES,GC::create_function(m_heap,'
     current = 'auto ticket=NativeHTTPS::fetch(*request.url(),NativeHTTPS::MAX_RESPONSE_BYTES,GC::create_function(m_heap,'
     legacy = 'auto ticket=NativeHTTPS::fetch(*request.url(),65536,GC::create_function(m_heap,'
-    if source.count(current) == 1:
+    per_destination = 'auto ticket=NativeHTTPS::fetch(*request.url(),response_cap,GC::create_function(m_heap,'
+    if source.count(per_destination) == 1:
+        source = source.replace(per_destination, new.replace('NativeHTTPS::MAX_RESPONSE_BYTES', 'response_cap'))
+    elif source.count(current) == 1:
         source = source.replace(current, new)
     elif source.count(legacy) == 1:
         source = source.replace(legacy, new)

@@ -5,6 +5,7 @@
 namespace NativeCSSLimits {
 inline constexpr size_t author_rule_visits = 512;
 inline constexpr size_t html_document_rule_visits = 1536;
+inline constexpr size_t https_stylesheet_rule_visits = 3072;
 inline constexpr size_t constructed_stylesheet_bytes = 64 * 1024;
 inline constexpr size_t inline_stylesheet_bytes = 192 * 1024;
 

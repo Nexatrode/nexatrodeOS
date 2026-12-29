@@ -2042,6 +2042,41 @@ window.addEventListener('load', () => {
  content['/inline-stylesheets-quota.html']=('text/html',b'<!doctype html><title>Stylesheet quota</title>'
   + (b'<style>'+style_padding+b'</style>')*7
   + b"<script>__httpsCheck('stylesheet-after-quota', false)</script>")
+ def linked_css(size, rule):
+  return ('text/css', b'/*'+b'x'*(size-len(rule)-4)+b'*/'+rule)
+ content['/queue-linked-css-at-limit.css']=linked_css(512*1024,b'.unused { color: red; }'*1800+b'#target { width: 137px; }')
+ content['/queue-linked-css-over-limit.css']=linked_css(512*1024+1,b'#target { width: 147px; }')
+ content['/queue-linked-css-second.css']=linked_css(480*1024,b'#target { height: 59px; }')
+ content['/queue-linked-css-over-document.css']=linked_css(32*1024+1,b'#target { width: 157px; }')
+ content['/queue-linked-css-small.css']=('text/css',b'#target { width: 167px; }')
+ content['/queue-linked-css-budget.html']=('text/html',br'''<!doctype html><title>Linked stylesheet budgets</title>
+<p id="target">Linked stylesheet budgets</p><div id="styles"></div>
+<script>
+function addSheet(name, done) {
+  const link = document.createElement('link');
+  link.setAttribute('rel', 'stylesheet');
+  link.addEventListener('load', () => done(true));
+  link.addEventListener('error', () => done(false));
+  link.setAttribute('href', '/queue-linked-css-' + name + '.css');
+  document.getElementById('styles').appendChild(link);
+}
+const target = document.getElementById('target');
+addSheet('over-limit', (oversize) => {
+  __httpsCheck('linked-css-over-limit', !oversize);
+  addSheet('at-limit', (large) => {
+    __httpsCheck('linked-css-at-limit', large && target.getBoundingClientRect().width === 137);
+    addSheet('second', (second) => {
+      __httpsCheck('linked-css-second', second && target.getBoundingClientRect().height === 59);
+      addSheet('over-document', (overflow) => {
+        __httpsCheck('linked-css-over-document', !overflow && target.getBoundingClientRect().width === 137);
+        addSheet('small', (small) => {
+          __httpsCheck('linked-css-small-after-rejection', small && target.getBoundingClientRect().width === 167);
+        });
+      });
+    });
+  });
+});
+</script>''')
  content['/deep-limit.html']=('text/html',b'<html><body>'+b'<div>'*80+b'x'+b'</div>'*80+b'</body></html>')
  content['/attribute-limit.html']=('text/html',b'<html><body><p '+b' '.join(b'a'+str(i).encode()+b"='v'" for i in range(65))+b'>attributes</p></body></html>')
  content['/paint-limit.html']=('text/html',b'<html><body><p>'+b'a '*12000+b'</p></body></html>')

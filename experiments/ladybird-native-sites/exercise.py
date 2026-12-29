@@ -1611,10 +1611,15 @@ def exercise(q,trace,stage,boot,*args,qmp_only=False,pointer_capture_only=False)
   wait(r'NHTTPS\|CHECK\|large-inline-stylesheets\|ok=1',start)
   wait(r'SITE\|IDLE\|pending=0',start)
   assert_no_page_error_for(origin+'/large-inline-stylesheets.html',start)
+  start=address(origin+'/queue-linked-css-budget.html')
+  for check in ('over-limit','at-limit','second','over-document','small-after-rejection'):
+   wait(r'NHTTPS\|CHECK\|linked-css-'+check+r'\|ok=1',start)
+  assert_no_page_error_for(origin+'/queue-linked-css-budget.html',start)
   result.update(passed=True,development=True,oversized_text_recovery=True)
   result['checks'].append('A node-limit error recovers to a document with 1351 paragraphs and 25 form controls that can be scrolled to its last section')
   result['checks'].append('Oversized parser text produces a bounded recoverable page error without shaping a giant text run or faulting the guest')
   result['checks'].append('Five embedded stylesheets larger than 4 KiB apply after recovery from the aggregate stylesheet byte limit')
+  result['checks'].append('Linked HTTPS stylesheets apply within byte limits and recover from excess per-response and document bytes')
   (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n')
   return result
  if os.getenv('LADYBIRD_SITE_MANY_LINKS_ONLY'):

@@ -55,6 +55,26 @@ def replace(path, before, after):
     path.write_text(text.replace(before, after))
 
 
+def reserve_arm64_initialiser_copy_slot(checkout):
+    initialiser = checkout / "tool/microkit/src/capdl/initialiser.rs"
+    replace(initialiser, "        let phdrs_table_vaddr = self.elf.next_vaddr(INITIALISER_GRANULE_SIZE);\n", "")
+    anchor = "        let expected_phdrs_table_size_bytes = size_of::<ElfProgramHeader64>() * expected_phnum;\n"
+    replace(initialiser, anchor, anchor + '''
+        let small_page = INITIALISER_GRANULE_SIZE as u64;
+        let large_page = PageSize::Large as u64;
+        let mut phdrs_table_vaddr = self.elf.next_vaddr(INITIALISER_GRANULE_SIZE);
+        let image_end = round_up(phdrs_table_vaddr + expected_phdrs_table_size_bytes as u64, small_page);
+        // The QEMU ARM64 kernel maps an IPC page and a bootinfo page after
+        // the initial task. If only the bootinfo page crosses a large-page
+        // boundary, it installs a small-page table in the slot CapDL uses
+        // to fill large frames. Move the real header table to the next block
+        // so both kernel pages precede CapDL's temporary large-page mapping.
+        if (image_end + small_page) % large_page == 0 {
+            phdrs_table_vaddr = image_end + small_page;
+        }
+''')
+
+
 def build(source, output, pool_bits=24, simplex_session=False, desktop_session=False, desktop_maps=False, mobile_maps_session=False, files_picker=False, desktop_ladybird=False, mobile_browser_storage=False, mobile_ladybird=False, desktop_ladybird_workers=False, mobile_ladybird_workers=False):
     if desktop_ladybird and not desktop_session:
         raise ValueError("--desktop-ladybird requires --desktop-session")
@@ -78,6 +98,8 @@ def build(source, output, pool_bits=24, simplex_session=False, desktop_session=F
     subprocess.run(["git", "-C", str(checkout), "fetch", "--quiet", "--depth=1",
                     str(source.resolve()), REVISION], check=True)
     subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", "--detach", "FETCH_HEAD"], check=True)
+    if mobile_maps_session:
+        reserve_arm64_initialiser_copy_slot(checkout)
     cspace = checkout / "tool/microkit/src/sdf/cspace.rs"
     replace(cspace, "    VSpace,\n}", "    VSpace,\n    RuntimePool,\n    RuntimeCNode,\n    RuntimeAsid,\n}")
     anchor = '                "cap_vspace" => CapMap::from_xml(CapMapType::VSpace, xml_sdf, &*child)?,'
@@ -159,6 +181,7 @@ def build(source, output, pool_bits=24, simplex_session=False, desktop_session=F
     (output / "composer.patch").write_bytes(patch)
     (output / "provenance.json").write_text(json.dumps({
         "microkit_revision": REVISION,
+        "arm64_initialiser_copy_slot": mobile_maps_session,
         "runtime_pool_bits": pool_bits,
         "simplex_session": simplex_session,
         "desktop_session": desktop_session,

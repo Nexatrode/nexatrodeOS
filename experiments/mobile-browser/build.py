@@ -158,6 +158,8 @@ def main():
     if a.maps_os_unlock and (not a.gated_agent or not a.gated_agent.is_file()):p.error('--maps-os-unlock requires a public --gated-agent ELF')
     if a.maps_os_unlock:
         provenance=json.loads((a.composer.resolve().parents[2]/'provenance.json').read_text())
+        if a.ladybird and not provenance.get('arm64_initialiser_copy_slot'):
+            p.error('rebuild the mobile composer with the ARM64 CapDL copy-slot fix and pass its path via --composer')
         managed=['offline_map','map_store']+(['files_picker'] if a.map_files else [])+['messages_app','simplex_agent','photo_reader','photo_worker','transcript_worker']+(['native_browser','browser_https','image_decoder'] if a.ladybird else [])+(list(WORKER_DOMAINS) if a.ladybird_workers else [])
         assert provenance.get('mobile_maps_session') and provenance.get('mobile_browser_storage',False)==a.browser_storage and provenance['service_names']==managed
         assert provenance.get('mobile_ladybird',False)==a.ladybird

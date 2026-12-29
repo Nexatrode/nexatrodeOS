@@ -141,16 +141,16 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
     auto rule_limit = document.url().scheme() == "https"sv
         ? NativeCSSLimits::html_document_rule_visits
         : NativeCSSLimits::author_rule_visits;
-    auto collect_matching_rules=[&](auto&& self,CSS::CSSRuleList& rules,CSS::CSSStyleSheet& selected,size_t& rule_index,size_t& visited,unsigned media_depth)->void {
+    auto collect_matching_rules=[&](auto&& self,CSS::CSSRuleList& rules,CSS::CSSStyleSheet& selected,size_t& rule_index,size_t& visited,size_t limit,unsigned media_depth)->void {
         for(size_t i=0;i<rules.length();++i) {
-            if(!NativeCSSLimits::admits_rules(visited,1,rule_limit)){NativePage::fail("Too many CSS rules for this browser profile");return;}
+            if(!NativeCSSLimits::admits_rules(visited,1,limit)){NativePage::fail("Too many CSS rules for this browser profile");return;}
             ++visited;
             auto current_rule_index=rule_index++;
             auto* raw=rules.item(i);
             if(is<CSS::CSSMediaRule>(*raw)) {
                 if(media_depth>=max_media_depth){NativePage::fail("CSS media-rule nesting exceeds the native limit");return;}
                 auto& media_rule=as<CSS::CSSMediaRule>(*raw);
-                if(media_rule.evaluate(document))self(self,media_rule.css_rules(),selected,rule_index,visited,media_depth+1);
+                if(media_rule.evaluate(document))self(self,media_rule.css_rules(),selected,rule_index,visited,limit,media_depth+1);
                 if(NativePage::failure)return;
                 continue;
             }
@@ -168,9 +168,14 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
         }
     };
     size_t visited=0;
+    size_t linked_visited=0;
     Function<void(CSS::CSSStyleSheet&)> collect_sheet = [&](CSS::CSSStyleSheet& selected) {
         size_t rule_index=0;
-        collect_matching_rules(collect_matching_rules,selected.rules(),selected,rule_index,visited,0);
+        auto location = selected.location();
+        if (origin == CSS::CascadeOrigin::Author && location.has_value() && location->scheme() == "https"sv)
+            collect_matching_rules(collect_matching_rules,selected.rules(),selected,rule_index,linked_visited,NativeCSSLimits::https_stylesheet_rule_visits,0);
+        else
+            collect_matching_rules(collect_matching_rules,selected.rules(),selected,rule_index,visited,rule_limit,0);
         ++sheet_index;
     };
     auto* shadow_root = as_if<DOM::ShadowRoot>(element.element().root());

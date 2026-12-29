@@ -206,6 +206,15 @@ Keep only these canonical unified desktop and mobile UTM instances for current
 work. Use `install` to update an existing disposable instance in place; do not
 use `run` or standalone experiment runners, which create fresh VM UUIDs.
 
+Rebuild cached mobile composers that lack `arm64_initialiser_copy_slot` in
+`provenance.json`. At certain image sizes the boot-info mapping crosses a
+2 MiB boundary and occupies the temporary slot CapDL needs to initialize large
+frames. The rebuilt composer places the program-header table so the slot stays
+free. Rebuild with `--pool-bits 26 --mobile-maps-session --mobile-browser-storage
+--files-picker` and, for the worker profile, `--mobile-ladybird-workers`. Use a
+fresh output directory and pass the printed binary to `./dev mobile build
+--composer`.
+
 ## Legacy three-app desktop notes
 
 Earlier three-app notes are retained below for historical context.

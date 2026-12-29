@@ -30,6 +30,7 @@ def upstream_fixture():
                 dbgln_if(CSS_LOADER_DEBUG, "CSSImportRule: Failed to decode CSS file: {}", url);
                 return;
             }
+            auto decoded = decoded_or_error.release_value();
 }
 '''
 
@@ -62,6 +63,13 @@ class CSSImportProfileTest(unittest.TestCase):
         result = adapt(upstream_fixture())
         decode_error = result.index('if (decoded_or_error.is_error()) {')
         self.assertIn('strong_this->set_loading_state(CSSStyleSheet::LoadingState::Error);', result[decode_error:])
+
+    def test_import_checks_response_before_decode_and_charges_shared_budget_after_decode(self):
+        result = adapt(upstream_fixture())
+        decode = result.index('auto decoded_or_error =')
+        self.assertLess(result.index('NativeResourceLimits::stylesheet_bytes'), decode)
+        self.assertGreater(result.index('NativeLinks::reserve_stylesheet_source'), decode)
+        self.assertIn('max(byte_stream->bytes().size(), decoded.bytes_as_string_view().length())', result)
 
     def test_rejects_mime_and_decode_source_drift(self):
         source = upstream_fixture().replace('auto content_type = "text/css"sv;', 'auto content_type = "application/octet-stream"sv;')

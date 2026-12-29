@@ -5,7 +5,9 @@
 #include "linked_resource_limits.h"
 #include "package_backend.h"
 #include <LibCore/EventLoop.h>
+#include <LibGC/WeakHashMap.h>
 #include <LibHTTP/Cookie/IncludeCredentials.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Loader/LoadRequest.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -14,6 +16,22 @@
 #endif
 #include <stdio.h>
 namespace NativeLinks {
+bool reserve_stylesheet_source(Web::DOM::Document const& document, size_t size, bool https)
+{
+ // Count admitted source over the lifetime of this document, including
+ // replacements and imports. Weak keys let navigation retire the budget.
+ static GC::WeakHashMap<Web::DOM::Document, size_t> admitted_bytes;
+ if (size > NativeResourceLimits::stylesheet_bytes(https))
+  return false;
+ auto& used = admitted_bytes.ensure(document);
+ if (!NativeResourceLimits::can_append_linked_bytes(used, size, NativeResourceLimits::document_stylesheet_bytes)) {
+  printf("LINK|DOCUMENT-STYLESHEET-LIMIT|limit=%zu\n", NativeResourceLimits::document_stylesheet_bytes);
+  return false;
+ }
+ used += size;
+ return true;
+}
+
 bool csp_allows_resource(Web::DOM::Document& doc,URL::URL const& url,Web::Fetch::Infrastructure::Request::Destination destination){
  // Packaged resources are a local application capability. Do not let a page
  // reached over HTTPS (or another resource package) probe the OS browser's
@@ -70,12 +88,13 @@ void fetch(Web::DOM::Document& doc,URL::URL url,GC::Ref<Completion> done,bool sc
  if(!script_request)++outstanding;
  bool delayed=url.basename()=="theme.css"sv || url.basename()=="swap.css"sv || url.basename().ends_with("slow.js"sv);
  auto response=Web::Fetch::Infrastructure::Response::create(doc.vm());response->set_url_list({url});
- auto limit=script_request?NativeResourceLimits::script_bytes:NativeResourceLimits::linked_bytes;
+ auto limit=script_request?NativeResourceLimits::script_bytes:NativeResourceLimits::stylesheet_bytes(url.scheme()=="https"sv);
  auto state=doc.heap().allocate<Load>(done,response,limit);
  auto request_headers=HTTP::HeaderList::create();
  bool cross_origin=!NativeHTTPS::same_origin(url,doc.url());
  if(cors_request&&cross_origin)request_headers->set({"Origin"sv,doc.url().origin().serialize().to_byte_string()});
  Web::LoadRequest request(move(request_headers));request.set_url(move(url));request.set_page(doc.page());request.set_source_url(doc.url());
+ request.set_destination(destination);
  if(cors_request){request.set_request_mode(Web::Fetch::Infrastructure::Request::Mode::CORS);request.set_include_credentials(cross_origin&&!include_credentials?HTTP::Cookie::IncludeCredentials::No:HTTP::Cookie::IncludeCredentials::Yes);}
  (void)Web::ResourceLoader::the().load(request,
   GC::make_root(GC::create_function(doc.heap(),[state](HTTP::HeaderList const& headers,Optional<u32> status,Optional<String> const&,Optional<Core::ImmutableBytes>,Optional<u64>){auto response_headers=HTTP::HeaderList::create(headers.headers());auto resource_url=state->response->url_list().first();if(resource_url.scheme()=="resource"sv)response_headers->set({"Content-Type"sv,NativePackage::mime_for_path(resource_url.basename())});state->response->set_header_list(move(response_headers));if(status.has_value())state->response->set_status(*status);if(auto final=NativeHTTPS::response_url();final.has_value())state->response->set_url_list({*final});})),

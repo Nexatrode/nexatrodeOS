@@ -94,7 +94,9 @@ GC_DEFINE_ALLOCATOR(NativeRequestTicket);
    state->request=nullptr;
    return true;
   });
-  auto ticket=NativeHTTPS::fetch(*request.url(),NativeHTTPS::MAX_RESPONSE_BYTES,GC::create_function(m_heap,[this,cancel_state,on_headers_received=move(on_headers_received),on_data_received=move(on_data_received),on_complete=move(on_complete)](bool ok,URL::URL const& final,HTTP::HeaderList const& headers,ReadonlyBytes body,unsigned status){
+  auto response_cap = request.destination() == Fetch::Infrastructure::Request::Destination::Style
+      ? NativeResourceLimits::https_stylesheet_bytes : NativeHTTPS::MAX_RESPONSE_BYTES;
+  auto ticket=NativeHTTPS::fetch(*request.url(),response_cap,GC::create_function(m_heap,[this,cancel_state,on_headers_received=move(on_headers_received),on_data_received=move(on_data_received),on_complete=move(on_complete)](bool ok,URL::URL const& final,HTTP::HeaderList const& headers,ReadonlyBytes body,unsigned status){
 #ifdef NATIVE_FETCH_API_CANDIDATE
    printf("NFETCH|LOADER-COMPLETE|ok=%u|status=%u|bytes=%zu\\n",ok?1:0,status,body.size());
 #endif
