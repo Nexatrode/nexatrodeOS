@@ -1562,6 +1562,136 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ content['/queue-input-types.html'] = ('text/html', br'''
+<!doctype html><html><head><title>Native input states</title>
+<style>input { display: inline-block; width: 160px; height: 32px }</style></head><body>
+<form id="inputs" action="/queue-input-result.html">
+<input id="hidden" name="token" type="hidden" value="fixture">
+<input id="search" name="query" type="SEARCH" value="initial">
+<input id="phone" type="tel" value="123">
+<input id="password" type="password" value="fixture-password">
+<input id="unknown" type="other">
+<input id="file" type="file" required>
+<input id="submit" name="operation" type="submit" value="lookup">
+<input id="reset" type="reset" value="Reset">
+</form>
+<div id="search-host"></div>
+<div id="input-transitions"></div>
+<script>
+const get = id => document.getElementById(id);
+const check = (name, ok) => __httpsCheck('queue-input-' + name, ok);
+const search = get('search'), hidden = get('hidden'), phone = get('phone'), password = get('password');
+const form = get('inputs'), file = get('file');
+check('parsed', search.type === 'search' && hidden.type === 'hidden' && phone.type === 'tel' &&
+    password.type === 'password' && get('unknown').type === 'text');
+search.value = 'a\nb'; phone.value = '1\r2'; password.value = 'a\nb';
+check('sanitized', search.value === 'ab' && phone.value === '12' && password.value === 'ab');
+hidden.focus();
+check('hidden', hidden.getClientRects().length === 0 && !hidden.willValidate &&
+    document.activeElement !== hidden && hidden.value === 'fixture');
+const root = get('search-host').attachShadow({mode: 'open'});
+const created = document.createElement('input');
+root.appendChild(created);
+created.type = 'search';
+check('shadow-search', created.type === 'search' && root.firstChild === created);
+const changing = document.createElement('input');
+get('input-transitions').appendChild(changing);
+changing.value = 'changed';
+changing.type = 'hidden';
+check('transition-hidden', changing.type === 'hidden' && changing.getAttribute('value') === 'changed' &&
+    changing.getClientRects().length === 0);
+changing.type = 'search';
+check('transition-search', changing.type === 'search' && changing.value === 'changed' &&
+    changing.getBoundingClientRect().height > 0);
+check('file', file.type === 'file' && file.value === '' && file.validity.valueMissing);
+file.disabled = true;
+let reset = 0;
+form.addEventListener('reset', () => reset++);
+form.reset();
+check('reset', reset === 1 && search.value === 'initial' && password.value === 'fixture-password');
+let submitted = false;
+form.addEventListener('submit', event => {
+    submitted = true;
+    check('submit', search.value === 'native');
+});
+search.addEventListener('input', event => {
+    if (search.value === 'native')
+        check('keyboard', event.isTrusted);
+});
+search.value = '';
+check('ready', reset === 1 && !submitted);
+</script></body></html>''')
+ content['/queue-input-result.html'] = ('text/html', b'''<!doctype html><title>Search result</title>
+<p>Search result</p><script>__httpsCheck('queue-input-result',
+    location.search === '?token=fixture&query=native&operation=lookup');</script>''')
+ content['/queue-web-platform.html'] = ('text/html', b'''
+<!doctype html><html><head><title>Native web platform</title>
+<style>#responsive { width: 40px; } @media (min-width: 500px) { #responsive { width: 80px; } }</style>
+</head><body>
+<a id="anchor" href="./article?old=1#before" rel="help">Original link</a>
+<div id="responsive">Responsive content</div>
+<div id="declarative"><template shadowrootmode="open"><span id="old-shadow-child">Replace this</span></template></div>
+<div id="closed"></div><div id="custom"></div>
+<script>
+const check = (name, ok, detail = '') => __httpsCheck('queue-web-platform-' + name, ok, detail);
+const rejects = (name, run) => {
+    try { run(); return false; } catch (error) { return error.name === name; }
+};
+try {
+    const anchor = document.getElementById('anchor');
+    check('anchor', anchor instanceof HTMLAnchorElement && anchor.href === location.origin + '/article?old=1#before' &&
+        anchor.origin === location.origin && anchor.pathname === '/article' && anchor.search === '?old=1' && anchor.hash === '#before');
+    anchor.search = '?next=2';
+    anchor.hash = 'after';
+    anchor.target = '_self';
+    anchor.text = 'Updated link';
+    check('anchor-mutation', String(anchor) === location.origin + '/article?next=2#after' && anchor.relList.contains('help') &&
+        anchor.getAttribute('target') === '_self' && anchor.textContent === 'Updated link');
+
+    const declarative = document.getElementById('declarative');
+    const existingRoot = declarative.shadowRoot;
+    const removed = existingRoot.firstChild;
+    const root = declarative.attachShadow({mode: 'open'});
+    const closedHost = document.getElementById('closed');
+    const closed = closedHost.attachShadow({mode: 'closed'});
+    check('shadow-identity', root instanceof ShadowRoot && root === existingRoot && root === declarative.shadowRoot &&
+        root.firstChild === null && !removed.isConnected && closed.host === closedHost && closed.mode === 'closed' && closedHost.shadowRoot === null);
+    check('shadow-errors', rejects('NotSupportedError', () => declarative.attachShadow({mode: 'open'})) &&
+        rejects('NotSupportedError', () => anchor.attachShadow({mode: 'open'})) &&
+        rejects('TypeError', () => document.getElementById('custom').attachShadow({mode: 'invalid'})));
+    class NativeShadowCheck extends HTMLElement {
+        constructor() {
+            super();
+            const scoped = this.attachShadow({mode: 'open'});
+            const value = document.createElement('div');
+            value.id = 'scoped';
+            scoped.appendChild(value);
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('#scoped { width: 119px; }');
+            scoped.adoptedStyleSheets = [sheet];
+        }
+    }
+    customElements.define('native-shadow-check', NativeShadowCheck);
+    const custom = document.createElement('native-shadow-check');
+    document.getElementById('custom').appendChild(custom);
+    check('custom-shadow', custom instanceof NativeShadowCheck && custom.shadowRoot &&
+        getComputedStyle(custom.shadowRoot.firstChild).width === '119px');
+
+    const wide = matchMedia('(min-width: 500px)');
+    const compact = matchMedia('(max-height: 500px)');
+    const highResolution = matchMedia('(min-resolution: 2dppx)');
+    const target = document.getElementById('responsive');
+    check('media', wide instanceof MediaQueryList && wide.media.includes('500px') &&
+        wide.matches === (innerWidth >= 500) && compact.matches === (innerHeight <= 500) &&
+        highResolution.matches === (devicePixelRatio >= 2) && getComputedStyle(target).width === (wide.matches ? '80px' : '40px'),
+        JSON.stringify([innerWidth, innerHeight, devicePixelRatio, wide.media, wide.matches, compact.matches, highResolution.matches]));
+    compact.addEventListener('change', event => check('media-change', event instanceof MediaQueryListEvent &&
+        event.matches === compact.matches && event.matches === (innerHeight <= 500) && event.media === compact.media));
+    check('ready', true);
+} catch (error) {
+    check('ready', false, `${error.name}: ${error.message}`);
+}
+</script></body></html>''')
  content['/queue-constructed-css.html'] = ('text/html', b'''
 <!doctype html><html><head><title>Constructed stylesheets</title>
 <link id="same" rel="stylesheet" href="/queue-constructed-same.css">

@@ -218,6 +218,7 @@ static void insert_unicode_text(uint32_t codepoint){
  if(!target||(!is<Web::HTML::HTMLInputElement>(*target)&&!is<Web::HTML::HTMLTextAreaElement>(*target)))return;
  auto* input=as_if<Web::HTML::HTMLInputElement>(target.ptr());
  auto* textarea=as_if<Web::HTML::HTMLTextAreaElement>(target.ptr());
+ if(input&&!input->can_have_text_editing_cursor())return;
  if(!control_enabled(*target)||target->has_attribute(Web::HTML::AttributeNames::readonly))return;
  auto old=input?input->value():textarea->value();
  size_t length=old.length_in_code_units();
@@ -232,17 +233,21 @@ static void insert_unicode_text(uint32_t codepoint){
  size_t edit_limit=maximum_length<0?96:min(size_t(96),size_t(maximum_length));
  if(length-(end-start)+data.length_in_code_units()>edit_limit)return;
  if(!input_event(*target,"beforeinput"_fly_string,"insertText"_fly_string,data,true)){refresh_forms();return;}
- if(active_document.ptr()!=document.ptr()||!current_document_control(*target)||!control_enabled(*target))return;
+ if(active_document.ptr()!=document.ptr()||!current_document_control(*target)||!control_enabled(*target)||
+    target->has_attribute(Web::HTML::AttributeNames::readonly)||(input&&!input->can_have_text_editing_cursor()))return;
  StringBuilder next(StringBuilder::Mode::UTF16);
  for(size_t i=0;i<start;++i)next.append_code_unit(old.code_unit_at(i));
  for(size_t i=0;i<data.length_in_code_units();++i)next.append_code_unit(data.code_unit_at(i));
  text_cursor=start+data.length_in_code_units();text_anchor=text_cursor;
  for(size_t i=end;i<length;++i)next.append_code_unit(old.code_unit_at(i));
  auto edited_value=next.to_utf16_string();
- if(input)MUST(input->set_value(edited_value));else textarea->set_value(edited_value);
+ if(input){
+  if(input->set_value(edited_value).is_exception())return;
+ }else textarea->set_value(edited_value);
  sync_text_selection(*target);
  input_event(*target,"input"_fly_string,"insertText"_fly_string,data,false);
- printf("FORMS|UNICODE-TEXT|codepoint=%u|units=%zu\n",codepoint,data.length_in_code_units());
+ if(!input||input->type_state()!=Web::HTML::HTMLInputElement::TypeAttributeState::Password)
+  printf("FORMS|UNICODE-TEXT|codepoint=%u|units=%zu\n",codepoint,data.length_in_code_units());
  refresh_forms();
 }
 static bool dispatch_select_input_change(Web::HTML::HTMLSelectElement& select,Web::DOM::Document& doc){
@@ -385,14 +390,12 @@ static bool form_key(unsigned code,int value,int flags){
   if(code==57){mouse_event(*input,"click"_fly_string,false);printf("FORMS|TOGGLE-KEYBOARD|checked=%u\n",input->checked());refresh_forms();}
   return code==57;
  }
- if(input && (input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::Button ||
-              input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::SubmitButton ||
-              input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::ResetButton ||
-              input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::ImageButton) && (code==28||code==57)){
-  click_control(*input);return true;
+ if(input&&input->is_button()){
+  if(code==28||code==57){click_control(*input);return true;}
+  return false;
  }
  auto* textarea=as_if<Web::HTML::HTMLTextAreaElement>(target.ptr());
- if(input||textarea){
+ if((input&&input->can_have_text_editing_cursor())||textarea){
   auto old=input?input->value():textarea->value();
   auto length=old.length_in_code_units();
   text_cursor=min(text_cursor,length);
@@ -451,6 +454,8 @@ static bool form_key(unsigned code,int value,int flags){
   auto input_type=code==14?"deleteContentBackward"_fly_string:delete_forward?"deleteContentForward"_fly_string:line_break?"insertLineBreak"_fly_string:"insertText"_fly_string;
   Optional<Utf16String> data=(code==14||delete_forward)?Optional<Utf16String>{}:line_break?Optional<Utf16String>{Utf16String::from_utf8("\n"sv)}:Utf16String::from_utf8(StringView{&c,1});
   if(!input_event(text_target,"beforeinput"_fly_string,input_type,data,true)){printf("FORMS|BEFOREINPUT-CANCELLED\n");refresh_forms();return true;}
+  if(active_document.ptr()!=&doc||!current_document_control(text_target)||!control_enabled(text_target)||
+     text_target.has_attribute(Web::HTML::AttributeNames::readonly)||(input&&!input->can_have_text_editing_cursor()))return true;
   auto erase_start=selection_start,erase_end=selection_end;
   if(selection_start==selection_end&&code==14){--erase_start;if(erase_start&&old.code_unit_at(erase_start)>=0xdc00&&old.code_unit_at(erase_start)<=0xdfff&&old.code_unit_at(erase_start-1)>=0xd800&&old.code_unit_at(erase_start-1)<=0xdbff)--erase_start;}
   else if(selection_start==selection_end&&delete_forward){++erase_end;if(erase_end<old_length&&old.code_unit_at(erase_end-1)>=0xd800&&old.code_unit_at(erase_end-1)<=0xdbff&&old.code_unit_at(erase_end)>=0xdc00&&old.code_unit_at(erase_end)<=0xdfff)++erase_end;}
@@ -459,7 +464,11 @@ static bool form_key(unsigned code,int value,int flags){
   else text_cursor=erase_start;
   text_anchor=text_cursor;
   for(size_t i=erase_end;i<old_length;++i)next.append_code_unit(old.code_unit_at(i));
-  auto edited_value=next.to_utf16_string();if(input)MUST(input->set_value(edited_value));else textarea->set_value(edited_value);sync_text_selection(text_target);
+  auto edited_value=next.to_utf16_string();
+  if(input){
+   if(input->set_value(edited_value).is_exception())return true;
+  }else textarea->set_value(edited_value);
+  sync_text_selection(text_target);
   input_event(text_target,"input"_fly_string,input_type,data,false);
   if(input&&input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::Password)printf("FORMS|EDIT|password\n");
   else printf("FORMS|EDIT|length=%zu\n",(input?input->value():textarea->value()).length_in_code_units());

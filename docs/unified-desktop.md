@@ -92,11 +92,18 @@ Scope and non-claims:
   ordinary shadow roots separate from document author styles. Cross-origin
   linked CSS can apply while CSSOM rule reads and writes raise `SecurityError`.
   Constructed CSS mutation uses the native 64 KiB text limit. Each adoption
-  list holds at most 32 entries. The MDN Worker article runs past its previous
-  missing `CSSStyleSheet` error. It still reaches missing `attachShadow()`,
-  `HTMLAnchorElement`, and `matchMedia()`, and the document script limit.
+  list holds at most 32 entries.
   Both reusable UTM guests passed creation, adoption, replacement, rule
   edits, removal, and cross-origin CSSOM checks.
+- Both reusable guests passed upstream anchor URL reflection, open and closed
+  `attachShadow()` roots, declarative-root reuse, and `matchMedia()`. On mobile,
+  opening the keyboard also delivered a media query change event. The native
+  input host uses upstream type and value handling. Its HTTPS regression
+  checks search editing, hidden form fields, type changes, form reset and
+  submission. File and date pickers still need platform integration.
+- The MDN Worker article and subsequent Example.com navigation reached idle
+  on both reusable guests. MDN still reaches the document script admission
+  limit.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

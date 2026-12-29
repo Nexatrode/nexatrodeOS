@@ -144,15 +144,8 @@ def without_duplicate_bitmap_lifetime(source: str) -> str:
 
 
 def adapt_text_input_validation(profile_source: str, upstream_source: str) -> str:
-    """Restore bounded upstream methods for text-input constraints and reflection.
-
-    The bounded text-input profile replaces unsupported specialized input
-    services with explicit traps. These upstream methods only inspect or
-    reflect the input's content attributes, but they are used by ordinary
-    constraint checks and JavaScript reads even when no pattern is present.
-    """
-    def method(source: str, method_signature: str | None = None) -> str:
-        method_signature = method_signature or signature
+    """Reuse upstream input states with the native renderer and form host."""
+    def method(source: str, method_signature: str) -> str:
         start = source.index(method_signature)
         opening = source.index("{", start)
         depth = 1
@@ -178,8 +171,8 @@ def adapt_text_input_validation(profile_source: str, upstream_source: str) -> st
         "WebIDL::Long HTMLInputElement::min_length() const",
         "WebIDL::ExceptionOr<void> HTMLInputElement::set_min_length(WebIDL::Long value)",
     ):
-        upstream_method = method(upstream_source)
-        profile_method = method(result)
+        upstream_method = method(upstream_source, signature)
+        profile_method = method(result, signature)
         assert "VERIFY_NOT_REACHED()" in profile_method or (
             signature in {
                 "bool HTMLInputElement::suffering_from_being_missing() const",
@@ -192,60 +185,106 @@ def adapt_text_input_validation(profile_source: str, upstream_source: str) -> st
     assert "case TypeAttributeState::Text" in result
     assert "compiled_pattern_regular_expression() const" in result
 
-    # The native text widget also handles email and URL inputs. Their value
-    # sanitation and constraint algorithms remain upstream; only platform
-    # pickers and shadow widgets stay outside this profile. The native widget path supports numeric and range inputs without
-    # importing platform spin-button or slider shadow-tree services.
-    replacements = {
-        'VERIFY(type_state()==TypeAttributeState::Text);return Element::create_layout_node_for_display_type(document(),style->display(),style,this);':
-            'VERIFY(first_is_one_of(type_state(),TypeAttributeState::Text,TypeAttributeState::Email,TypeAttributeState::URL,TypeAttributeState::Number,TypeAttributeState::Range,TypeAttributeState::Checkbox,TypeAttributeState::RadioButton));return Element::create_layout_node_for_display_type(document(),style->display(),style,this);',
-        'VERIFY(type_state()==TypeAttributeState::Text);':
-            'VERIFY(first_is_one_of(type_state(),TypeAttributeState::Text,TypeAttributeState::Email,TypeAttributeState::URL,TypeAttributeState::Number,TypeAttributeState::Range,TypeAttributeState::Checkbox,TypeAttributeState::RadioButton));',
-        'VERIFY(type_state()==TypeAttributeState::Text && !m_text_node && !shadow_root());':
-            'VERIFY(first_is_one_of(type_state(),TypeAttributeState::Text,TypeAttributeState::Email,TypeAttributeState::URL,TypeAttributeState::Number,TypeAttributeState::Range,TypeAttributeState::Checkbox,TypeAttributeState::RadioButton) && !m_text_node && !shadow_root());',
-        'get_attribute_value(HTML::AttributeNames::type)=="text"sv':
-            '(get_attribute_value(HTML::AttributeNames::type)=="text"sv || get_attribute_value(HTML::AttributeNames::type)=="email"sv || get_attribute_value(HTML::AttributeNames::type)=="url"sv || get_attribute_value(HTML::AttributeNames::type)=="number"sv || get_attribute_value(HTML::AttributeNames::type)=="range"sv || get_attribute_value(HTML::AttributeNames::type)=="checkbox"sv || get_attribute_value(HTML::AttributeNames::type)=="radio"sv)',
-    }
-    for before, after in replacements.items():
-        if before in result:
-            result = result.replace(before, after)
+    # Native controls use the DOM value directly. Keep upstream type parsing
+    # and value modes, and leave platform pickers and shadow widgets disabled.
+    for signature in (
+        "Utf16String HTMLInputElement::value() const",
+        "void HTMLInputElement::set_type(String const& type)",
+        "Optional<String> HTMLInputElement::optional_value() const",
+        "GC::Ptr<FileAPI::FileList> HTMLInputElement::files()",
+        "void HTMLInputElement::reset_algorithm()",
+        "void HTMLInputElement::signal_a_type_change()",
+        "bool HTMLInputElement::multiple_applies() const",
+        "bool HTMLInputElement::checked_applies(TypeAttributeState type_state)",
+        "bool HTMLInputElement::required_applies() const",
+    ):
+        result = result.replace(method(result, signature), method(upstream_source, signature), 1)
 
-    type_attribute_hook = "FormAssociatedElement::form_associated_element_attribute_changed(name,old_value,value,namespace_);"
-    if type_attribute_hook in result:
-        result = result.replace(type_attribute_hook, type_attribute_hook + "if(name==HTML::AttributeNames::checked&&!m_dirty_checkedness){set_checked(value.has_value());m_dirty_checkedness=false;}if(name==HTML::AttributeNames::type)type_attribute_changed(m_type,parse_type_attribute(value.value_or(String{})));if(m_type==TypeAttributeState::Range&&(name==HTML::AttributeNames::min||name==HTML::AttributeNames::max||name==HTML::AttributeNames::step))m_value=value_sanitization_algorithm(m_value);", 1)
-
-    type_changed_signature = "void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, TypeAttributeState new_state)"
-    type_changed = method(result, type_changed_signature) if type_changed_signature in result else ""
-    if type_changed:
-        assert "FORMS|DENY|specialised-input-service" in type_changed
-    result = result.replace(type_changed, '''void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, TypeAttributeState new_state)
+    result = result.replace('VERIFY(type_state()==TypeAttributeState::Text);', '')
+    result = result.replace(method(result, "GC::Ptr<Layout::Node> HTMLInputElement::create_layout_node("), """GC::Ptr<Layout::Node> HTMLInputElement::create_layout_node(GC::Ref<CSS::ComputedProperties> style)
 {
-    VERIFY(first_is_one_of(old_state, TypeAttributeState::Text, TypeAttributeState::Email, TypeAttributeState::URL, TypeAttributeState::Number, TypeAttributeState::Range, TypeAttributeState::Checkbox, TypeAttributeState::RadioButton));
-    VERIFY(first_is_one_of(new_state, TypeAttributeState::Text, TypeAttributeState::Email, TypeAttributeState::URL, TypeAttributeState::Number, TypeAttributeState::Range, TypeAttributeState::Checkbox, TypeAttributeState::RadioButton));
-    if (value_attribute_mode_for_type_state(old_state) != ValueAttributeMode::Value && value_attribute_mode_for_type_state(new_state) == ValueAttributeMode::Value) {
-        m_value = Utf16String::from_utf8(attribute(AttributeNames::value).value_or({}));
-        m_dirty_value = false;
+    if (type_state() == TypeAttributeState::Hidden)
+        return nullptr;
+    return Element::create_layout_node_for_display_type(document(), style->display(), style, this);
+}""", 1)
+    result = result.replace(method(result, "bool HTMLInputElement::is_focusable() const"), """bool HTMLInputElement::is_focusable() const
+{
+    return type_state() != TypeAttributeState::Hidden && enabled() && meets_focusable_area_rendering_requirements();
+}""", 1)
+    result = result.replace(method(result, "bool HTMLInputElement::can_have_text_editing_cursor() const"), """bool HTMLInputElement::can_have_text_editing_cursor() const
+{
+    return is_single_line() || type_state() == TypeAttributeState::URL;
+}""", 1)
+    result = result.replace(method(result, "bool HTMLInputElement::uses_button_layout() const"), """bool HTMLInputElement::uses_button_layout() const
+{
+    // The native painter draws input buttons directly into their CSS box.
+    return false;
+}""", 1)
+    result = result.replace(method(result, "bool HTMLInputElement::value_as_number_applies() const"), """bool HTMLInputElement::value_as_number_applies() const
+{
+    return first_is_one_of(type_state(), TypeAttributeState::Number, TypeAttributeState::Range);
+}""", 1)
+
+    signature = "void HTMLInputElement::form_associated_element_attribute_changed("
+    result = result.replace(method(result, signature), """void HTMLInputElement::form_associated_element_attribute_changed(FlyString const& name, Optional<String> const& old_value, Optional<String> const& value, Optional<FlyString> const& namespace_)
+{
+    FormAssociatedElement::form_associated_element_attribute_changed(name, old_value, value, namespace_);
+    if (namespace_.has_value())
+        return;
+    if (name == AttributeNames::type) {
+        auto new_type = parse_type_attribute(value.value_or(String {}));
+        if (new_type != m_type)
+            type_attribute_changed(m_type, new_type);
+    } else if (name == AttributeNames::checked && !m_dirty_checkedness) {
+        set_checked(value.has_value());
+        m_dirty_checkedness = false;
+    } else if (name == AttributeNames::value && !m_dirty_value) {
+        m_value = value_sanitization_algorithm(Utf16String::from_utf8(value.value_or(String {})));
+    } else if (m_type == TypeAttributeState::Range && first_is_one_of(name, AttributeNames::min, AttributeNames::max, AttributeNames::step)) {
+        m_value = value_sanitization_algorithm(m_value);
     }
-    m_type = new_state;
-    m_value = value_sanitization_algorithm(m_value);
-    set_needs_style_update(true);
+}""", 1)
+
+    # Reuse the upstream value-mode transition without rebuilding shadow controls
+    # or positioning a selection in a nonexistent shadow editor.
+    signature = "void HTMLInputElement::type_attribute_changed("
+    type_changed = method(upstream_source, signature)
+    # The native host refreshes style after every type change below.
+    start = type_changed.index("    if (checked_applies(old_state)")
+    end = type_changed.index("    // 1. If the previous state", start)
+    type_changed = type_changed[:start] + type_changed[end:]
+    start = type_changed.index("    clear_element_reference_pseudo_elements();")
+    end = type_changed.index("    // 5. Signal", start)
+    type_changed = type_changed[:start] + "    m_selected_files = nullptr;\n\n" + type_changed[end:]
+    type_changed = type_changed[:type_changed.index("    // 7. Let previouslySelectable")]
+    type_changed += """    set_needs_style_update(true);
+    set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
     set_needs_repaint();
-}''', 1)
+}"""
+    result = result.replace(method(result, signature), type_changed, 1)
 
-    sanitization_signature = "Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16String const& value) const"
-    sanitization = method(result, sanitization_signature) if sanitization_signature in result else ""
-    if sanitization:
-        text_guard = "VERIFY(first_is_one_of(type_state(),TypeAttributeState::Text,TypeAttributeState::Email,TypeAttributeState::URL,TypeAttributeState::Number,TypeAttributeState::Range,TypeAttributeState::Checkbox,TypeAttributeState::RadioButton));"
-        assert text_guard in sanitization
-        replacement = "if(first_is_one_of(type_state(),TypeAttributeState::Checkbox,TypeAttributeState::RadioButton))return value;if(type_state()==TypeAttributeState::Number){if(!is_valid_floating_point_number(value))return {};auto number=parse_floating_point_number(value);if(!number.has_value()||!isfinite(number.value()))return {};return value;}if(type_state()==TypeAttributeState::Range){auto minimum=min().value_or(0);auto maximum=max().value_or(100);if(maximum<minimum)maximum=minimum;auto number=parse_floating_point_number(value);double numeric=(!is_valid_floating_point_number(value)||!number.has_value()||!isfinite(number.value())||(!m_dirty_value&&!has_attribute(AttributeNames::value)))?minimum+(maximum-minimum)/2.0:number.value();numeric=clamp(numeric,minimum,maximum);return Utf16String::number(numeric);}if(first_is_one_of(type_state(),TypeAttributeState::Email,TypeAttributeState::URL)){StringBuilder builder(StringBuilder::Mode::UTF16);for(size_t i=0;i<value.length_in_code_units();++i){auto code_unit=value.code_unit_at(i);if(code_unit!='\\r'&&code_unit!='\\n')builder.append_code_unit(code_unit);}return builder.to_utf16_string().trim(Infra::ASCII_WHITESPACE);}VERIFY(type_state()==TypeAttributeState::Text);"
-        result = result.replace(sanitization, sanitization.replace(text_guard, replacement, 1), 1)
+    signature = "Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16String const& value) const"
+    sanitization = method(upstream_source, signature)
+    # Keep upstream text, email, URL and number sanitation. Retain the native
+    # range widget's minimum/maximum behavior while date/time pickers are absent.
+    start = sanitization.index("    // https://html.spec.whatwg.org/multipage/input.html#date-state")
+    end = sanitization.index("    // https://html.spec.whatwg.org/multipage/input.html#color-state", start)
+    sanitization = sanitization[:start] + """    else if (type_state() == TypeAttributeState::Range) {
+        auto minimum = min().value_or(0);
+        auto maximum = AK::max(minimum, max().value_or(100));
+        auto number = parse_floating_point_number(value);
+        double numeric = (!is_valid_floating_point_number(value) || !number.has_value() || !isfinite(number.value())
+            || (!m_dirty_value && !has_attribute(AttributeNames::value)))
+            ? minimum + (maximum - minimum) / 2.0
+            : number.value();
+        return Utf16String::number(clamp(numeric, minimum, maximum));
+    }
+""" + sanitization[end:]
+    result = result.replace(method(result, signature), sanitization, 1)
 
-    # Restore the DOM-only checkbox/radio algorithms while keeping activation
-    # scoped to these two types. The upstream profile stubs intentionally avoid
-    # platform pickers and submit-button plumbing; checkbox and radio state
-    # changes need neither service. Dispatch trusted input/change events here
-    # because the upstream activation hook's directly-created events are not
-    # marked trusted by this standalone host.
+    # Reuse upstream checkbox and radio state changes. Dispatch trusted input
+    # and change events in this standalone host and route submit and reset
+    # buttons through the existing bounded form implementation.
     for toggle_signature in (
         "void HTMLInputElement::set_checked_binding(bool checked)",
         "void HTMLInputElement::set_indeterminate(bool value)",
@@ -278,14 +317,24 @@ def adapt_text_input_validation(profile_source: str, upstream_source: str) -> st
     if activation_signature in result:
         result = result.replace(method(result, activation_signature), '''bool HTMLInputElement::has_activation_behavior() const
 {
-    return first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton);
+    return has_input_activation_behavior();
 }
 ''', 1)
 
     activation_signature = "WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::Event const& event)"
     if activation_signature in result:
-        result = result.replace(method(result, activation_signature), '''WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::Event const&)
+        result = result.replace(method(result, activation_signature), '''WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::Event const& event)
 {
+    if (type_state() == TypeAttributeState::SubmitButton || type_state() == TypeAttributeState::ResetButton) {
+        auto* owner = form();
+        if (!owner || is_actually_disabled() || !document().is_fully_active())
+            return {};
+        if (type_state() == TypeAttributeState::ResetButton)
+            owner->reset_form();
+        else
+            TRY(owner->submit_form(*this, { .user_involvement = user_navigation_involvement(event) }));
+        return {};
+    }
     if (!first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton) || !is_connected())
         return {};
     auto input = DOM::Event::create(realm(), HTML::EventNames::input);
@@ -305,7 +354,7 @@ def adapt_text_input_validation(profile_source: str, upstream_source: str) -> st
     if activation_signature in result:
         result = result.replace(method(result, activation_signature), '''void HTMLInputElement::activation_behavior(DOM::Event const& event)
 {
-    if (!first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton))
+    if (!has_input_activation_behavior())
         return;
     run_input_activation_behavior(event).release_value_but_fixme_should_propagate_errors();
 }
@@ -315,7 +364,8 @@ def adapt_text_input_validation(profile_source: str, upstream_source: str) -> st
     if activation_signature in result:
         result = result.replace(method(result, activation_signature), '''bool HTMLInputElement::has_input_activation_behavior() const
 {
-    return first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton);
+    return first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton,
+        TypeAttributeState::SubmitButton, TypeAttributeState::ResetButton);
 }
 ''', 1)
 
@@ -337,7 +387,6 @@ def adapt_text_input_validation(profile_source: str, upstream_source: str) -> st
         "WebIDL::ExceptionOr<void> HTMLInputElement::step_up(WebIDL::Long n)",
         "WebIDL::ExceptionOr<void> HTMLInputElement::step_down(WebIDL::Long n)",
         "WebIDL::ExceptionOr<void> HTMLInputElement::step_up_or_down(bool is_down, WebIDL::Long n)",
-        "bool HTMLInputElement::value_as_number_applies() const",
         "bool HTMLInputElement::step_applies() const",
         "bool HTMLInputElement::step_up_or_down_applies() const",
         "bool HTMLInputElement::is_number_underflowing(double number) const",
@@ -381,9 +430,6 @@ def adapt_text_input_validation(profile_source: str, upstream_source: str) -> st
         assert "FORMS|DENY|specialised-input-service" in profile_method
         result = result.replace(profile_method, body, 1)
 
-    if "void HTMLInputElement::form_associated_element_attribute_changed(" in result:
-        assert 'get_attribute_value(HTML::AttributeNames::type)=="range"sv' in result
-        assert "TypeAttributeState::Number" in result
     return result
 
 

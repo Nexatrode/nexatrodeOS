@@ -1712,13 +1712,22 @@ void Element::inserted()
 
 void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
 {
-VERIFY(!old_root.is_shadow_root());m_computed_properties=nullptr;
-Base::removed_from(is_subtree_root,old_ancestor,old_root);
-if(old_root.is_connected()) {
-    if(m_id.has_value())document().element_with_id_was_removed({},*this);
-    if(m_name.has_value())document().element_with_name_was_removed({},*this);
-}
-play_or_cancel_animations_after_display_property_change();exit_fullscreen_on_element_removal();
+    m_computed_properties = nullptr;
+    Base::removed_from(is_subtree_root, old_ancestor, old_root);
+
+    // The element's current root may already be the detached subtree.
+    // Remove its ID from the shadow root it actually left.
+    if (m_id.has_value() && old_root.is_shadow_root())
+        as<ShadowRoot>(old_root).element_by_id().remove(*m_id, *this);
+    if (old_root.is_connected()) {
+        if (m_id.has_value())
+            document().element_with_id_was_removed({}, *this);
+        if (m_name.has_value())
+            document().element_with_name_was_removed({}, *this);
+    }
+
+    play_or_cancel_animations_after_display_property_change();
+    exit_fullscreen_on_element_removal();
 }
 
 void Element::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)

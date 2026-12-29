@@ -20,13 +20,17 @@ def add_bindings(interfaces, web):
 
 
 def adapt_window(profile):
+    return expose_window_interfaces(profile, BINDINGS)
+
+
+def expose_window_interfaces(profile, names):
     include = '#include <LibWeb/Bindings/Window.h>'
     installer = 'Bindings::WindowGlobalMixin::initialize(realm,*this);'
     assert profile.count(include) == profile.count(installer) == 1
-    profile = profile.replace(include, include + ''.join(f'\n#include <LibWeb/Bindings/{name}.h>' for name in BINDINGS), 1)
+    profile = profile.replace(include, include + ''.join(f'\n#include <LibWeb/Bindings/{name}.h>' for name in names), 1)
     accessors = '\n'.join(f'''define_intrinsic_accessor("{name}"_utf16_fly_string, JS::Attribute::Configurable, [](auto& realm) -> JS::Value {{
     return &Bindings::ensure_web_constructor<Bindings::{name}Prototype>(realm, "{name}"_fly_string);
-}});''' for name in BINDINGS)
+}});''' for name in names)
     return profile.replace(installer, installer + '\n' + accessors, 1)
 
 

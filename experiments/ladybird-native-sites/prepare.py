@@ -378,7 +378,19 @@ def enable_native_shadow_root_bindings():
     # currently backed by the real native object.
     interfaces['DOM/ShadowRoot']='readonly attribute ShadowRootMode mode; readonly attribute Element host;'
     if NATIVE_HISTORY_API_CANDIDATE:
-        constructed_stylesheet_profile.add_bindings(interfaces, STAGE/'source/Libraries/LibWeb')
+        web=STAGE/'source/Libraries/LibWeb'
+        constructed_stylesheet_profile.add_bindings(interfaces, web)
+        attach_shadow='ShadowRoot attachShadow(ShadowRootInit init);'
+        assert attach_shadow in (web/'DOM/Element.idl').read_text()
+        if attach_shadow not in interfaces['DOM/Element']:
+            interfaces['DOM/Element']+=' '+attach_shadow
+        # The profile generator drops mixin includes on restricted interfaces.
+        # Feed it the upstream mixin members directly for actual anchor cells.
+        anchor=(web/'HTML/HTMLAnchorElement.idl').read_text()
+        properties=re.search(r'^interface .*?\{\n(.*?)^};',anchor,re.M|re.S)[1]
+        hyperlink=(web/'HTML/HTMLHyperlinkElementUtils.idl').read_text()
+        members=re.search(r'^interface mixin .*?\{\n(.*?)^};',hyperlink,re.M|re.S)[1]
+        interfaces['HTML/HTMLAnchorElement']=properties.replace('[HTMLConstructor] constructor();','')+members
     profile_path.write_text(json.dumps(profile,indent=2)+'\n')
     spec=importlib.util.spec_from_file_location('ladybird_shadow_root_bindings_generator',ROOT/'experiments/ladybird-native-layout/generate.py')
     generator=importlib.util.module_from_spec(spec);spec.loader.exec_module(generator)
@@ -544,6 +556,7 @@ def enable_native_match_media_binding():
  )
  for declaration in declarations:
   if declaration not in interfaces[window]:interfaces[window]+=' '+declaration
+ profile_path.write_text(json.dumps(profile,indent=2)+'\n')
 def enable_upstream_rust_css_tokenizer(path):
  text=path.read_text()
  include='#include <LibWeb/CSS/Parser/RustTokenizer.h>'
@@ -1356,6 +1369,7 @@ default:
   window_profile=dialog_profile.adapt_window(window_profile,window_source,extract_upstream_function)
   window_profile=scroll_profile.adapt_window(window_profile,window_source,extract_upstream_function)
   window_profile=constructed_stylesheet_profile.adapt_window(window_profile)
+  window_profile=constructed_stylesheet_profile.expose_window_interfaces(window_profile, ('HTMLAnchorElement', 'ShadowRoot', 'MediaQueryList', 'MediaQueryListEvent'))
  (STAGE/'profile/Window.cpp').write_text(window_profile)
  nav_profile.prepare_upstream_traversable()
  if NATIVE_HISTORY_API_CANDIDATE:

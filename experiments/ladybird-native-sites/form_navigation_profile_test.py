@@ -97,62 +97,43 @@ class GetFormNavigationProfileTest(unittest.TestCase):
         self.assertIn("level.valueAsNumber===4", fixture)
         self.assertIn("typeof level.stepUp==='function'", fixture)
         self.assertIn("email-url-validation-api", fixture)
-        self.assertIn("TypeAttributeState::Email", (Path(__file__).resolve().parent / "form_navigation_profile.py").read_text())
-        self.assertIn("TypeAttributeState::URL", (Path(__file__).resolve().parent / "form_navigation_profile.py").read_text())
 
     def test_native_toggle_controls_are_admitted_without_text_widget_services(self):
         profile = (Path(__file__).resolve().parent / "form_navigation_profile.py").read_text()
         fixture = (Path(__file__).resolve().parent / "fixture_server.py").read_text()
         mobile = (Path(__file__).resolve().parents[2] / "tests" / "mobile_ladybird_input.py").read_text()
-        self.assertIn('get_attribute_value(HTML::AttributeNames::type)=="checkbox"sv', profile)
-        self.assertIn('get_attribute_value(HTML::AttributeNames::type)=="radio"sv', profile)
         self.assertIn("TypeAttributeState::Checkbox", profile)
         self.assertIn("TypeAttributeState::RadioButton", profile)
         self.assertIn("set_checked_within_group()", profile)
-        self.assertIn("name==HTML::AttributeNames::checked&&!m_dirty_checkedness", profile)
+        self.assertIn("name == AttributeNames::checked && !m_dirty_checkedness", profile)
         self.assertIn("a.checked&&!b.checked", fixture)
         self.assertIn("input->set_is_trusted(true)", profile)
         self.assertIn("change->set_is_trusted(true)", profile)
-        self.assertIn("return first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton);", profile)
         self.assertIn("checkbox-activated", fixture)
         self.assertIn("radio-group-activated", fixture)
         self.assertIn("LADYBIRD_MOBILE_TOGGLE_CONTROLS_ONLY", mobile)
 
     def test_candidate_restores_upstream_text_constraint_prerequisites(self):
-        is_hint = "bool HTMLInputElement::is_presentational_hint(FlyString const& name) const"
-        apply_hints = "void HTMLInputElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const"
-        predicate = "bool HTMLInputElement::pattern_applies() const"
-        compiled = "Optional<regex::ECMAScriptRegex> HTMLInputElement::compiled_pattern_regular_expression() const"
-        profile = (is_hint + "\n{ VERIFY_NOT_REACHED(); }\n" +
-                   apply_hints + "\n{ VERIFY_NOT_REACHED(); }\n" +
-                   predicate + "\n{\nprintf(\"DENY\\n\");VERIFY_NOT_REACHED();\n}\n" +
-                   compiled + "\n{\nprintf(\"DENY\\n\");VERIFY_NOT_REACHED();\n}\n" +
-                   "bool HTMLInputElement::suffering_from_being_missing() const\n{ VERIFY(type_state()==TypeAttributeState::Text);return false; }\n" +
-                   "bool HTMLInputElement::suffering_from_a_type_mismatch() const\n{ VERIFY(type_state()==TypeAttributeState::Text);return false; }\n" +
-                   "WebIDL::Long HTMLInputElement::max_length() const\n{ VERIFY_NOT_REACHED(); }\n" +
-                   "WebIDL::ExceptionOr<void> HTMLInputElement::set_max_length(WebIDL::Long value)\n{ VERIFY_NOT_REACHED(); }\n" +
-                   "WebIDL::Long HTMLInputElement::min_length() const\n{ VERIFY_NOT_REACHED(); }\n" +
-                   "WebIDL::ExceptionOr<void> HTMLInputElement::set_min_length(WebIDL::Long value)\n{ VERIFY_NOT_REACHED(); }")
-        upstream = (is_hint + "\n{ return Base::is_presentational_hint(name); }\n" +
-                    apply_hints + "\n{ Base::apply_presentational_hints(properties); }\n" +
-                    predicate + "\n{\nswitch (type_state()) { case TypeAttributeState::Text: return true; default: return false; }\n}\n" +
-                    compiled + "\n{\nif (!has_attribute(HTML::AttributeNames::pattern)) return {};\nreturn {};\n}\n" +
-                    "bool HTMLInputElement::suffering_from_being_missing() const\n{ return has_attribute(HTML::AttributeNames::required) && value().is_empty(); }\n" +
-                    "bool HTMLInputElement::suffering_from_a_type_mismatch() const\n{ return false; }\n" +
-                    "WebIDL::Long HTMLInputElement::max_length() const\n{ return 4; }\n" +
-                    "WebIDL::ExceptionOr<void> HTMLInputElement::set_max_length(WebIDL::Long value)\n{ return {}; }\n" +
-                    "WebIDL::Long HTMLInputElement::min_length() const\n{ return 1; }\n" +
-                    "WebIDL::ExceptionOr<void> HTMLInputElement::set_min_length(WebIDL::Long value)\n{ return {}; }")
-        adapted = adapt_text_input_validation(profile, upstream)
-        self.assertNotIn("VERIFY_NOT_REACHED", adapted)
-        self.assertIn("HTMLInputElement::is_presentational_hint(FlyString const& name) const\n{ return Base::is_presentational_hint(name); }", adapted)
-        self.assertIn("HTMLInputElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const\n{ Base::apply_presentational_hints(properties); }", adapted)
-        self.assertIn("case TypeAttributeState::Text", adapted)
-        self.assertIn("if (!has_attribute(HTML::AttributeNames::pattern)) return {};", adapted)
-        self.assertIn("HTMLInputElement::max_length() const\n{ return 4; }", adapted)
-        self.assertIn("HTMLInputElement::set_max_length(WebIDL::Long value)\n{ return {}; }", adapted)
-        self.assertIn("HTMLInputElement::min_length() const\n{ return 1; }", adapted)
-        self.assertIn("HTMLInputElement::set_min_length(WebIDL::Long value)\n{ return {}; }", adapted)
+        root = Path(__file__).resolve().parents[2]
+        base = root / "build/ladybird-native-forms/profile/HTMLInputElement.cpp"
+        upstream = root / "build/ladybird-native-sites/source/Libraries/LibWeb/HTML/HTMLInputElement.cpp"
+        adapted = adapt_text_input_validation(base.read_text(), upstream.read_text())
+        self.assertIn("HTMLInputElement::is_presentational_hint(FlyString const& name) const\n{\n    if (Base::is_presentational_hint(name))", adapted)
+        self.assertIn("Base::apply_presentational_hints(properties);", adapted)
+        self.assertNotIn("VERIFY(!get_attribute(HTML::AttributeNames::type)", adapted)
+        self.assertIn("parse_type_attribute(value.value_or(String {}))", adapted)
+        self.assertIn("case TypeAttributeState::Search:", adapted)
+        self.assertIn("case TypeAttributeState::Telephone:", adapted)
+        self.assertIn("if (type_state() == TypeAttributeState::Hidden)\n        return nullptr;", adapted)
+        self.assertIn("case ValueAttributeMode::DefaultOn:", adapted)
+        self.assertIn("m_selected_files = FileAPI::FileList::create(realm());", adapted)
+        self.assertIn("owner->submit_form(*this,", adapted)
+        for attribute in ("maxlength", "minlength"):
+            self.assertIn(
+                f"set_attribute_value(HTML::AttributeNames::{attribute}, "
+                "TRY(convert_non_negative_integer_to_string(realm(), value)));",
+                adapted,
+            )
 
     def test_candidate_relinks_input_element_with_only_the_upstream_pattern_predicate_restored(self):
         build = (Path(__file__).resolve().parent / "build.py").read_text()

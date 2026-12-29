@@ -6,6 +6,50 @@ import re
 import time
 
 
+def exercise_input_types(address, trace, until, marker, key):
+    start = len(trace())
+    address("/queue-input-types.html")
+
+    def check(name):
+        prefix = f"|queue-input-{name}|ok="
+
+        def passed():
+            output = trace()[start:]
+            assert prefix + "0" not in output, output[-6500:]
+            return marker(prefix + "1", output)
+
+        until(passed, 90)
+
+    for name in ("parsed", "sanitized", "hidden", "shadow-search", "transition-hidden", "transition-search", "file", "reset", "ready"):
+        check(name)
+    until(lambda: marker("SITE|IDLE|pending=0", trace()[start:]), 60)
+    key("tab")
+    until(lambda: marker("FORMS|FOCUS", trace()[start:]), 60)
+    for character in "native":
+        key(character)
+    check("keyboard")
+    key("ret")
+    check("submit")
+    check("result")
+    print("PASS search editing, hidden fields, input type changes, reset and submit", flush=True)
+
+
+def exercise_web_platform(address, trace, until, marker):
+    start = len(trace())
+    address("/queue-web-platform.html")
+    names = ("anchor", "anchor-mutation", "shadow-identity", "shadow-errors", "custom-shadow", "media", "ready")
+
+    def passed():
+        output = trace()[start:]
+        for name in names:
+            assert f"|queue-web-platform-{name}|ok=0" not in output, output[-6500:]
+        return all(marker(f"|queue-web-platform-{name}|ok=1", output) for name in names)
+
+    until(passed, 90)
+    print("PASS native anchor URL properties, imperative shadow roots, and matchMedia", flush=True)
+    return start
+
+
 def exercise_constructed_stylesheet(address, trace, until, marker):
     start = len(trace())
     address("/queue-constructed-css.html")
@@ -42,7 +86,7 @@ def exercise_scroll_api(address, trace, until, marker):
     print("PASS upstream element and viewport scrolling, scroll events, and presentation", flush=True)
 
 
-def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialog_keys=None, dialog_close_key="esc"):
+def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialog_keys=None, dialog_close_key="esc", resize_viewport=None):
     request_log = stage / "requests.jsonl"
 
     def checkpoint():
@@ -141,6 +185,13 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialo
 
     exercise_scroll_api(address, trace, until, marker)
     exercise_constructed_stylesheet(address, trace, until, marker)
+    start = exercise_web_platform(address, trace, until, marker)
+    if resize_viewport is not None:
+        resize_viewport()
+        until(lambda: marker("|queue-web-platform-media-change|ok=1", trace()[start:]), 30)
+        print("PASS media query change on viewport resize", flush=True)
+    if dialog_keys is not None:
+        exercise_input_types(address, trace, until, marker, dialog_keys)
 
     for mode in ("stop", "replace"):
         offset = checkpoint()

@@ -2142,7 +2142,7 @@ bool is_exposed(InterfaceName name, JS::Realm& realm)
   jobs += [('HTMLEmbedElement',STAGE/'source/Libraries/LibWeb/HTML/HTMLEmbedElement.cpp')]
  site_bindings=('Window','HTMLLinkElement','StyleSheetList','HTMLScriptElement','HTMLTemplateElement','HTMLDocument','XMLDocument','DOMParser','XMLSerializer','CDATASection','ProcessingInstruction','ShadowRoot','ErrorEvent','Document','Element','Attr','NamedNodeMap','HTMLImageElement','HTMLPictureElement','HTMLSourceElement','MutationObserver','MutationRecord','ResizeObserver','ResizeObserverEntry','ResizeObserverSize','IntersectionObserver','IntersectionObserverEntry')
  site_bindings += ('HTMLInputElement','NodeFilter','NodeIterator','TreeWalker')
- if NATIVE_HISTORY_API_ENABLED:site_bindings += constructed_stylesheet_profile.BINDINGS
+ if NATIVE_HISTORY_API_ENABLED:site_bindings += constructed_stylesheet_profile.BINDINGS+('HTMLAnchorElement',)
  jobs += [(f'DOM_{name}',STAGE/'source/Libraries/LibWeb/DOM'/f'{name}.cpp') for name in ('NodeFilter','TreeWalker')]
  if not FETCH_API_ENABLED:site_bindings += ('AbortSignal','AbortController')
  jobs += [('binding_'+n,STAGE/'generated/LibWeb/Bindings'/(n+'.cpp')) for n in site_bindings]
@@ -3136,6 +3136,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  if NATIVE_HISTORY_API_ENABLED:
   for name in constructed_stylesheet_profile.BINDINGS:
    replace[str(LAYOUT/f'objects/generated_LibWeb_Bindings_{name}.cpp.o')]=byname[f'binding_{name}']
+  replace[str(ROOT/'build/ladybird-native-forms/binding_HTMLAnchorElement.o')]=byname['binding_HTMLAnchorElement']
  if INNER_HTML_ENABLED:
   # The refreshed layout names the native service object directly rather than
   # the older headless_services.cpp shim.

@@ -962,7 +962,7 @@ class Contracts(unittest.TestCase):
    self.assertIn(marker,page)
   profile=(HERE/'form_navigation_profile.py').read_text()
   self.assertIn('TypeAttributeState::Range',profile)
-  self.assertIn('minimum+(maximum-minimum)/2.0',profile)
+  self.assertIn('minimum + (maximum - minimum) / 2.0',profile)
   forms=(HERE/'forms.inc').read_text()
   self.assertIn('update_range_from_pointer',forms)
   self.assertIn('FORMS|RANGE-STEP',forms)
