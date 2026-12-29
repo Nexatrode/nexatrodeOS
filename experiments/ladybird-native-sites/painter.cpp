@@ -51,6 +51,9 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/TraversableNavigable.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+#include <LibWeb/Painting/PaintableBox.h>
+#endif
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
@@ -136,7 +139,7 @@ static GC::Root<Web::DOM::Element> pending_pointer_capture_target;
 static GC::Root<Web::DOM::Element> pointer_boundary_target;
 static bool pointer_capture_change_pending;
 static bool pointer_is_active;
-static GC::Ptr<Web::DOM::Element> mouse_down_element;
+static GC::Root<Web::DOM::Element> mouse_down_element;
 static bool mouse_control_click_dispatched;
 static NativeHistory::History history;
 static NativeHistory::ScrollRestore scroll_restore;
@@ -414,6 +417,35 @@ static unsigned address_debug_keys;
 static const char* status_text="Click a link, scroll, or type a local address";
 static void load_page(unsigned,bool,NavKind=NavKind::Replace,int=-1);
 static bool https_document;
+struct ClickHit { Web::DOM::Element* element; String href; };
+static ClickHit click_hit_at(float x,float page_y){
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+ if(https_document&&active_document){
+  auto& document=*active_document;
+  auto client_y=page_y-scroll_y;
+  auto navigable=document.navigable();
+  if(!navigable||navigable->active_document()!=&document)return {};
+  if(x<0||client_y<0||x>=navigable->viewport_size().width().to_float()
+      ||client_y>=navigable->viewport_size().height().to_float())return {};
+  if(!document.layout_is_up_to_date())
+   document.update_layout(Web::DOM::UpdateLayoutReason::DocumentElementFromPoint);
+  if(NativePage::failure||!document.layout_is_up_to_date())return {};
+  if(auto root=document.paintable_box()){
+   auto hit=root->hit_test({x,client_y},Web::Painting::HitTestType::Exact);
+   auto* node=hit.has_value()?hit->dom_node():nullptr;
+   auto* element=as_if<Web::DOM::Element>(node);
+   if(!element&&node)element=node->parent_element().ptr();
+   for(auto* current=element;current;current=current->parent_element()){
+    if(auto* anchor=as_if<Web::HTML::HTMLAnchorElement>(current))return {element,anchor->href()};
+   }
+   return {element,{}};
+  }
+  return {};
+ }
+#endif
+ auto const* link=link_at(x,page_y);
+ return {pointer_target_at(x,page_y),link?link->href:String{}};
+}
 static bool showing_error,resources_loading;
 static void show_page_error(URL::URL const&,char const*);
 static unsigned navigation_request,navigation_job;
@@ -506,7 +538,10 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
     if(!inline_child_reported&&element->id().has_value()&&*element->id()=="child"sv){printf("INLINE|CHILD|color=%08x\n",c);inline_child_reported=true;}
     if(pointer_hits.size()<1024&&fragment.width().to_float()>0&&fragment.height().to_float()>0)pointer_hits.append({x+off.x().to_float(),y+off.y().to_float(),fragment.width().to_float(),fragment.height().to_float(),element,true,capturing_viewport_fixed});
     if(auto* anchor=as_if<Web::HTML::HTMLAnchorElement>(*element)){
-     if(hits.size()>=128){NativePage::fail("Too many links for this browser profile");return Web::TraversalDecision::Break;}hits.append({x+off.x().to_float(),y+off.y().to_float(),fragment.width().to_float(),fragment.height().to_float(),anchor->href(),capturing_viewport_fixed});break;
+     // Keep bounded geometry for the packaged probes and test diagnostics.
+     // HTTPS link activation uses the committed paint tree on demand.
+     if(hits.size()<128)hits.append({x+off.x().to_float(),y+off.y().to_float(),fragment.width().to_float(),fragment.height().to_float(),anchor->href(),capturing_viewport_fixed});
+     break;
     }
    }
    for(auto const& glyph:run->glyphs()){
@@ -1239,7 +1274,7 @@ static void navigate(){char location[2048];__builtin_strcpy(location,address_tex
  open_location(location,NavKind::Push);
 }
 static bool finish_pointer_click(float x,float client_y,float page_y){
- auto down=mouse_down_element;mouse_down_element=nullptr;auto href=mouse_down_href;mouse_down_href={};auto* up=pointer_target_at(x,page_y);
+ auto down=move(mouse_down_element);mouse_down_element=nullptr;auto href=move(mouse_down_href);mouse_down_href={};auto hit=click_hit_at(x,page_y);auto* up=hit.element;
  if(down&&down->id().has_value()&&down->id()->bytes_as_string_view().ends_with("-label"sv))printf("LABEL|CLICK-TARGET|down=%.*s|up=%.*s\n",int(down->id()->bytes_as_string_view().length()),down->id()->bytes_as_string_view().characters_without_null_termination(),up&&up->id().has_value()?int(up->id()->bytes_as_string_view().length()):0,up&&up->id().has_value()?up->id()->bytes_as_string_view().characters_without_null_termination():"");
  if(mouse_control_click_dispatched){mouse_control_click_dispatched=false;return true;}
  if(up)dispatch_mouse(*up,"mouseup"_fly_string,x,client_y,x,page_y,0);
@@ -1252,8 +1287,8 @@ static bool finish_pointer_click(float x,float client_y,float page_y){
  bool label_checked_before=labeled_input&&first_is_one_of(labeled_input->type_state(),Web::HTML::HTMLInputElement::TypeAttributeState::Checkbox,Web::HTML::HTMLInputElement::TypeAttributeState::RadioButton)?labeled_input->checked():false;
  auto uncanceled=dispatch_mouse(*down,"click"_fly_string,x,client_y,x,page_y,0);
  if(uncanceled&&labeled_input&&first_is_one_of(labeled_input->type_state(),Web::HTML::HTMLInputElement::TypeAttributeState::Checkbox,Web::HTML::HTMLInputElement::TypeAttributeState::RadioButton)&&labeled_input->checked()==label_checked_before){printf("LABEL|NATIVE-FORWARD|control=%s\n",labeled_input->id().has_value()?labeled_input->id()->bytes_as_string_view().characters_without_null_termination():"");dispatch_mouse(*labeled_input,"click"_fly_string,x,client_y,x,page_y,0);}
- if(!uncanceled||href.is_empty())return true;
- auto const* hit=link_at(x,page_y);if(!hit||hit->href!=href)return true;
+ if(!uncanceled||href.is_empty()||hit.href!=href||!down->is_connected()||&down->document()!=active_document.ptr())return true;
+ if(click_hit_at(x,page_y).href!=href)return true;
  auto view=href.bytes_as_string_view();if(view.length()>=sizeof(address_text)){status_text="Link address exceeds the navigation limit";printf("NHTTPS|LINK-REJECTED|too-long\n");render(100,scroll_y);return true;}
  __builtin_memcpy(address_text,view.characters_without_null_termination(),view.length());address_text[view.length()]=0;navigate();return true;
 }
@@ -1357,7 +1392,7 @@ void input(unsigned kind,int a,int b,int flags){
   }
   address_focused=select_all=false;mouse_down_href={};mouse_down_element=nullptr;mouse_control_click_dispatched=false;if(y>=mobile_toolbar_height){auto cx=x,cy=y-mobile_toolbar_height,page_y=cy+scroll_y;dispatch_pointer_down(cx,cy,page_y);}
   Web::DOM::Element* control_target=nullptr;for(auto const& hit:controls){bool matches=page_hit_contains(x,y-mobile_toolbar_height+scroll_y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed);if(hit.id=="position-fixed-button"sv)printf("BROWSER|FIXED-HIT|phase=down|x=%.1f|client_y=%.1f|page_y=%.1f|scroll=%.1f|fixed=%u|match=%u\n",x,y-mobile_toolbar_height,y-mobile_toolbar_height+scroll_y,scroll_y,hit.viewport_fixed,matches);if(matches)control_target=hit.target.ptr();}if(control_target){if(is<Web::HTML::HTMLInputElement>(*control_target)||is<Web::HTML::HTMLTextAreaElement>(*control_target))mobile_keyboard_dismissed=false;press_control(*control_target);return;}
-  {auto client_y=y-mobile_toolbar_height,page_y=client_y+scroll_y;auto* target=pointer_target_at(x,page_y);if(target){mouse_down_element=target;dispatch_mouse(*target,"mousedown"_fly_string,x,client_y,x,page_y,pointer_buttons);}if(auto const* hit=link_at(x,page_y))mouse_down_href=hit->href;}
+  {auto client_y=y-mobile_toolbar_height,page_y=client_y+scroll_y;auto hit=click_hit_at(x,page_y);if(hit.element){mouse_down_element=hit.element;mouse_down_href=move(hit.href);dispatch_mouse(*hit.element,"mousedown"_fly_string,x,client_y,x,page_y,pointer_buttons);}}
   render(100,scroll_y);return;
  }
  if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first) --select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;render(100,scroll_y);return;}auto client_x=b/3.f,client_y=flags/3.f-mobile_toolbar_height;if(client_y<0||client_y>=mobile_height-mobile_toolbar_height)return;pointer_x=b/3.f;pointer_y=flags/3.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);return;}
@@ -1372,7 +1407,7 @@ void input(unsigned kind,int a,int b,int flags){
   if(y>=62 && y<91){if(x>=714&&x<764){stop_loading();return;}if(x>=44&&x<87){back();return;}if(x>=87&&x<136){forward();return;}if(x>=136&&x<190){reload();printf("BROWSER|RELOAD\n");return;}if(x>=190&&x<711){address_focused=select_all=true;address_redraw_pending=true;address_redraw_quiet_frames=0;printf("BROWSER|ADDRESS-FOCUS\n");return;}}
   address_focused=select_all=false;mouse_down_href={};mouse_down_element=nullptr;mouse_control_click_dispatched=false;if(x>=52&&x<748&&y>=92&&y<438){auto cx=x-52,cy=y-92,page_y=cy+scroll_y;dispatch_pointer_down(cx,cy,page_y);}
   if(!page_id && x>=52&&x<748&&y>=92&&y<438){Web::DOM::Element* control_target=nullptr;for(auto const& hit:controls)if(page_hit_contains(x-52,y-92+scroll_y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed))control_target=hit.target.ptr();if(control_target){press_control(*control_target);return;}}
-  if(x>=52&&x<748&&y>=92&&y<438){auto cx=x-52,cy=y-92,page_y=cy+scroll_y;auto* target=pointer_target_at(cx,page_y);auto const* link=link_at(cx,page_y);if(!https_document)printf("BROWSER|LOCAL-POINTER|phase=down|x=%.1f|y=%.1f|page_y=%.1f|scroll=%.1f|target=%u|link=%u\n",cx,cy,page_y,scroll_y,target!=nullptr,link!=nullptr);if(target){mouse_down_element=target;dispatch_mouse(*target,"mousedown"_fly_string,cx,cy,cx,page_y,pointer_buttons);}if(link)mouse_down_href=link->href;}
+  if(x>=52&&x<748&&y>=92&&y<438){auto cx=x-52,cy=y-92,page_y=cy+scroll_y;auto hit=click_hit_at(cx,page_y);if(!https_document)printf("BROWSER|LOCAL-POINTER|phase=down|x=%.1f|y=%.1f|page_y=%.1f|scroll=%.1f|target=%u|link=%u\n",cx,cy,page_y,scroll_y,hit.element!=nullptr,!hit.href.is_empty());if(hit.element){mouse_down_element=hit.element;mouse_down_href=move(hit.href);dispatch_mouse(*hit.element,"mousedown"_fly_string,cx,cy,cx,page_y,pointer_buttons);}}
   render(100,scroll_y);return;
  }
  if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first)--select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;render(100,scroll_y);return;}cancel_scroll_restore();scroll_y=max(0.f,min(maximum_scroll,scroll_y-a*45.f));synchronize_upstream_viewport_scroll(scroll_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);return;}

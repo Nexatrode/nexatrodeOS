@@ -22,7 +22,7 @@ FOCUSED_ONLY_ENV=(
  'LADYBIRD_SITE_STOP_RECOVERY_ONLY','LADYBIRD_SITE_PACKAGE_ORIGIN_ONLY','LADYBIRD_SITE_ERROR_RECOVERY_ONLY','LADYBIRD_SITE_PAINT_LIMIT_ONLY','LADYBIRD_SITE_LARGE_TEXT_ONLY',
  'LADYBIRD_SITE_DISPLAYLIST_GRADIENT_ONLY',
  'LADYBIRD_SITE_DISPLAYLIST_CONTEXT_ONLY',
- 'LADYBIRD_SITE_LARGE_CSS_ONLY',
+ 'LADYBIRD_SITE_LARGE_CSS_ONLY','LADYBIRD_SITE_MANY_LINKS_ONLY',
  'LADYBIRD_SITE_INLINE_STYLE_ONLY','LADYBIRD_SITE_WEBFONT_ONLY',
  'LADYBIRD_SITE_CSS_IMPORT_ONLY',
 )
@@ -1609,6 +1609,29 @@ def exercise(q,trace,stage,boot,*args,qmp_only=False,pointer_capture_only=False)
   result['checks'].append('A node-limit error recovers to a document with more than 512 styled elements that can be scrolled to its last section')
   result['checks'].append('Oversized parser text produces a bounded recoverable page error without shaping a giant text run or faulting the guest')
   result['checks'].append('Five embedded stylesheets larger than 4 KiB apply after recovery from the aggregate stylesheet byte limit')
+  (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n')
+  return result
+ if os.getenv('LADYBIRD_SITE_MANY_LINKS_ONLY'):
+  forbidden=request_count('/many-links-forbidden.html')
+  start=address(origin+'/many-links.html')
+  wait(r'NHTTPS\|PAGE\|url='+re.escape(origin+'/many-links.html')+r'\|generation=',start)
+  wait(r'SITE\|IDLE\|pending=0',start)
+  click_link()
+  wait(r'NHTTPS\|CHECK\|many-links-canceled\|ok=1',start)
+  before_scroll=len(output());key('end')
+  wait(r'PAINT\|FRAME\|[^\n]*scroll=[1-9]\d{3,}',before_scroll)
+  box=re.findall(r'POSITION\|BOX\|id=position-last-link\|x=[\d.-]+\|y=([\d.-]+)',output()[start:])
+  scroll=re.findall(r'BROWSER\|SCROLL\|y=([\d.-]+)',output()[before_scroll:])
+  assert box and scroll
+  x=2*(52+15);y=2*(92+float(box[-1])-float(scroll[-1])+10)
+  assert 184<=y<876
+  events([{'type':'abs','data':{'axis':axis,'value':round(value*32767/(size-1))}} for axis,value,size in (('x',x,1600),('y',y,1000))]);time.sleep(.15)
+  for down in (True,False):events([{'type':'btn','data':{'down':down,'button':'left'}}]);time.sleep(.12)
+  wait(r'NHTTPS\|CHECK\|many-links-arrived\|ok=1',before_scroll)
+  assert_no_page_error_for(origin+'/many-links.html',start)
+  assert request_count('/many-links-forbidden.html')==forbidden
+  result.update(passed=True,development=True)
+  result['checks'].append('Click cancellation and native activation of a scrolled link after 160 preceding links')
   (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n')
   return result
  if os.getenv('LADYBIRD_SITE_SELECT_CONTROLS_ONLY'):

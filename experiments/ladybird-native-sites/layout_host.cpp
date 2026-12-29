@@ -427,18 +427,15 @@ void Document::run_native_layout() {
     auto nav=navigable();if(!nav || nav->active_document()!=this)return;
     VERIFY(!m_is_running_update_layout);
     TemporaryChange guard(m_is_running_update_layout,true);
-    // This host rebuilds the whole layout tree on every update. Drop the DOM
-    // paintable links first: after an incremental DOM/style invalidation they
-    // still point at the previous tree, and upstream Node::paintable() quite
-    // correctly rejects reading them while layout is dirty. LayoutState::commit
-    // will repopulate the links once the replacement tree is complete.
+    update_style();
+    if(NativePage::failure)return;
+    if(layout_is_up_to_date())return;
+    // Keep the committed paintables on a no-op update. A real rebuild drops
+    // the old links before constructing the replacement tree.
     for_each_in_inclusive_subtree([](auto& node){
         node.clear_paintable();
         return Web::TraversalDecision::Continue;
     });
-    update_style();
-    if(NativePage::failure)return;
-    if(layout_is_up_to_date())return;
     // Full-tree construction is deliberately conservative for the first
     // headless layout host. Geometry is produced by the upstream algorithms.
     set_needs_full_layout_tree_update(true);

@@ -1462,6 +1462,17 @@ addEventListener('scroll', () => {
 });
 </script>''')
  content['/node-limit.html']=('text/html',b'<html><body>'+b'<p>x</p>'*1200+b'</body></html>')
+ content['/many-links.html']=('text/html',b'''<!doctype html><title>Many links</title>
+<style>body { margin: 0 } p { margin: 0; height: 26px }</style>
+<p><a href="/many-links-forbidden.html" id="cancel-link">Stay on this page</a></p>'''
+  + b'<p><a href="/many-links-forbidden.html">Earlier link</a></p>'*160
+  + b'''<p id="position-last-link"><a href="/many-links-destination.html"><span>Open the last link</span></a></p>
+<script>document.getElementById('cancel-link').addEventListener('click', event => {
+    event.preventDefault();
+    __httpsCheck('many-links-canceled', true);
+});</script>''')
+ content['/many-links-destination.html']=('text/html',b'''<!doctype html><title>Link destination</title>
+<h1>Last link opened</h1><script>__httpsCheck('many-links-arrived', true);</script>''')
  style_padding=b'/*'+b'x'*8200+b'*/'
  content['/large-inline-stylesheets.html']=('text/html',b'<!doctype html><title>Inline stylesheet test</title>'
   + (b'<style>'+style_padding+b'#target { display: block; width: 180px; }</style>')*5

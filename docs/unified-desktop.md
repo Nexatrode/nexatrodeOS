@@ -24,12 +24,15 @@ Scope and non-claims:
   stylesheets. Full shadow-tree styling and imports inside shadow roots
   still need coverage. Both disposable profiles lay out and scroll a
   controlled 541-paragraph page after recovering from an oversized HTML
-  tree. Real sites can still hit independent limits on link geometry and
-  long parser strings.
+  tree. Real sites can still hit independent limits on DOM size and long
+  parser strings.
 - Embedded HTML stylesheets have a 64 KiB aggregate parser budget. The MDN
   Worker reference proceeds past its embedded styles and reaches HTML node
-  admission at about 1,880 nodes. The GNU homepage still reaches the
-  legacy link-geometry limit.
+  admission at about 1,880 nodes.
+- HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
+  profiles opened the last link on a controlled page with 162 links after
+  scrolling and honored a canceled click without sending a request. The GNU
+  homepage reached browser idle on desktop after the link limit was removed.
 - Maps is a bounded offline viewer/router over curated/selected map packs.
 - The UTM passphrase-wrapped session lock is software key wrapping and managed
   PD/page scrubbing inside QEMU/HVF — it is **not** Titan M / hardware security
