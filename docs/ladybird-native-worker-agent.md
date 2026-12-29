@@ -152,6 +152,21 @@ desktop repeated message round trips, dynamic imports, slot reuse, timers
 and Fetch. Mobile repeated the full suite and directly verified that both
 worker domains' writable pages were zero at lock and before unlock.
 
+The recovery test uses the HTTPS fixture request log to confirm that a held
+worker script reached the server before navigation. It also requires guest
+evidence of an in-flight worker cancellation and slot reclamation, plus a
+successful message round trip on the destination page. This lets the test
+survive interleaved guest serial output while still checking cancellation.
+
+The larger-script build (`a72126a5`) passed the full worker suite before and
+after a cold locked restart in the same desktop and mobile UTM VMs. Both
+passed classic and module loads, failed-load recovery, dynamic imports,
+concurrent HTTPS, timers, slot reuse, and navigation during worker startup
+and execution. The mobile run checked that both worker domains' writable
+pages were zero after manual lock and again before unlocking the restarted
+guest. After unlock, encrypted localStorage and persistent cookies recovered,
+and session cookies were evicted.
+
 The worker-enabled profile assigns the page and each dedicated worker a separate
 TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock

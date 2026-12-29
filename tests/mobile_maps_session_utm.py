@@ -499,8 +499,12 @@ def main():
         verify_worker_dynamic_requests(fixture_stage,dynamic_offset)
         for mode in WORKER_NAVIGATION_MODES:
             start=len(trace())
-            visit(f'/native-worker-navigation-{mode}.html', WORKER_ROUNDTRIP_PASS, timeout=180)
-            verify_worker_navigation_trace(trace()[start:],mode)
+            offset=visit(f'/native-worker-navigation-{mode}.html', WORKER_ROUNDTRIP_PASS, timeout=180)
+            verify_worker_navigation_trace(
+                trace()[start:], mode,
+                delayed_script_requested=mode == 'starting' and
+                worker_fixture_passed(fixture_stage, offset, '/native-worker-delayed.js'),
+            )
 
     def reopen(touch=False,worker_fixture_origin=None):
         trace_before=len(trace())

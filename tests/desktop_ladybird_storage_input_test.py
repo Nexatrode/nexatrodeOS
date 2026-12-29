@@ -19,10 +19,44 @@ class DesktopLadybirdStorageInputTests(unittest.TestCase):
             "NHTTPS|PAGE|url=https://test/native-worker-navigation-result.html|generation=2\n"
         )
         driver.verify_worker_navigation_trace(trace, "running")
-        trace = "/native-worker-delayed.js\n" + trace
-        with self.assertRaisesRegex(AssertionError, "fetch was not canceled"):
+        with self.assertRaisesRegex(AssertionError, "delayed script never reached"):
             driver.verify_worker_navigation_trace(trace, "starting")
-        driver.verify_worker_navigation_trace(trace + "NEXA-WORKER|SERVICE|CANCEL-FETCH|count=1\n", "starting")
+        with self.assertRaisesRegex(AssertionError, "fetch was not canceled"):
+            driver.verify_worker_navigation_trace(trace, "starting", delayed_script_requested=True)
+        driver.verify_worker_navigation_trace(
+            trace + "NEXA-WORKER|SERVICE|CANCEL-FETCH|count=1\n", "starting",
+            delayed_script_requested=True,
+        )
+
+    def test_worker_navigation_accepts_broker_cancellation_with_interleaved_serial(self):
+        trace = (
+            "NEXA-WORKER|SERVICE|TERMINATE|agent=58|owner=32\\n"
+            "NEXA-WORKER|SERVICE|CANCEL-FETCH|couHTTPS|START|id=36|host=10.0.2.2\n"
+            "nt=1\nNHTTPS|CANCELED|couHTTPS|CANCEL|client=1|command_seq=62|job_seq=61\n"
+            "nt=1\nNEXA-WORKER|SERVICE|SLOT-RECLAIMED\\n"
+            "NHTTPS|PAGE|url=https://test/native-worker-navigation-result.html|generation=2\n"
+        )
+        driver.verify_worker_navigation_trace(trace, "starting", delayed_script_requested=True)
+        for marker in ("client=1", "job_seq=61"):
+            with self.subTest(marker=marker), self.assertRaisesRegex(AssertionError, "fetch was not canceled"):
+                driver.verify_worker_navigation_trace(
+                    trace.replace(marker, marker.split("=")[0] + "=0"), "starting",
+                    delayed_script_requested=True,
+                )
+
+    def test_worker_navigation_accepts_interleaved_service_cancellation(self):
+        trace = (
+            "NEXA-WORKER|SERVICE|TERMINATE|agent=58|owner=32\\n"
+            "NEXA-WORKER|SERVICE|CAHTTPS|START|id=36|host=10.0NCEL-FETCH|count=1\n"
+            "NEXA-WORKER|SERVICE|SLOT-RECLAIMED\\n"
+            "NHTTPS|PAGE|url=https://test/native-worker-navigation-result.html|generation=2\n"
+        )
+        driver.verify_worker_navigation_trace(trace, "starting", delayed_script_requested=True)
+        with self.assertRaisesRegex(AssertionError, "fetch was not canceled"):
+            driver.verify_worker_navigation_trace(
+                trace.replace("count=1", "count=0") + "NHTTPS|CANCELED|count=1\n", "starting",
+                delayed_script_requested=True,
+            )
 
     def test_worker_check_accepts_interleaved_serial_prefix(self):
         import re

@@ -225,20 +225,28 @@ def verify_browser_worker_failures(monitor, trace_path, stage, boot_num, life, v
     verify_worker_requests(stage, offset)
 
 
-def verify_worker_navigation_trace(output, mode):
+def verify_worker_navigation_trace(output, mode, *, delayed_script_requested=False):
     output = normalize_interleaved_console(output)
     assert "LADYBIRD|FAIL|" not in output
     assert serial_marker("|SERVICE|TERMINATE|agent=", output), "outgoing worker did not terminate"
     assert serial_marker("|SERVICE|SLOT-RECLAIMED", output), "worker slot did not become reusable"
     assert serial_marker("/native-worker-navigation-result.html", output)
     if mode == "starting":
-        assert serial_marker("/native-worker-delayed.js", output), "delayed script was never requested"
-        # Multiple protection domains share the UART. The HTTPS broker's
-        # cancellation record also proves cancellation when the service
-        # marker is interleaved with network diagnostics.
-        assert (serial_marker("|SERVICE|CANCEL-FETCH|count=1", output)
-                or (serial_marker("NHTTPS|CANCELED|count=1", output)
-                    and serial_marker("HTTPS|CANCEL|client=1", output))), \
+        assert delayed_script_requested, "delayed script never reached the HTTPS fixture"
+        # Match a service marker with one bounded UART interruption. Keep
+        # part of CANCEL-FETCH on both sides so an unrelated count=1 record
+        # cannot complete it.
+        service_prefix = "|SERVICE|CANCEL-FETCH"
+        service_canceled = any(re.search(
+            re.escape(service_prefix[:split]) + r"[\s\S]{0,192}?" +
+            re.escape(service_prefix[split:]) + r"\|count=1(?:\r?\n|$)", output,
+        ) for split in range(len("|SERVICE|CA"), len(service_prefix) - 1))
+        # The broker offers independent evidence when its line is intact.
+        # Client zero belongs to the page and job zero means nothing was pending.
+        broker_canceled = re.search(
+            r"HTTPS\|CANCEL\|client=[12]\|command_seq=\d+\|job_seq=[1-9]\d*(?:\r?\n|$)", output,
+        )
+        assert service_canceled or broker_canceled, \
             "in-flight worker fetch was not canceled"
 
 
@@ -415,7 +423,11 @@ def exercise_worker_navigation(browser):
                 raise TimeoutError(f"worker did not recover after navigation during {mode}")
             browser.activity()
             time.sleep(.1)
-        verify_worker_navigation_trace(browser.output()[start:], mode)
+        verify_worker_navigation_trace(
+            browser.output()[start:], mode,
+            delayed_script_requested=mode == "starting" and
+            worker_fixture_passed(browser.stage, offset, "/native-worker-delayed.js"),
+        )
 
 
 def wait_worker_checks(browser, path, labels):
