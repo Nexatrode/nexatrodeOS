@@ -49,6 +49,7 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 #include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/CSS/ComputedProperties.h>
+#include <LibWeb/CSS/Clip.h>
 #include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/StyleSheetList.h>
@@ -104,7 +105,7 @@ int paint_reject_invalid();
 void native_browser_pump(void);
 }
 namespace NativePaint {
-struct Command {unsigned kind;float x,y,w,h;uint32_t color,id;unsigned weight{400};bool viewport_fixed{};uint8_t const* font_data{};uint32_t font_data_size{};RefPtr<Web::CSS::ImageStyleValue const> mask;};
+struct Command {unsigned kind;float x,y,w,h;uint32_t color,id;unsigned weight{400};bool viewport_fixed{};uint8_t const* font_data{};uint32_t font_data_size{};RefPtr<Web::CSS::ImageStyleValue const> mask;Optional<Gfx::FloatRect> clip;};
 static unsigned raster_font_style(Gfx::Font const& font)
 {
  return NativeDocument::raster_font_id(font.typeface());
@@ -125,7 +126,7 @@ static float viewport_width=696;
 #endif
 struct Hit {float x,y,w,h;String href;bool viewport_fixed{};};
 static Vector<Hit> hits;
-struct ControlHit {float x,y,w,h;String id;GC::Root<Web::DOM::Element> target;bool viewport_fixed{};};
+struct ControlHit {float x,y,w,h;String id;GC::Root<Web::DOM::Element> target;bool viewport_fixed{};Optional<Gfx::FloatRect> clip;};
 static Vector<ControlHit> controls;
 static Vector<size_t> control_tab_order;
 static GC::Root<Web::HTML::HTMLSelectElement> open_select;
@@ -473,12 +474,28 @@ static void setup_script_checks(Web::DOM::Document&);
 static void setup_image_checks(Web::DOM::Document&);
 static uint32_t color(Gfx::Color c){return uint32_t(c.alpha())<<24|uint32_t(c.red())<<16|uint32_t(c.green())<<8|c.blue();}
 static bool capturing_viewport_fixed;
-static void rect(float x,float y,float w,float h,uint32_t c){if((c>>24) && w>0 && h>0){if(commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return;}commands.append({false,x,y,w,h,c,0,400,capturing_viewport_fixed});}}
-static void paint_fallback(float origin_x,float origin_y,float scroll)
+static Optional<Gfx::FloatRect> capture_clip;
+static void rect(float x,float y,float w,float h,uint32_t c){if((c>>24) && w>0 && h>0){if(commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return;}Command command{false,x,y,w,h,c,0,400,capturing_viewport_fixed};command.clip=capture_clip;commands.append(move(command));}}
+static bool set_page_clip(Gfx::FloatRect const& viewport,Optional<Gfx::FloatRect> const& clip,float scroll)
+{
+ auto visible=viewport;
+ if(clip.has_value()){
+  visible.intersect(clip->translated(viewport.x(),viewport.y()-scroll));
+  if(visible.is_empty())
+   return false;
+ }
+ auto pixels=Gfx::enclosing_int_rect(visible.scaled(PAINT_SCALE));
+ paint_clip(pixels.x(),pixels.y(),pixels.width(),pixels.height());
+ return true;
+}
+static void paint_fallback(Gfx::FloatRect const& viewport,float scroll)
 {
  for (auto const& command : commands) {
-  auto x=origin_x+command.x;
-  auto y=origin_y+command.y-(command.viewport_fixed?0:scroll);
+  auto scroll_offset=command.viewport_fixed?0:scroll;
+  if(!set_page_clip(viewport,command.clip,scroll_offset))
+   continue;
+  auto x=viewport.x()+command.x;
+  auto y=viewport.y()+command.y-scroll_offset;
   if (command.mask) {
    if (command.w<=0 || command.h<=0 || !(command.color>>24))
     continue;
@@ -522,6 +539,40 @@ static Web::CSSPixelPoint visual_offset(Web::Layout::LayoutState const& state, W
  }
  return offset;
 }
+static Optional<Gfx::FloatRect> css_clip(Web::Layout::LayoutState const& state,Web::Layout::Node const& node)
+{
+ Optional<Web::CSSPixelRect> clip;
+ for(auto const* ancestor=&node;ancestor;ancestor=ancestor->parent()){
+  auto const* box=as_if<Web::Layout::Box>(*ancestor);
+  if(!box || !box->is_absolutely_positioned())
+   continue;
+  auto style_clip=box->computed_values().clip();
+  if(!style_clip.is_rect())
+   continue;
+  auto const& used=state.get(*box);
+  auto origin=visual_offset(state,*box);
+  Web::CSSPixelRect border_box{
+   origin.x()-used.border_box_left(),origin.y()-used.border_box_top(),
+   used.border_box_width(),used.border_box_height()};
+  auto resolved=style_clip.to_rect().resolved(border_box);
+  if(resolved.is_empty())
+   return Gfx::FloatRect{};
+  if(clip.has_value())
+   clip->intersect(resolved);
+  else
+   clip=resolved;
+ }
+ if(clip.has_value())
+  return clip->to_type<float>();
+ return {};
+}
+static Gfx::FloatRect clipped_hit_rect(float x,float y,float w,float h)
+{
+ Gfx::FloatRect bounds{x,y,w,h};
+ if(capture_clip.has_value())
+  bounds.intersect(*capture_clip);
+ return bounds;
+}
 static bool is_viewport_fixed(Web::Layout::Node const& node)
 {
  for (auto const* current = &node; current; current = current->parent()) {
@@ -543,6 +594,9 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
  boxes_in_paint_order(viewport,[&](auto const& box){
   if(++boxes>PageLimits::layout_nodes){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}capturing_viewport_fixed=is_viewport_fixed(box);auto const& used=state.get(box);auto origin=visual_offset(state,box);
   auto x=origin.x().to_float(),y=origin.y().to_float();auto const& style=box.computed_values();
+  capture_clip=css_clip(state,box);
+  if(capture_clip.has_value() && capture_clip->is_empty())
+   return Web::TraversalDecision::Continue;
   float l=(used.border_box_left()-used.padding_left).to_float(),r=(used.border_box_right()-used.padding_right).to_float(),t=(used.border_box_top()-used.padding_top).to_float(),b=(used.border_box_bottom()-used.padding_bottom).to_float();
   float bx=x-used.border_box_left().to_float(),by=y-used.border_box_top().to_float(),bw=used.border_box_width().to_float(),bh=used.border_box_height().to_float();
   bottom=max(bottom,by+bh);
@@ -556,13 +610,17 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
   if(id=="box"sv)printf("INLINE|BOX|w=%.0f|h=%.0f|background=%08x|color=%08x\n",bw,bh,color(style.background_color()),color(style.color()));
   if(id=="child"sv)printf("INLINE|CHILD|color=%08x\n",color(style.color()));
   }
-  if(auto* element=as_if<Web::DOM::Element>(box.dom_node());element&&pointer_hits.size()<512&&bw>0&&bh>0)pointer_hits.append({bx,by,bw,bh,const_cast<Web::DOM::Element*>(element),false,capturing_viewport_fixed});
+  auto bounds=clipped_hit_rect(bx,by,bw,bh);
+  auto visible=style.visibility()==Web::CSS::Visibility::Visible;
+  if(auto* element=as_if<Web::DOM::Element>(box.dom_node());visible&&element&&pointer_hits.size()<512&&!bounds.is_empty())pointer_hits.append({bounds.x(),bounds.y(),bounds.width(),bounds.height(),const_cast<Web::DOM::Element*>(element),false,capturing_viewport_fixed});
   if(style.opacity()==0)
    return Web::TraversalDecision::Continue;
+  if(visible){
   if(auto mask=style.mask_image();mask && mask->is_image()){
    if(commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}
    Command masked{3,x-used.padding_left.to_float(),y-used.padding_top.to_float(),used.padding_box_width().to_float(),used.padding_box_height().to_float(),color(style.background_color()),0,400,capturing_viewport_fixed};
    masked.mask=&mask->as_image();
+   masked.clip=capture_clip;
    commands.append(move(masked));
   }else{
    rect(bx,by,bw,bh,color(style.background_color()));
@@ -577,19 +635,33 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
    rect(bx,by,focus_outline,bh,focus_accent);
    rect(bx+bw-focus_outline,by,focus_outline,bh,focus_accent);
   }
-  if(auto* element=as_if<Web::DOM::Element>(box.dom_node())){auto image=NativeResources::image_index(*element);if(image>=0)commands.append({2,bx,by,bw,bh,0,unsigned(image),400,capturing_viewport_fixed});}
+  if(auto* element=as_if<Web::DOM::Element>(box.dom_node())){
+   auto image=NativeResources::image_index(*element);
+   if(image>=0){
+    Command command{2,bx,by,bw,bh,0,unsigned(image),400,capturing_viewport_fixed};
+    command.clip=capture_clip;
+    commands.append(move(command));
+   }
+  }
+  }
   for(auto const& line:used.line_boxes)for(auto const& fragment:line.fragments()){
    auto run=fragment.glyph_run();if(!run)continue;if(fragment.writing_mode()!=Web::CSS::WritingMode::HorizontalTb){NativePage::fail("Vertical writing is not supported yet");return Web::TraversalDecision::Break;}capturing_viewport_fixed=is_viewport_fixed(fragment.layout_node());
+   if(fragment.layout_node().computed_values().visibility()!=Web::CSS::Visibility::Visible)
+    continue;
+   capture_clip=css_clip(state,fragment.layout_node());
+   if(capture_clip.has_value() && capture_clip->is_empty())
+    continue;
    auto off=fragment.offset();auto baseline=y+off.y().to_float()+fragment.baseline().to_float();
+   auto fragment_bounds=clipped_hit_rect(x+off.x().to_float(),y+off.y().to_float(),fragment.width().to_float(),fragment.height().to_float());
    auto const& font=run->font();auto c=color(fragment.layout_node().computed_values().color());
    auto* dom=fragment.layout_node().dom_node();
    for(auto element=dom ? (as_if<Web::DOM::Element>(dom) ? const_cast<Web::DOM::Element*>(as_if<Web::DOM::Element>(dom)) : const_cast<Web::DOM::Element*>(dom->parent_element().ptr())) : nullptr;element;element=element->parent_element()){
     if(!inline_child_reported&&element->id().has_value()&&*element->id()=="child"sv){printf("INLINE|CHILD|color=%08x\n",c);inline_child_reported=true;}
-    if(pointer_hits.size()<1024&&fragment.width().to_float()>0&&fragment.height().to_float()>0)pointer_hits.append({x+off.x().to_float(),y+off.y().to_float(),fragment.width().to_float(),fragment.height().to_float(),element,true,capturing_viewport_fixed});
+    if(pointer_hits.size()<1024&&!fragment_bounds.is_empty())pointer_hits.append({fragment_bounds.x(),fragment_bounds.y(),fragment_bounds.width(),fragment_bounds.height(),element,true,capturing_viewport_fixed});
     if(auto* anchor=as_if<Web::HTML::HTMLAnchorElement>(*element)){
      // Keep bounded geometry for the packaged probes and test diagnostics.
      // HTTPS link activation uses the committed paint tree on demand.
-     if(hits.size()<128)hits.append({x+off.x().to_float(),y+off.y().to_float(),fragment.width().to_float(),fragment.height().to_float(),anchor->href(),capturing_viewport_fixed});
+     if(hits.size()<128&&!fragment_bounds.is_empty())hits.append({fragment_bounds.x(),fragment_bounds.y(),fragment_bounds.width(),fragment_bounds.height(),anchor->href(),capturing_viewport_fixed});
      break;
     }
    }
@@ -598,7 +670,7 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
     if(!PageLimits::intersects_vertical_viewport(glyph_top,font.pixel_size(),scroll_y,visible_text_height,capturing_viewport_fixed))continue;
     if(++glyphs>=32768 || commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}
     size_t font_data_size=0;auto* font_data=NativeDocument::font_data_for_typeface(font.typeface(),font_data_size);
-    commands.append({true,x+off.x().to_float()+glyph.position.x(),glyph_top,font.pixel_size(),0,c,glyph.glyph_id,raster_font_style(font),capturing_viewport_fixed,font_data,static_cast<uint32_t>(font_data_size)});
+    commands.append({true,x+off.x().to_float()+glyph.position.x(),glyph_top,font.pixel_size(),0,c,glyph.glyph_id,raster_font_style(font),capturing_viewport_fixed,font_data,static_cast<uint32_t>(font_data_size),{},capture_clip});
    }
   }
   return Web::TraversalDecision::Continue;
@@ -611,14 +683,14 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
   // Capture runs before layout is committed. Use only nodes in this pass.
   auto layout_node=element.unsafe_layout_node();
   auto* box=layout_node?as_if<Web::Layout::Box>(*layout_node):nullptr;
-  if(!box||!box->is_descendant_of(viewport))return Web::TraversalDecision::Continue;
+  if(!box||!box->is_descendant_of(viewport)||box->computed_values().visibility()!=Web::CSS::Visibility::Visible)return Web::TraversalDecision::Continue;
   if(controls.size()>=PageLimits::controls){NativePage::fail("Too many controls for this browser profile");return Web::TraversalDecision::Break;}
   auto const& used=state.get(*box);
   auto origin=visual_offset(state,*box);
   auto x=origin.x().to_float(),y=origin.y().to_float();
   auto bx=x-used.border_box_left().to_float(),by=y-used.border_box_top().to_float();
   auto bw=used.border_box_width().to_float(),bh=used.border_box_height().to_float();
-  controls.append({bx,by,bw,bh,element.id().value_or(FlyString{}).to_string(),GC::make_root(element),is_viewport_fixed(*box)});
+  controls.append({bx,by,bw,bh,element.id().value_or(FlyString{}).to_string(),GC::make_root(element),is_viewport_fixed(*box),css_clip(state,*box)});
   return Web::TraversalDecision::Continue;
  });
  for(size_t index=0;index<controls.size();++index)control_tab_order.append(index);
@@ -643,6 +715,7 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
   for(auto const& hit:hits)printf("BROWSER|LINK-BOX|x=%.2f|y=%.2f|w=%.2f|h=%.2f\n",hit.x,hit.y,hit.w,hit.h);
  }
  capturing_viewport_fixed=false;
+ capture_clip.clear();
  bool navigation_transition=false;
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
  navigation_transition=upstream_navigation_pending;
@@ -797,7 +870,8 @@ static uint64_t render(unsigned phase,float scroll){
  text(316,22,10,"Stop"sv,0xffe6f4fa);
  paint_rect(0,40,360,1,0xff275165);
  float oy=mobile_toolbar_height;
- paint_clip(0,(int)(oy*PAINT_SCALE),PAINT_WIDTH,(int)(content_height()*PAINT_SCALE));
+ Gfx::FloatRect viewport{0,oy,360,content_height()};
+  set_page_clip(viewport,{},0);
  paint_rect(0,oy,360,content_height(),0xfff7f9fd);
  bool upstream_display_list_used=false;
 #ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
@@ -813,7 +887,7 @@ static uint64_t render(unsigned phase,float scroll){
   // commands. Restore the page surface before replaying the complete legacy
   // frame so no partial pixels leak through the fallback.
   paint_rect(0,oy,360,content_height(),0xfff7f9fd);
-  paint_fallback(0,oy,scroll);
+  paint_fallback(viewport,scroll);
  }
  // The display-list player restores its own clip stack before returning.
  // Keep native control text and focus decoration inside the page viewport.
@@ -822,6 +896,7 @@ static uint64_t render(unsigned phase,float scroll){
   // HTTPS pages use Ladybird's scroll-frame snapshot. Packaged local pages
   // still use the browser shell scroll, just like the legacy painter.
   auto page_y=oy+hit.y-(hit.viewport_fixed?0:scroll);
+  if(!set_page_clip(viewport,hit.clip,hit.viewport_fixed?0:scroll))continue;
   Optional<Utf16String> text_value;
   if(auto* input=as_if<Web::HTML::HTMLInputElement>(element.ptr())){
    if(auto style=input->computed_properties(); style && style->opacity()==0)continue;
@@ -839,6 +914,7 @@ static uint64_t render(unsigned phase,float scroll){
   }
   if(element.ptr()==active_document->active_element()){paint_rect(hit.x,page_y,hit.w,2,0xff148991);paint_rect(hit.x,page_y+hit.h-2,hit.w,2,0xff148991);}
  }
+ set_page_clip(viewport,{},0);
  paint_select_picker(0,oy);
  paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);
  auto revision=paint_end();if(address_focused)printf("BROWSER|FOCUS-RENDER|published|revision=%u\n",revision);VERIFY(paint_present()==0);
@@ -865,6 +941,7 @@ static uint64_t render(unsigned phase,float scroll){
  paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);
  text(wx+window_width-40,wy+59,11,"Stop"sv,0xff305b77);
  float ox=wx+16,oy=wy+70;paint_clip(int(ox*2),int(oy*2),int(viewport_width*2),692);
+ Gfx::FloatRect viewport{ox,oy,viewport_width,346};
  paint_rect(ox,oy,viewport_width,346,0xfff7f9fd);
  bool upstream_display_list_used=false;
 #ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
@@ -877,7 +954,7 @@ static uint64_t render(unsigned phase,float scroll){
   // Keep fallback transactional if the bounded upstream raster aborts after
   // partially drawing this viewport.
   paint_rect(ox,oy,viewport_width,346,0xfff7f9fd);
-  paint_fallback(ox,oy,scroll);
+  paint_fallback(viewport,scroll);
  }
  // The display-list player restores its own clip stack before returning.
  // Keep native control text and focus decoration inside the page viewport.
@@ -886,6 +963,7 @@ static uint64_t render(unsigned phase,float scroll){
   // HTTPS pages use Ladybird's scroll-frame snapshot. Packaged local pages
   // still use the browser shell scroll, just like the legacy painter.
   auto page_y=oy+hit.y-(hit.viewport_fixed?0:scroll);
+  if(!set_page_clip(viewport,hit.clip,hit.viewport_fixed?0:scroll))continue;
   if(auto* input=as_if<Web::HTML::HTMLInputElement>(element.ptr())){
    if(auto style=input->computed_properties(); style && style->opacity()==0)continue;
    if(is_toggle_control(*input))paint_toggle_control(*input,ox+hit.x,page_y,hit.w,hit.h);
@@ -896,6 +974,7 @@ static uint64_t render(unsigned phase,float scroll){
   else if(auto* select=as_if<Web::HTML::HTMLSelectElement>(element.ptr()))paint_select_control(*select,ox+hit.x,page_y,hit.w,hit.h);
   if(element.ptr()==active_document->active_element()){paint_rect(ox+hit.x,page_y,hit.w,2,0xff148991);paint_rect(ox+hit.x,page_y+hit.h-2,hit.w,2,0xff148991);}
  }
+ set_page_clip(viewport,{},0);
  paint_select_picker(ox,oy);
  paint_clip(0,0,PAINT_WIDTH,PAINT_HEIGHT);paint_rect(wx+1,wy+416,window_width-2,39,0xffe8eef6);
  text(wx+16,wy+440,11,StringView{status_text,__builtin_strlen(status_text)},0xff45627c);

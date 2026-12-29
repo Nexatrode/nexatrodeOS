@@ -118,10 +118,10 @@ class Contracts(unittest.TestCase):
   if str(HERE) not in sys.path:sys.path.insert(0,str(HERE))
   import grid_profile
   supported=set(grid_profile.properties().values())
-  expected={'opacity','transform','mix-blend-mode','filter','backdrop-filter','mask-image'}
+  expected={'opacity','transform','mix-blend-mode','filter','backdrop-filter','mask-image','clip','visibility'}
   self.assertTrue(expected<=supported)
   generated=(STAGE/'inline_properties.inc').read_text()
-  for name in ('Opacity','Transform','MixBlendMode','Filter','BackdropFilter','MaskImage'):
+  for name in ('Opacity','Transform','MixBlendMode','Filter','BackdropFilter','MaskImage','Clip','Visibility'):
    self.assertIn(f'NATIVE_INLINE_PROPERTY({name},',generated)
 
  def test_svg_layout_uses_the_upstream_formatting_context(self):

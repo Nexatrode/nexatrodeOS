@@ -2057,6 +2057,59 @@ body { margin: 16px; background-color: #fff; }
 const el=document.getElementById(id), r=el.getBoundingClientRect();
 __httpsCheck('icon-mask-'+id,getComputedStyle(el).getPropertyValue('mask-image').includes('url('),r.left+','+r.top+','+r.width+','+r.height);
 }});</script>''')
+ content['/rectangular-clip.html']=('text/html',b'''<!doctype html>
+<title>Rectangular CSS clipping</title>
+<style>
+body { margin: 0; background-color: white; }
+.toolbar { position: relative; height: 200px; }
+.icon { position: absolute; left: 18px; top: 18px; width: 25px; height: 25px; background-color: #008140; }
+.icon + span, .skip:not(:focus) {
+    display: block; position: absolute !important; clip: rect(1px, 1px, 1px, 1px);
+    top: 18px; left: 18px; width: 1px; height: 1px; margin: -1px;
+    border: 0; padding: 0; overflow: hidden; color: #da178d;
+}
+.partial { position: absolute; top: 60px; left: 18px; width: 100px;
+    height: 25px; clip: rect(0px, 35px, 25px, 0px); }
+.partial > div { width: 100px; height: 25px; background-color: #2050ef; }
+.visible { position: relative; top: 114px; left: 18px; width: 60px;
+    height: 25px; clip: rect(1px, 1px, 1px, 1px); background-color: #e47820; }
+.menu { visibility: hidden; color: #da178d; }
+input:checked ~ .menu { visibility: visible; }
+</style>
+<div class="toolbar">
+  <a href="#main"><span class="icon" aria-hidden="true"></span><span id="label">Navigation label</span></a>
+  <a id="skip" class="skip" href="#main">Jump to main content</a>
+  <div class="partial"><div></div></div>
+  <div class="visible"></div>
+</div>
+<p id="main">Visible page content</p>
+<input id="menu-toggle" type="checkbox" aria-label="Menu">
+<div id="menu" class="menu">Hidden menu content</div>
+<script>
+addEventListener('load', () => {
+    const label = document.getElementById('label');
+    const style = getComputedStyle(label);
+    const rect = label.getBoundingClientRect();
+    __httpsCheck('rectangular-clip-label',
+        style.position === 'absolute' && style.getPropertyValue('clip').startsWith('rect(')
+        && rect.width === 1 && rect.height === 1 && label.textContent === 'Navigation label');
+    const skip = document.getElementById('skip');
+    const clip = () => getComputedStyle(skip).getPropertyValue('clip');
+    const initiallyClipped = clip().startsWith('rect(');
+    skip.focus();
+    const focusRevealsLink = clip() === 'auto';
+    skip.blur();
+    __httpsCheck('rectangular-clip-focus', initiallyClipped && focusRevealsLink && clip().startsWith('rect('));
+    const toggle = document.getElementById('menu-toggle');
+    const menu = document.getElementById('menu');
+    const visibility = () => getComputedStyle(menu).getPropertyValue('visibility');
+    const initiallyHidden = visibility() === 'hidden';
+    toggle.checked = true;
+    const checkedRevealsMenu = visibility() === 'visible';
+    toggle.checked = false;
+    __httpsCheck('rectangular-clip-menu', initiallyHidden && checkedRevealsMenu && visibility() === 'hidden');
+});
+</script>''')
  def linked_css(size, rule):
   return ('text/css', b'/*'+b'x'*(size-len(rule)-4)+b'*/'+rule)
  content['/queue-linked-css-at-limit.css']=linked_css(512*1024,b'.unused { color: red; }'*1800+b'#target { width: 137px; }')

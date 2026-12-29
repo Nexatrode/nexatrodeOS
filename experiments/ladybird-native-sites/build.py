@@ -3003,7 +3003,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  (STAGE/'NativeCSSSubstitutionFunctions.command.json').write_text(json.dumps(substitution_command,indent=2)+'\n')
  subprocess.run(substitution_command,check=True)
  replace[str(substitution_object)]=str(STAGE/'NativeCSSSubstitutionFunctions.o')
- # Use upstream matching for selector lists and fragment targets. Older
+ # Use upstream matching for selector lists, interactive states, and fragment targets. Older
  # layout probes deliberately abort on unimplemented pseudo-classes, which
  # can appear in an ordinary linked stylesheet in the browser.
  selector_object=LAYOUT/'objects/profile_SelectorEngine.cpp.o'
@@ -3011,13 +3011,15 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  selector_source=STAGE/'profile/NativeSelectorEngine.cpp'
  selector_text=(LAYOUT/'profile/SelectorEngine.cpp').read_text()
  upstream_selector=(STAGE/'source/Libraries/LibWeb/CSS/SelectorEngine.cpp').read_text()
- selector_lists=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Is:'):upstream_selector.index('    case CSS::PseudoClass::Not:')]
+ selector_lists=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Is:'):upstream_selector.index('    case CSS::PseudoClass::NthChild:')]
+ focus_selector=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Focus:'):upstream_selector.index('    case CSS::PseudoClass::FocusVisible:')]
+ checked_selector=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Checked:'):upstream_selector.index('    case CSS::PseudoClass::Unchecked:')]
  target_selector=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Target:'):upstream_selector.index('    case CSS::PseudoClass::Dir:')]
  if NATIVE_HISTORY_API_ENABLED:
   target_selector+=dialog_profile.modal_selector(upstream_selector)
  denial='    default:printf("LIBWEB|DENY|CSS-pseudo-class-unprovided\\n");VERIFY_NOT_REACHED();'
  assert selector_text.count(denial)==1
- selector_text=selector_text.replace(denial,selector_lists+target_selector+'    default:return false;',1)
+ selector_text=selector_text.replace(denial,selector_lists+focus_selector+checked_selector+target_selector+'    default:return false;',1)
  pseudo_element_transition='static Optional<PseudoElementTransitionResult> pseudo_element_transition_target('
  old_transition=extract_upstream_function(selector_text,pseudo_element_transition)
  assert 'CSS-pseudo-elements-unprovided' in old_transition and selector_text.count(old_transition)==1
