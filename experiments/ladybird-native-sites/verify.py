@@ -819,6 +819,8 @@ class Contracts(unittest.TestCase):
   self.assertIn('if(box.viewport_fixed)return;',forms)
 
  def test_table_fixture_covers_spans_and_external_stylesheet_geometry(self):
+  self.assertIn("('NativeCSS',STAGE/'profile/NativeTableCSS.cpp')",(HERE/'build.py').read_text())
+  self.assertIn('!display.is_internal_table()', (STAGE/'profile/NativeTableCSS.cpp').read_text())
   routes=__import__('fixture_server').routes()
   for path in ('/table-layout.html','/stylesheet-table-layout.html','/table-layout.css'):
    self.assertIn(path,routes)
@@ -1000,6 +1002,14 @@ class Contracts(unittest.TestCase):
   subprocess.run([sys.executable,str(HERE/'upstream_parser_profile_test.py')],check=True)
  def test_parent_node_selector_bindings(self):
   subprocess.run([sys.executable,str(HERE/'parent_node_bindings_test.py')],check=True)
+  selector=(STAGE/'profile/NativeSelectorEngine.cpp').read_text()
+  self.assertIn('case CSS::PseudoClass::Is:',selector)
+  self.assertIn('case CSS::PseudoClass::Where:',selector)
+  self.assertNotIn('CSS-pseudo-class-unprovided',selector)
+  for name in ('desktop-link-command.json','mobile-link-command.json'):
+   command=json.loads((STAGE/name).read_text())
+   self.assertIn(str(STAGE/'NativeSelectorEngine.o'),command)
+   self.assertFalse(any(arg.endswith('/profile_SelectorEngine.cpp.o') for arg in command))
  def test_stage_tree_sync_replaces_stale_sources(self):
   sync_tree=getattr(prepare,'sync_tree',None)
   self.assertTrue(callable(sync_tree),'prepare must expose the stage tree synchronizer')
@@ -1105,6 +1115,7 @@ class Contracts(unittest.TestCase):
   regions={m.get('name'):m for m in r.findall('memory_region')}
   self.assertEqual(regions['heap'].get('size'),'0x4000000')
   self.assertEqual(regions['gc_pool'].get('size'),'0x4000000')
+  self.assertEqual(pd.find("map[@mr='gc_pool']").get('setvar_size'),'native_gc_pool_size')
   self.assertEqual({m.get('mr'):m.get('vaddr') for m in pd.findall('map') if m.get('mr') in ('heap','gc_pool','vm_stack')},{'heap':'0x40000000','gc_pool':'0x48000000','vm_stack':'0x4c000000'})
   ET.SubElement(pd,'map',mr='device_page_0',vaddr='0x74000000',perms='rw')
   with self.assertRaises(AssertionError):validate(ET.tostring(r,encoding='unicode'))

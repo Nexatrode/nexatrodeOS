@@ -11,7 +11,7 @@
 namespace std { inline namespace _LIBCPP_ABI_NAMESPACE {
 void __libcpp_verbose_abort(char const*s,...)noexcept{printf("LADYBIRD|FAIL|libcxx|%s\n",s);abort();}
 }}
-extern "C" uintptr_t native_gc_pool;
+extern "C" uintptr_t native_gc_pool, native_gc_pool_size;
 extern "C" void* __sel4_ipc_buffer;
 extern "C" void ak_verification_failed(char const* s){printf("LADYBIRD|FAIL|VERIFY|%s\n",s);abort();}
 extern "C" void ak_assertion_failed(char const*s){ak_verification_failed(s);}
@@ -49,11 +49,12 @@ AK::StackInfo::StackInfo(){
     auto sp=reinterpret_cast<uintptr_t>(__builtin_frame_address(0));VERIFY(sp>=m_base&&sp<m_top);
 }
 namespace GC {
+static constexpr size_t chunk=2*1024*1024;
 static size_t chunk_bytes;
 extern "C" size_t native_gc_reserved(){return chunk_bytes;}
 void* BlockAllocator::allocate_block(char const*){
     if(m_free.is_empty()){
-        constexpr size_t chunk=2*1024*1024;VERIFY(chunk_bytes<=0x2000000-chunk);
+        VERIFY(chunk_bytes<=native_gc_pool_size && chunk<=native_gc_pool_size-chunk_bytes);
         auto*p=reinterpret_cast<unsigned char*>(native_gc_pool+chunk_bytes);chunk_bytes+=chunk;
         VERIFY(reinterpret_cast<uintptr_t>(p)%HeapBlock::BLOCK_SIZE==0);
         m_chunks.append(p);
@@ -64,7 +65,7 @@ void* BlockAllocator::allocate_block(char const*){
 void BlockAllocator::deallocate_block(void*p,DeferDecommit){
     VERIFY(reinterpret_cast<uintptr_t>(p)>=native_gc_pool&&reinterpret_cast<uintptr_t>(p)<native_gc_pool+chunk_bytes);
     VERIFY(reinterpret_cast<uintptr_t>(p)%HeapBlock::BLOCK_SIZE==0);
-    bool owned=false;for(auto*c:m_chunks){auto a=reinterpret_cast<uintptr_t>(c);if(reinterpret_cast<uintptr_t>(p)>=a&&reinterpret_cast<uintptr_t>(p)<a+2*1024*1024)owned=true;}VERIFY(owned);
+    bool owned=false;for(auto*c:m_chunks){auto a=reinterpret_cast<uintptr_t>(c);if(reinterpret_cast<uintptr_t>(p)>=a&&reinterpret_cast<uintptr_t>(p)<a+chunk)owned=true;}VERIFY(owned);
     for(auto*q:m_free)VERIFY(q!=p);
     memset(p,0,HeapBlock::BLOCK_SIZE);m_free.append(p);
 }

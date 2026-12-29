@@ -239,10 +239,7 @@ static Web::DOM::Element* pointer_target_at(float x,float y){
  return nullptr;
 }
 bool client_rect(Web::DOM::Element const& element,float& x,float& y,float& width,float& height){
- auto& document=const_cast<Web::DOM::Document&>(element.document());
- document.set_needs_full_style_update(true);
- document.set_needs_full_layout_tree_update(true);
- NativeLayout::layout(document);
+ if(active_document.ptr()!=&element.document()||!element.is_connected()||!element.document().layout_is_up_to_date())return false;
  for(size_t i=pointer_hits.size();i>0;--i){auto const& hit=pointer_hits[i-1];if(hit.target.ptr()==&element&&!hit.inline_fragment){x=hit.x;y=hit.y;width=hit.w;height=hit.h;return true;}}
  for(size_t i=pointer_hits.size();i>0;--i){auto const& hit=pointer_hits[i-1];if(hit.target.ptr()==&element){x=hit.x;y=hit.y;width=hit.w;height=hit.h;return true;}}
  return false;
@@ -501,7 +498,7 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
  float visible_text_height=346;
 #endif
  boxes_in_paint_order(viewport,[&](auto const& box){
-  if(++boxes>2048){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}capturing_viewport_fixed=is_viewport_fixed(box);auto const& used=state.get(box);auto origin=visual_offset(state,box);
+  if(++boxes>PageLimits::layout_nodes){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}capturing_viewport_fixed=is_viewport_fixed(box);auto const& used=state.get(box);auto origin=visual_offset(state,box);
   auto x=origin.x().to_float(),y=origin.y().to_float();auto const& style=box.computed_values();
   float l=(used.border_box_left()-used.padding_left).to_float(),r=(used.border_box_right()-used.padding_right).to_float(),t=(used.border_box_top()-used.padding_top).to_float(),b=(used.border_box_bottom()-used.padding_bottom).to_float();
   float bx=x-used.border_box_left().to_float(),by=y-used.border_box_top().to_float(),bw=used.border_box_width().to_float(),bh=used.border_box_height().to_float();
@@ -559,10 +556,10 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
  // geometry for those controls so Tab can focus and reveal them too.
  if(active_document)active_document->for_each_in_subtree_of_type<Web::DOM::Element>([&](Web::DOM::Element& element){
   if(!is<Web::HTML::HTMLInputElement>(element)&&!is<Web::HTML::HTMLSelectElement>(element)&&!is<Web::HTML::HTMLTextAreaElement>(element)&&!is<Web::HTML::HTMLButtonElement>(element))return Web::TraversalDecision::Continue;
-  if(controls.size()>=16){NativePage::fail("Too many controls for this browser profile");return Web::TraversalDecision::Break;}
   auto layout_node=element.layout_node();
   auto* box=layout_node?as_if<Web::Layout::Box>(*layout_node):nullptr;
   if(!box)return Web::TraversalDecision::Continue;
+  if(controls.size()>=PageLimits::controls){NativePage::fail("Too many controls for this browser profile");return Web::TraversalDecision::Break;}
   auto const& used=state.get(*box);
   auto origin=visual_offset(state,*box);
   auto x=origin.x().to_float(),y=origin.y().to_float();

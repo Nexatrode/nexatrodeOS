@@ -431,7 +431,7 @@ def main():
     if os.getenv('LADYBIRD_NODES_4096_CANDIDATE'):
         assert os.getenv('LADYBIRD_NODES_2048_CANDIDATE') and os.getenv('LADYBIRD_GC_BEFORE_NAV'), '4096-node candidate requires the diagnostic GC profile'
         layout=(ROOT/'experiments/ladybird-native-sites/layout_host.cpp').read_text()
-        assert layout.count('if(++count>2048)')==1
+        assert layout.count('if(++count>2048)')+layout.count('if(++count>PageLimits::layout_nodes)')==1
         (STAGE/'LayoutHost4096.cpp').write_text(layout.replace('if(++count>2048)','if(++count>4096)'))
     if os.getenv('LADYBIRD_NODES_2048_CANDIDATE'):
         assert os.getenv('LADYBIRD_PAGE_LIMIT_DIAGNOSTICS'), 'larger node experiment requires diagnostics'
@@ -1011,7 +1011,7 @@ void CookiePageClient::page_did_clear_storage(Web::StorageAPI::StorageEndpointTy
                 + painter[ready_position:]
             )
     if os.getenv('LADYBIRD_NODES_4096_CANDIDATE'):
-        assert painter.count('if(++boxes>2048)')==1
+        assert painter.count('if(++boxes>2048)')+painter.count('if(++boxes>PageLimits::layout_nodes)')==1
         painter=painter.replace('if(++boxes>2048)','if(++boxes>4096)')
     if os.getenv('LADYBIRD_RADIO_CANDIDATE'):
         import radio_input_profile as radio
@@ -1295,12 +1295,9 @@ void cancel(unsigned ticket){''')
         marker = 'static size_t chunk_bytes;'
         assert platform.count(marker) == 1
         platform = platform.replace(marker, marker + '\nstatic size_t diagnostic_live_blocks;\nextern "C" size_t native_gc_live(){return diagnostic_live_blocks*HeapBlock::BLOCK_SIZE;}')
-        marker = 'constexpr size_t chunk=64*1024;VERIFY(chunk_bytes<=0x2000000-chunk);'
+        marker = 'VERIFY(chunk_bytes<=native_gc_pool_size && chunk<=native_gc_pool_size-chunk_bytes);'
         assert platform.count(marker) == 1
-        platform = platform.replace(marker, 'constexpr size_t chunk=64*1024;if(chunk_bytes>0x2000000-chunk)printf("GC-PROBE|exhausted|reserved=%zu|live=%zu\\n",chunk_bytes,native_gc_live());VERIFY(chunk_bytes<=0x2000000-chunk);')
-        if os.getenv('LADYBIRD_NODES_4096_CANDIDATE'):
-            assert platform.count('0x2000000-chunk')==2
-            platform=platform.replace('0x2000000-chunk','0x4000000-chunk')
+        platform = platform.replace(marker, 'if(chunk_bytes>native_gc_pool_size || chunk>native_gc_pool_size-chunk_bytes)printf("GC-PROBE|exhausted|reserved=%zu|live=%zu\\n",chunk_bytes,native_gc_live());'+marker)
         marker = 'auto*p=m_free.take_last();memset(p,0,HeapBlock::BLOCK_SIZE);return p;'
         assert platform.count(marker) == 1
         platform = platform.replace(marker, 'auto*p=m_free.take_last();++diagnostic_live_blocks;memset(p,0,HeapBlock::BLOCK_SIZE);return p;')
@@ -1781,11 +1778,14 @@ bool is_secure_context(Environment const& environment)
         network.map_upload(system.getroot())
         system.write(STAGE/'input.system',encoding='unicode')
     if os.getenv('LADYBIRD_NODES_4096_CANDIDATE'):
-        system=(STAGE/'input.system').read_text()
-        old='<memory_region name="gc_pool" size="0x2000000" page_size="0x200000" />'
-        assert system.count(old)==1
-        system=system.replace(old,'<memory_region name="gc_pool" size="0x4000000" page_size="0x200000" />')
-        (STAGE/'input.system').write_text(system)
+        system = ET.parse(STAGE/'input.system')
+        pool = system.find("memory_region[@name='gc_pool']")
+        assert pool is not None and pool.get('size') in ('0x2000000', '0x4000000')
+        pool.set('size', '0x4000000')
+        mapping = system.find(".//map[@setvar_vaddr='native_gc_pool']")
+        assert mapping is not None
+        mapping.set('setvar_size', 'native_gc_pool_size')
+        system.write(STAGE/'input.system', encoding='unicode')
     for name in ('test-fixture-tls', 'bad-cert'):
         shutil.copytree(BASE / name, STAGE / name, dirs_exist_ok=True)
     subprocess.run([sys.executable, str(HERE / 'cookie_worker_build.py')], check=True)

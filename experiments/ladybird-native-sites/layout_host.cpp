@@ -443,7 +443,7 @@ void Document::run_native_layout() {
     set_needs_full_layout_tree_update(false);
     u32 count=0;
     m_layout_root->for_each_in_inclusive_subtree([&](auto& node){
-        if(++count>2048){NativePage::fail("Layout exceeds the native page limit");return Web::TraversalDecision::Break;}
+        if(++count>PageLimits::layout_nodes){NativePage::fail("Layout exceeds the native page limit");return Web::TraversalDecision::Break;}
         if(auto* styled=as_if<Layout::NodeWithStyle>(node))styled->set_layout_index(count-1);
         node.recompute_containing_block({});
         auto* box = as_if<Layout::Box>(node);
@@ -514,6 +514,11 @@ void Document::run_native_layout() {
     // Overlay phase owns scrollbars and other browser chrome that should be
     // captured with the page, so explicitly request it in this renderer path.
     auto display_list = record_display_list(HTML::PaintConfig { .paint_overlay = true }, display_list_resources);
+    if (NativePage::failure) {
+        native_display_list_reset();
+        native_display_list_reject();
+        return;
+    }
     if (!display_list) {
         printf("LADYBIRD|DISPLAY-LIST|deferred=no-display-list\n");
         return;

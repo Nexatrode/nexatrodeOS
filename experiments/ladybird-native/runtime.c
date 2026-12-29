@@ -11,6 +11,9 @@
 #include <pthread.h>
 #include <string.h>
 uintptr_t native_heap, native_gc_pool;
+// Older isolated profiles map 32 MiB. The browser composer supplies the
+// actual mapped size alongside the base address.
+uintptr_t native_gc_pool_size = 0x2000000u;
 static size_t used;
 #if defined(LADYBIRD_DESKTOP_WINDOW) || defined(LADYBIRD_MOBILE_WINDOW)
 // Both windowed profiles map a private 64 MiB browser heap.

@@ -1447,21 +1447,30 @@ __httpsCheck('large-text-content',document.getElementById('large-text').textCont
  content['/async-error.html']=('text/html',b"<html><head><script>let failures=0;window.addEventListener('error',e=>{e.preventDefault();if(++failures===2)__httpsCheck('async-errors',true)});setTimeout(()=>{throw new Error('timer')},1);queueMicrotask(()=>{throw new Error('microtask')});Promise.resolve().then(()=>{throw new Error('reaction')}).catch(()=>__httpsCheck('promise-error-handled',true));</script></head><body><h1>Async errors recover</h1></body></html>")
  content['/large-tree.html']=('text/html',b'''<!doctype html><title>Large document</title>
 <style>main p { margin: 0; height: 28px } #last-section { width: 180px; color: rgb(17, 136, 68) }</style>
-<h1>Large document</h1><main>'''+b'<p>A paragraph in the document.</p>'*540+b'''
-<p id="last-section">Last section of the document.</p></main><script>
+<h1>Large document</h1><main>'''+b'<p>A paragraph in the document.</p>'*1350+b'''
+<p id="last-section">Last section of the document.</p></main>
+<form>'''+b'<button type="button">Choice</button>'*24+b'''
+<button type="button" id="last-choice">Last choice</button></form><script>
 addEventListener('load', () => {
  const last = document.getElementById('last-section');
  const count = document.querySelectorAll('main p').length;
  const top = last.getBoundingClientRect().top;
  const width = getComputedStyle(last).width;
- __httpsCheck('large-tree-layout', count === 541 && top > 10000 && width === '180px',
+ __httpsCheck('large-tree-layout', count === 1351 && top > 35000 && width === '180px',
      count + '/' + top + '/' + width);
+ const choice = document.getElementById('last-choice');
+ __httpsCheck('large-tree-controls', document.querySelectorAll('form button').length === 25 &&
+     choice.getBoundingClientRect().top > top);
+ const repeated = Array.from({length: 24}, () => last.getBoundingClientRect());
+ __httpsCheck('large-tree-repeated-geometry', repeated.every(rect => rect.top === top && rect.width === 180));
+ last.style.width = '190px';
+ __httpsCheck('large-tree-mutated-geometry', last.getBoundingClientRect().width === 190);
 });
 addEventListener('scroll', () => {
- if (window.scrollY > 10000) __httpsCheck('large-tree-scroll', true, String(window.scrollY));
+ if (window.scrollY > 35000) __httpsCheck('large-tree-scroll', true, String(window.scrollY));
 });
 </script>''')
- content['/node-limit.html']=('text/html',b'<html><body>'+b'<p>x</p>'*1200+b'</body></html>')
+ content['/node-limit.html']=('text/html',b'<html><body>'+b'<p>x</p>'*2200+b'</body></html>')
  content['/many-links.html']=('text/html',b'''<!doctype html><title>Many links</title>
 <style>body { margin: 0 } p { margin: 0; height: 26px }</style>
 <p><a href="/many-links-forbidden.html" id="cancel-link">Stay on this page</a></p>'''
@@ -1579,6 +1588,19 @@ __httpsCheck('grid-subgrid-track-geometry',ok,String([a.x,a.width,b.x,b.width]))
  content['/table-layout.html']=('text/html',b'''<!doctype html><html><body><table id="table-root" style="width:300px"><caption>Quarterly totals</caption><thead><tr><th id="table-span" colspan="2">Quarter</th></tr></thead><tbody><tr><td id="table-rowspan" rowspan="2">North</td><td id="table-top">12</td></tr><tr><td id="table-lower">14</td></tr></tbody></table></body></html>''')
  content['/stylesheet-table-layout.html']=('text/html',b'''<!doctype html><html><head><link rel="stylesheet" href="/table-layout.css"></head><body><table id="table-root"><caption>Quarterly totals</caption><thead><tr><th id="table-span" colspan="2">Quarter</th></tr></thead><tbody><tr><td id="table-rowspan" rowspan="2">North</td><td id="table-top">12</td></tr><tr><td id="table-lower">14</td></tr></tbody></table></body></html>''')
  content['/table-layout.css']=('text/css',b'''#table-root{width:300px;border-collapse:collapse}#table-root caption{height:20px}#table-root th,#table-root td{height:24px;padding:2px}''')
+ content['/selector-lists.html']=('text/html',b'''<!doctype html><title>Selector lists</title>
+<style>
+:is(#absent, .match) { width: 130px }
+:where(.match) { height: 40px }
+.match:hover { width: 190px }
+</style>
+<div class="match" id="target">Selector lists</div>
+<script>addEventListener('load', () => {
+ const element = document.getElementById('target');
+ const rect = element.getBoundingClientRect();
+ __httpsCheck('selector-lists', rect.width === 130 && rect.height === 40 &&
+     element.matches(':is(.absent, .match)') && element.matches(':where(.match)'));
+});</script>''')
  content['/rule-limit.html']=('text/html',b'<html><head><style>'+b'p{color:red}'*513+b'</style></head><body><p>rules</p></body></html>')
  large_rule_css=[f'#unused-rule-{i}{{color:#123456}}'.encode() for i in range(300)]
  # Exercise the aggregate author rule budget across normal-sized style nodes.

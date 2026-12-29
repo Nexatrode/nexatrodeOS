@@ -75,6 +75,9 @@ def validate(path, directory, browser=False, ladybird=False, browser_storage=Fal
         expected=({'browser_frame','browser_heap','browser_gc_pool','browser_vm_stack','browser_input','browser_request','browser_response','ladybird_frame','image_decode_slot'} if ladybird else {'browser_frame','browser_heap','browser_input','browser_request','browser_response'})
         if ladybird:
             expected.add('https_upload')
+            gc_pool = system.find("memory_region[@name='browser_gc_pool']")
+            assert int(gc_pool.get('size'), 0) == 0x4000000
+            assert domains[frontend].find("map[@mr='browser_gc_pool']").get('setvar_size') == 'native_gc_pool_size'
             assert int(system.find("memory_region[@name='https_upload']").get('size'),0)==16384
             for owner,access in ((frontend,'rw'),('browser_https','r')):
                 upload=domains[owner].find("map[@mr='https_upload']")

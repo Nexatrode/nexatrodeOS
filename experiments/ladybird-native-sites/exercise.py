@@ -22,7 +22,7 @@ FOCUSED_ONLY_ENV=(
  'LADYBIRD_SITE_STOP_RECOVERY_ONLY','LADYBIRD_SITE_PACKAGE_ORIGIN_ONLY','LADYBIRD_SITE_ERROR_RECOVERY_ONLY','LADYBIRD_SITE_PAINT_LIMIT_ONLY','LADYBIRD_SITE_LARGE_TEXT_ONLY',
  'LADYBIRD_SITE_DISPLAYLIST_GRADIENT_ONLY',
  'LADYBIRD_SITE_DISPLAYLIST_CONTEXT_ONLY',
- 'LADYBIRD_SITE_LARGE_CSS_ONLY','LADYBIRD_SITE_MANY_LINKS_ONLY',
+ 'LADYBIRD_SITE_LARGE_CSS_ONLY','LADYBIRD_SITE_MANY_LINKS_ONLY','LADYBIRD_SITE_PAGE_LIMITS_ONLY',
  'LADYBIRD_SITE_INLINE_STYLE_ONLY','LADYBIRD_SITE_WEBFONT_ONLY',
  'LADYBIRD_SITE_CSS_IMPORT_ONLY',
 )
@@ -1590,10 +1590,16 @@ def exercise(q,trace,stage,boot,*args,qmp_only=False,pointer_capture_only=False)
   wait(r'SITE\|PAGE-ERROR\|reason=HTML exceeds the native page limit\|url='+re.escape(origin+'/node-limit.html'),start)
   start=address(origin+'/large-tree.html')
   wait(r'NHTTPS\|CHECK\|large-tree-layout\|ok=1',start)
+  wait(r'NHTTPS\|CHECK\|large-tree-repeated-geometry\|ok=1',start)
+  wait(r'NHTTPS\|CHECK\|large-tree-mutated-geometry\|ok=1',start)
+  wait(r'NHTTPS\|CHECK\|large-tree-controls\|ok=1',start)
   wait(r'SITE\|IDLE\|pending=0',start,timeout=120)
   before_scroll=len(output());key('end')
   wait(r'PAINT\|FRAME\|[^\n]*scroll=[1-9][0-9]{4,}',before_scroll)
   assert_no_page_error_for(origin+'/large-tree.html',start)
+  start=address(origin+'/selector-lists.html')
+  wait(r'NHTTPS\|CHECK\|selector-lists\|ok=1',start)
+  assert_no_page_error_for(origin+'/selector-lists.html',start)
   start=address(origin+'/oversize')
   wait(r'SITE\|PAGE-ERROR\|reason=HTML text exceeds the native page limit',start)
   assert '|url='+origin+'/oversize' in output()[start:]
@@ -1606,7 +1612,7 @@ def exercise(q,trace,stage,boot,*args,qmp_only=False,pointer_capture_only=False)
   wait(r'SITE\|IDLE\|pending=0',start)
   assert_no_page_error_for(origin+'/large-inline-stylesheets.html',start)
   result.update(passed=True,development=True,oversized_text_recovery=True)
-  result['checks'].append('A node-limit error recovers to a document with more than 512 styled elements that can be scrolled to its last section')
+  result['checks'].append('A node-limit error recovers to a document with 1351 paragraphs and 25 form controls that can be scrolled to its last section')
   result['checks'].append('Oversized parser text produces a bounded recoverable page error without shaping a giant text run or faulting the guest')
   result['checks'].append('Five embedded stylesheets larger than 4 KiB apply after recovery from the aggregate stylesheet byte limit')
   (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n')

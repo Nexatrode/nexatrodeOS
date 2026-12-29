@@ -22,13 +22,18 @@ Scope and non-claims:
   for setup and current limits.
 - Ladybird uses upstream ownership and invalidation for shadow-root
   stylesheets. Full shadow-tree styling and imports inside shadow roots
-  still need coverage. Both disposable profiles lay out and scroll a
-  controlled 541-paragraph page after recovering from an oversized HTML
-  tree. Real sites can still hit independent limits on DOM size and long
-  parser strings.
-- Embedded HTML stylesheets have a 64 KiB aggregate parser budget. The MDN
-  Worker reference proceeds past its embedded styles and reaches HTML node
-  admission at about 1,880 nodes.
+  still need coverage. Both disposable profiles recover from an oversized
+  HTML tree and scroll a controlled 1,351-paragraph page with 25 controls.
+  Geometry reads reuse the clean layout and reflect subsequent CSS changes.
+- Embedded HTML stylesheets have a 64 KiB aggregate parser budget. The HTML
+  node budget is 4,096, and each browser renderer uses its mapped 64 MiB
+  garbage-collection pool. Both reusable UTM VMs passed inline and linked
+  table geometry and upstream :is() and :where() selector checks. Both
+  rendered the MDN Worker article and then navigated to Example.com in the
+  same session. Some MDN stylesheets and module scripts exceed the pending
+  resource limit. The next browser milestone is bounded resource scheduling
+  that lets navigation take priority and retires pending work on Stop or
+  replacement.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

@@ -68,7 +68,9 @@ saved wallet/chat image or personal installation manifest is an input.
 
 The fixture provisions a 32 MiB general heap, a 32 MiB GC pool, an 8 MiB VM
 mapping, a 1 MiB Microkit stack, and bounded weak-reference/TLS buffers in BSS.
-GC allocators reserve type-owned 64 KiB chunks and reuse zeroed 16 KiB blocks.
+GC allocators reserve one type-owned 16 KiB block at a time and zero each
+block before reuse. Composed browser profiles pass their mapped GC pool size
+to the runtime.
 They cannot exceed the GC pool. Monotonic time and cooperative sweep timers
 are real; multiple mutator threads are not supported. Anonymous mappings are
 limited to the weak-page and single VM-mapping profiles. No executable mapping

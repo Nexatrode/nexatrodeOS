@@ -14,7 +14,9 @@ def main():
     textcodec=stage/'generated/LibTextCodec';textcodec.mkdir(exist_ok=True)
     subprocess.run(['python3',str(src/'Meta/Generators/generate_encoding_indexes.py'),'-j',str(src/'Libraries/LibTextCodec/indexes.json'),'-h',str(textcodec/'LookupTables.h'),'-c',str(textcodec/'LookupTables.cpp')],check=True)
     sources=[p for p in (src/'Libraries/LibGC').glob('*.cpp') if p.name!='BlockAllocator.cpp']
-    platform=stage/'platform-vm.cpp';platform.write_text((HERE/'platform.cpp').read_text().replace('2*1024*1024','64*1024'))
+    # LibGC has many independent cell allocators and keeps a chunk dedicated
+    # to its original type. Reserve one block at a time in the bounded VM.
+    platform=stage/'platform-vm.cpp';platform.write_text((HERE/'platform.cpp').read_text().replace('2*1024*1024','HeapBlock::BLOCK_SIZE'))
     random=stage/'random-native.cpp';text=(src/'AK/Random.cpp').read_text();text=text.replace('#if defined(AK_OS_SERENITY) || defined(AK_OS_ANDROID)', '#if defined(AK_OS_NEXATRODE)\n    (void)buf; (void)size; return Error::from_errno(ENOTSUP);\n#elif defined(AK_OS_SERENITY) || defined(AK_OS_ANDROID)');random.write_text(text)
     sources += [src/'Libraries/LibCore/ElapsedTimer.cpp',platform,random,HERE/'vm_support.cpp',HERE/'vm_file_policy.cpp',HERE/'vm_probe.cpp',src/'AK/Base64.cpp',src/'AK/MemoryStream.cpp',src/'Libraries/LibCore/ImmutableBytes.cpp']
     sources += [src/'Libraries/LibUnicode'/name for name in ('String.cpp','Normalize.cpp','CharacterTypes.cpp')]

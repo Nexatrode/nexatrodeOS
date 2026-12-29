@@ -39,6 +39,8 @@ def attach_worker_pool(system, browser_name, mailbox_address, priority, *,
             page_size = 0x200000 if size % 0x200000 == 0 else 0x1000
             ET.SubElement(system, "memory_region", name=mr, size=hex(size), page_size=hex(page_size))
             _map(worker, mr, va, perms, symbol)
+            if symbol == "native_gc_pool":
+                worker.find(f"map[@mr='{mr}']").set("setvar_size", "native_gc_pool_size")
         tcp = worker_region("worker_tcp_io", slot)
         ET.SubElement(system, "memory_region", name=tcp, size="0x1000", page_size="0x1000")
         _map(domains[browser_name], worker_region("worker_agent_page", slot),
@@ -122,6 +124,8 @@ def validate_worker_pool(system, browser_name, *, supervisor=None):
             region = worker_region(memory, slot)
             if sizes.get(region) != size:
                 raise ValueError(f"worker region {region} has an invalid size")
+            if memory == "worker_gc_pool" and domains[name].find(f"map[@mr='{region}']").get("setvar_size") != "native_gc_pool_size":
+                raise ValueError(f"worker {name} has no mapped GC pool size")
             owners = {name: perms}
             if memory == "worker_agent_page":
                 owners[browser_name] = "rw"

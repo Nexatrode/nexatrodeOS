@@ -70,7 +70,7 @@ def generate() -> None:
     if table_depth_check not in css:
         assert css.count(marker) == 1
         css = css.replace(marker, table_depth_check + marker, 1)
-    (profile / "NativeGridCSS.cpp").write_text(css)
+    (profile / "NativeTableCSS.cpp").write_text(css)
 
     tree_builder = (profile / "TreeBuilder.cpp").read_text()
     upstream_tree_builder = (source / "Layout/TreeBuilder.cpp").read_text()

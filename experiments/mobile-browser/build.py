@@ -301,10 +301,10 @@ def main():
             shutil.copyfile(ladybird_stage/'ladybird_mobile.elf',out/'browser.elf');shutil.copyfile(ladybird_stage/'https-worker-mobile.elf',out/'https-worker.elf')
         require_initialized_setvar_symbols(out/'browser.elf',(
             'paint_frame','mobile_browser_frame','mobile_browser_input',
-            'mobile_browser_state','https_upload','image_decode_slot'))
+            'mobile_browser_state','https_upload','image_decode_slot','native_gc_pool_size'))
         if a.ladybird_workers:
             require_initialized_setvar_symbols(out/'browser.elf',('browser_worker_agent_page','browser_worker_agent_page_2'))
-            require_initialized_setvar_symbols(out/'browser-worker.elf',('browser_worker_agent_page','https_upload'))
+            require_initialized_setvar_symbols(out/'browser-worker.elf',('browser_worker_agent_page','https_upload','native_gc_pool_size'))
         image_decoder=ladybird_stage/'image_decoder.elf'
         assert image_decoder.is_file() and hashlib.sha256(image_decoder.read_bytes()).hexdigest()==ladybird_manifest['artifacts']['image_decoder.elf']
         shutil.copyfile(image_decoder,out/'image_decoder.elf')
@@ -350,6 +350,8 @@ def main():
         # lifecycle harness. Keep the shared publication page uncached so the
         # host observer and Slint see the same committed active/viewport state.
         mapping(browser,name,va,perms,symbol,cached=name!='mobile_browser_state')
+    if a.ladybird:
+        browser.find("map[@mr='browser_gc_pool']").set('setvar_size','native_gc_pool_size')
     worker=ET.SubElement(system,'protection_domain',name='browser_https',priority='101',budget='2000',period='10000',stack_size='0x40000');ET.SubElement(worker,'program_image',path='https-worker.elf')
     for name,va,perms,symbol in [('browser_https_heap',0x64000000,'rw','https_heap'),('browser_request',0x68000000,'r','https_request'),('browser_response',0x69000000,'rw','https_response'),('browser_tcp_io',0x70000000,'rw','haskell_tcp_page'),('rtc',0x71000000,'r','https_rtc'),('https_upload',0x72000000,'r','https_upload')]:mapping(worker,name,va,perms,symbol,cached=name!='rtc')
     if a.ladybird:
@@ -502,6 +504,7 @@ def validate(system,observe=False,ladybird=False,browser_storage=False,ladybird_
     if ladybird:
         regions={m.get('name'):int(m.get('size'),0) for m in system.findall('memory_region')}
         assert regions['browser_heap']==0x4000000 and regions['browser_gc_pool']==0x4000000 and regions['image_decode_slot']==0x200000
+        assert maps('native_browser')['browser_gc_pool'].get('setvar_size')=='native_gc_pool_size'
         assert {name:int(item.get('vaddr'),0) for name,item in maps('native_browser').items() if name in ('browser_heap','browser_gc_pool','browser_vm_stack','mobile_browser_input','browser_request','browser_response','mobile_browser_state','https_upload')}=={
             'browser_heap':0x64000000,'browser_gc_pool':0x68000000,'browser_vm_stack':0x70000000,
             'mobile_browser_input':0x71000000,'browser_request':0x72000000,'browser_response':0x73000000,

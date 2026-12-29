@@ -24,6 +24,8 @@ def size_browser_memory(text):
   mapping=browser.find(f"map[@mr='{name}']")
   assert mapping is not None
   mapping.set('vaddr',address)
+  if name=='gc_pool':
+   mapping.set('setvar_size','native_gc_pool_size')
  return ET.tostring(system,encoding='unicode')
 SYSTEM=size_browser_memory(ET.tostring(attach(ET.fromstring(m.SYSTEM),report_post=REPORT_POST,fetch_body=FETCH_BODY),encoding='unicode'))
 POLL_SYSTEM=size_browser_memory(ET.tostring(attach(ET.fromstring(m.POLL_SYSTEM),report_post=REPORT_POST,fetch_body=FETCH_BODY),encoding='unicode'))

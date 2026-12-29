@@ -203,6 +203,40 @@ def main():
   if compile_selection is not None and 'NativeCSSImportRule' in compile_selection:
    compile_selection.update(('NativeCSSFontFaceRule','CSSRuleParsing','CSSStyleSheet','binding_CSSFontFaceRule'))
   if not should_compile_target(name,compile_selection,bool(INNER_HTML_ENABLED)):assert target.is_file(),target;return str(target)
+  if name=='NativeDisplayList':
+   text=source.read_text()
+   begin=text.index('    auto header_bytes = display_list_object_bytes(header);')
+   end=text.index('    return true;',begin)
+   source=STAGE/'profile/NativeDisplayList.cpp'
+   source.write_text('#include "page_limits.h"\n'+text[:begin]+'''    const auto bytes_needed = record_size + trailing_padding;
+    if (m_command_bytes.size() > PageLimits::display_list_bytes
+        || bytes_needed > PageLimits::display_list_bytes - m_command_bytes.size()) {
+        NativePage::fail("Display list exceeds the native page limit");
+        return false;
+    }
+    auto space = m_command_bytes.get_bytes_for_writing(bytes_needed);
+    if (space.is_error()) {
+        NativePage::fail("Not enough memory to record the page");
+        return false;
+    }
+    auto bytes = space.release_value();
+    auto header_bytes = display_list_object_bytes(header);
+    __builtin_memcpy(bytes.data(), header_bytes.data(), header_bytes.size());
+    if (!payload.is_empty())
+        __builtin_memcpy(bytes.data() + header_bytes.size(), payload.data(), payload.size());
+    if (!inline_data.is_empty())
+        __builtin_memcpy(bytes.data() + header_bytes.size() + payload.size(), inline_data.data(), inline_data.size());
+    if (trailing_padding)
+        __builtin_memset(bytes.data() + record_size, 0, trailing_padding);
+'''+text[end:])
+  if name=='NativeStackingContext':
+   text=source.read_text()
+   begin=text.index('    bool const skip_cache =')
+   end=text.index('    context.display_list_recorder().set_accumulated_visual_context({});',begin)
+   source=STAGE/'profile/NativeStackingContext.cpp'
+   # The native raster retains its own command buffer. Keep a single upstream
+   # recording instead of duplicating command bytes per paintable and phase.
+   source.write_text(text[:begin]+'    paintable.paint(context, phase);\n\n'+text[end:])
   if name=='NativeCSSImportRule':
    adapted=STAGE/'profile/NativeCSSImportRule.cpp'
    adapted.write_text(adapt_css_import_depth(source.read_text()))
@@ -855,6 +889,10 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
     return text[:opening+1]+'\n'+replacement+'\n'+text[cursor-1:]
    text=text.replace('#include <LibWeb/Loader/ContentBlocker.h>\n','')
    text=text.replace('namespace Web::DOM {', 'extern \"C\" void native_browser_document_activated(Web::DOM::Document*);\nnamespace Web::DOM {', 1)
+   # Flush pending invalidations without rebuilding an already clean tree
+   # for every synchronous geometry query.
+   text=replace_body(text,'void Document::update_layout(UpdateLayoutReason reason)',
+                     '    NativeLayout::layout(*this);')
    activation_call='page().client().page_did_change_active_document_in_top_level_browsing_context(*this);'
    assert text.count(activation_call)==1
    text=text.replace(activation_call, activation_call+'\n        native_browser_document_activated(this);', 1)
@@ -1283,7 +1321,7 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
  native_layout_host_text=native_layout_host_text.replace(clear_geometry,clear_with_observers,1)
  geometry_with_observers='''        if(!element)return Web::TraversalDecision::Continue;
         auto const& used=state.get(box);
-        VERIFY(observed_geometry.size()<2048);
+        VERIFY(observed_geometry.size()<PageLimits::layout_nodes);
         observed_geometry.append({element,{used.content_width().to_double(),used.content_height().to_double(),used.border_box_width().to_double(),used.border_box_height().to_double()}});
         if(element->id().has_value()) {
             auto id=element->id()->to_string();
@@ -1301,7 +1339,7 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
  assert native_layout_host_text.count(geometry_filter)==1
  native_layout_host_text=native_layout_host_text.replace(geometry_filter,geometry_with_observers,1)
  native_layout_host_source.write_text(native_layout_host_text)
- jobs=[('painter',painter_source),('HTMLLoop',STAGE/'profile/HTMLLoop.cpp'),('NativeAnchor',STAGE/'profile/HTMLAnchorElement.cpp'),('NativeLayoutNode',native_layout_node_source),('Resources',resource_profile),('PackageBackend',package_backend_source),('Assets',STAGE/'Assets.cpp'),('NativeGeneratedPages',HERE/'native_generated_pages.cpp'),('Probe',STAGE/'profile/Probe.cpp'),('NativeCSS',STAGE/'profile/NativeGridCSS.cpp'),('NativeCSSImageValueParsing',image_value_source),('NativeCSSImageStyleValue',image_style_source),('NativeCSSColorStopStep',color_stop_source),('LinkTransport',HERE/'link_transport.cpp'),('Scripts',adapted_scripts),('Images',image_source)]
+ jobs=[('painter',painter_source),('HTMLLoop',STAGE/'profile/HTMLLoop.cpp'),('NativeAnchor',STAGE/'profile/HTMLAnchorElement.cpp'),('NativeLayoutNode',native_layout_node_source),('Resources',resource_profile),('PackageBackend',package_backend_source),('Assets',STAGE/'Assets.cpp'),('NativeGeneratedPages',HERE/'native_generated_pages.cpp'),('Probe',STAGE/'profile/Probe.cpp'),('NativeCSS',STAGE/'profile/NativeTableCSS.cpp'),('NativeCSSImageValueParsing',image_value_source),('NativeCSSImageStyleValue',image_style_source),('NativeCSSColorStopStep',color_stop_source),('LinkTransport',HERE/'link_transport.cpp'),('Scripts',adapted_scripts),('Images',image_source)]
  # The layout-only prerequisite deliberately returns no Paintable objects.
  # This integrated renderer records Ladybird's upstream display list, so
  # restore the real upstream factories for each admitted layout-node type in
@@ -2799,6 +2837,27 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{name}Prototype>(J
  (STAGE/'NativeCSSSubstitutionFunctions.command.json').write_text(json.dumps(substitution_command,indent=2)+'\n')
  subprocess.run(substitution_command,check=True)
  replace[str(substitution_object)]=str(STAGE/'NativeCSSSubstitutionFunctions.o')
+ # Use upstream matching for selector lists and fragment targets. Older
+ # layout probes deliberately abort on unimplemented pseudo-classes, which
+ # can appear in an ordinary linked stylesheet in the browser.
+ selector_object=LAYOUT/'objects/profile_SelectorEngine.cpp.o'
+ assert link.count(str(selector_object))==1
+ selector_source=STAGE/'profile/NativeSelectorEngine.cpp'
+ selector_text=(LAYOUT/'profile/SelectorEngine.cpp').read_text()
+ upstream_selector=(STAGE/'source/Libraries/LibWeb/CSS/SelectorEngine.cpp').read_text()
+ selector_lists=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Is:'):upstream_selector.index('    case CSS::PseudoClass::Not:')]
+ target_selector=upstream_selector[upstream_selector.index('    case CSS::PseudoClass::Target:'):upstream_selector.index('    case CSS::PseudoClass::Dir:')]
+ denial='    default:printf("LIBWEB|DENY|CSS-pseudo-class-unprovided\\n");VERIFY_NOT_REACHED();'
+ assert selector_text.count(denial)==1
+ selector_source.write_text(selector_text.replace(denial,selector_lists+target_selector+'    default:return false;',1))
+ selector_command=json.loads(selector_object.with_suffix('.command.json').read_text())
+ selector_command[0]=CLANG+'++'
+ selector_command[selector_command.index('-c')+1]=str(selector_source)
+ selector_command[selector_command.index('-o')+1]=str(STAGE/'NativeSelectorEngine.o')
+ if '-MF' in selector_command:selector_command[selector_command.index('-MF')+1]=str(STAGE/'NativeSelectorEngine.d')
+ (STAGE/'NativeSelectorEngine.command.json').write_text(json.dumps(selector_command,indent=2)+'\n')
+ subprocess.run(selector_command,check=True)
+ replace[str(selector_object)]=str(STAGE/'NativeSelectorEngine.o')
  original_css_import=ROOT/'build/ladybird-native-layout/objects/LibWeb_CSS_CSSImportRule.cpp.o'
  css_import_count=link.count(str(original_css_import))
  assert css_import_count<=1,original_css_import

@@ -79,7 +79,7 @@ def build(root, out, stage, *, storage=False, workers=False):
         shutil.copyfile(stage / 'ladybird_desktop.elf', out / 'ladybird_web.elf')
     require_initialized_setvar_symbols(out / 'ladybird_web.elf', (
         'paint_frame', 'browser_window_frame', 'browser_input_queue',
-        'desktop_display_mode', 'https_upload', 'image_decode_slot'))
+        'desktop_display_mode', 'https_upload', 'image_decode_slot', 'native_gc_pool_size'))
     if workers:
         require_initialized_setvar_symbols(out / 'ladybird_web.elf', (
             'paint_frame', 'browser_window_frame', 'browser_input_queue',
@@ -89,7 +89,7 @@ def build(root, out, stage, *, storage=False, workers=False):
             # Rust allocator/request setvars are runtime-managed by the same
             # path used by the existing browser. The new C transport slot is
             # patched directly by Microkit and must stay out of cleared BSS.
-            'browser_worker_agent_page', 'https_upload'))
+            'browser_worker_agent_page', 'https_upload', 'native_gc_pool_size'))
     shutil.copytree(stage / 'licenses', out / 'ladybird-licenses', dirs_exist_ok=True)
 
 
@@ -109,7 +109,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
         ('browser_input', 4096, 4096),
         ('ladybird_frame', 0x800000, 0x200000),
         ('browser_heap', 0x4000000, 0x200000),
-        ('browser_gc_pool', 0x2000000, 0x200000),
+        ('browser_gc_pool', 0x4000000, 0x200000),
         ('browser_vm_stack', 0x800000, 0x200000),
         ('browser_https_heap', 0x1000000, 0x200000),
         ('browser_request', 4096, 4096),
@@ -134,6 +134,7 @@ def attach(system, manager, channel, mapping, mr, *, resize=False, storage=False
         ('image_decode_slot', 0x75000000, 'rw', 'image_decode_slot'),
     ):
         mapping(frontend, name, address, perms, symbol)
+    frontend.find("map[@mr='browser_gc_pool']").set('setvar_size', 'native_gc_pool_size')
 
     decoder = domain('image_decoder', 'image_decoder.elf', 108, 3000, 0x4000)
     mapping(decoder, 'image_decode_slot', 0x52000000, 'rw', 'image_decode_slot')

@@ -4,11 +4,9 @@
 def adapt_platform(source: str, heap_mib: int) -> str:
     if heap_mib not in (32, 64):
         raise ValueError("only the reviewed 32 MiB and 64 MiB profiles are supported")
-    marker = "VERIFY(chunk_bytes<=0x2000000-chunk);"
+    marker = "VERIFY(chunk_bytes<=native_gc_pool_size && chunk<=native_gc_pool_size-chunk_bytes);"
     if source.count(marker) != 1:
         raise ValueError("upstream GC heap allocation guard changed")
-    limit = 0x2000000 if heap_mib == 32 else 0x4000000
-    source = source.replace("0x2000000-chunk", f"0x{limit:x}-chunk")
     assertion = 'extern "C" void ak_verification_failed(char const* s){printf("LADYBIRD|FAIL|VERIFY|%s\\n",s);abort();}'
     if source.count(assertion) != 1:
         raise ValueError("candidate assertion hook changed")
@@ -27,4 +25,8 @@ def adapt_system(source: str, heap_mib: int) -> str:
     if source.count(old) != 1:
         raise ValueError("expected exactly one default 32 MiB GC pool")
     size = 0x2000000 if heap_mib == 32 else 0x4000000
-    return source.replace(old, f'<memory_region name="gc_pool" size="0x{size:x}" page_size="0x200000" />')
+    mapping = 'setvar_vaddr="native_gc_pool"'
+    if source.count(mapping) != 1:
+        raise ValueError("expected exactly one GC pool mapping")
+    source = source.replace(old, f'<memory_region name="gc_pool" size="0x{size:x}" page_size="0x200000" />')
+    return source.replace(mapping, mapping + ' setvar_size="native_gc_pool_size"')
