@@ -139,12 +139,22 @@ def main():
     (out/'harness-used.py').write_bytes(Path(__file__).read_bytes());q=None;checks=[];erasures=[];last_awake=0.0
     def connect():
         nonlocal q
-        q=MotionQmp(data/'monitor');q.input=os.open(str(q.path)+'.in',os.O_WRONLY|os.O_NONBLOCK)
-        try:resume_qmp_prelaunch(q)
-        except RuntimeError as e:
-            if 'Expecting capabilities negotiation' not in str(e):raise
-            q.send('qmp_capabilities')
-            resume_qmp_prelaunch(q)
+        monitor=MotionQmp(data/'monitor')
+        try:
+            monitor.input=os.open(str(monitor.path)+'.in',os.O_WRONLY|os.O_NONBLOCK)
+            try:
+                resume_qmp_prelaunch(monitor)
+            except RuntimeError as error:
+                if 'Expecting capabilities negotiation' not in str(error):
+                    raise
+                monitor.send('qmp_capabilities')
+                resume_qmp_prelaunch(monitor)
+        except BaseException:
+            # The new QEMU process may not have opened its FIFO yet. Release
+            # the client lock so the cold-boot loop can retry the connection.
+            monitor.close()
+            raise
+        q=monitor
     def read(address,n):
         p=data/'mobile-session-read.bin'
         try:q.send('pmemsave',{'val':address,'size':n,'filename':str(p)});return p.read_bytes()

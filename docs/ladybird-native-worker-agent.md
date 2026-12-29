@@ -179,6 +179,17 @@ The desktop harness handles a browser-idle marker split by concurrent
 worker and network diagnostics. It matches both parts of the idle marker
 and still waits for a completed browser frame.
 
+The December 29 recovery run repeated the full worker suite before and after
+a cold restart in the existing disposable desktop and mobile UTM VMs.
+Both passed classic and module loads, dynamic imports, timers, Fetch,
+concurrent HTTPS, slot reuse, and navigation cancellation. Mobile checked
+that both worker domains' writable pages were zero at lock and before
+unlocking the restarted guest. It also verified recovery of encrypted
+localStorage and persistent cookies and eviction of session cookies.
+The mobile harness closes a failed QMP connection attempt before retrying
+so that starting QEMU before its monitor pipe is open cannot strand the
+monitor lock.
+
 The worker-enabled profile assigns the page and each dedicated worker a separate
 TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock
