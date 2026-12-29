@@ -88,7 +88,7 @@ class UpstreamParserProfile(unittest.TestCase):
         limits = (HERE / "page_limits.h").read_text()
         bridge = (HERE / "upstream_parser_bridge.cpp").read_text()
         self.assertIn("constexpr size_t text_bytes=bytes", limits)
-        self.assertIn("PageLimits::admit_text(state().text_bytes,n)", bridge)
+        self.assertIn("PageLimits::admit_text(state().bytes,n)", bridge)
         self.assertIn("return !NativePage::failure;", bridge)
         self.assertNotIn("state().parser->abort()", bridge)
 

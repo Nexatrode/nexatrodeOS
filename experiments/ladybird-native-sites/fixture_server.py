@@ -1462,6 +1462,20 @@ addEventListener('scroll', () => {
 });
 </script>''')
  content['/node-limit.html']=('text/html',b'<html><body>'+b'<p>x</p>'*1200+b'</body></html>')
+ style_padding=b'/*'+b'x'*8200+b'*/'
+ content['/large-inline-stylesheets.html']=('text/html',b'<!doctype html><title>Inline stylesheet test</title>'
+  + (b'<style>'+style_padding+b'#target { display: block; width: 180px; }</style>')*5
+  + b'''<div id="target">Inline stylesheets loaded</div><script>
+window.addEventListener('load', () => {
+    const target = document.getElementById('target');
+    const sheets = document.styleSheets.length;
+    const width = getComputedStyle(target).width;
+    __httpsCheck('large-inline-stylesheets', sheets === 5 && width === '180px', sheets + '/' + width);
+});
+</script>''')
+ content['/inline-stylesheets-quota.html']=('text/html',b'<!doctype html><title>Stylesheet quota</title>'
+  + (b'<style>'+style_padding+b'</style>')*8
+  + b"<script>__httpsCheck('stylesheet-after-quota', false)</script>")
  content['/deep-limit.html']=('text/html',b'<html><body>'+b'<div>'*80+b'x'+b'</div>'*80+b'</body></html>')
  content['/attribute-limit.html']=('text/html',b'<html><body><p '+b' '.join(b'a'+str(i).encode()+b"='v'" for i in range(65))+b'>attributes</p></body></html>')
  content['/paint-limit.html']=('text/html',b'<html><body><p>'+b'a '*12000+b'</p></body></html>')

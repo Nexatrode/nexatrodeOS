@@ -1284,8 +1284,15 @@ class Contracts(unittest.TestCase):
    network.validate_donor(donor);(donor/network.NETWORK_IMAGES[0]).write_bytes(b'changed')
    with self.assertRaises(AssertionError):network.validate_donor(donor)
  def test_strict_link(self):
-  text=subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm','--undefined-only',str(STAGE/'libweb_probe.elf')],text=True)
-  self.assertEqual(text.strip(),'w _user_strerror')
+  nm='/opt/homebrew/opt/llvm/bin/llvm-nm'
+  # This standalone probe leaves the guarded, optional worker hooks weak.
+  # Any other unresolved symbol still indicates a broken runtime link.
+  text=subprocess.check_output([nm,'--undefined-only',str(STAGE/'libweb_probe.elf')],text=True)
+  self.assertEqual({tuple(line.split()) for line in text.splitlines()}, {
+   ('w','_user_strerror'),
+   ('w','native_worker_browser_navigation_started'),
+   ('w','native_worker_browser_retire_document'),
+  })
   image_stage=ROOT/'build/ladybird-native-images';image_manifest=json.loads((image_stage/'build.json').read_text())
   image_hash=image_manifest['artifacts']['image_decoder.elf']
   self.assertEqual(sha(STAGE/'image_decoder.elf'),image_hash)
@@ -1303,7 +1310,6 @@ class Contracts(unittest.TestCase):
   # BSS clearing would erase the patched addresses, leaving a page painted by
   # the browser but invisible to the OS display/input mappings. Keep every
   # setvar address slot in initialized data in both native runtimes.
-  nm='/opt/homebrew/opt/llvm/bin/llvm-nm'
   for elf_name,slots in (
    ('ladybird_desktop.elf',('paint_frame','browser_window_frame','browser_input_queue','desktop_display_mode','https_upload')),
    ('ladybird_mobile.elf',('paint_frame','mobile_browser_frame','mobile_browser_input','mobile_browser_state','https_upload')),

@@ -3,6 +3,7 @@
 // retain admission counters and completion ownership across asynchronous waits.
 #include "parser_host.h"
 #include "parser_bridge.h"
+#include "css_limits.h"
 #include "page_limits.h"
 #include "scripts.h"
 #include <AK/Vector.h>
@@ -23,7 +24,7 @@ public:
  explicit State(DOM::Document& d):document(&d){}
  GC::Ptr<DOM::Document> document;
  GC::Ptr<HTML::HTMLParser> parser;
- size_t nodes=1,bytes=0,text_bytes=0;
+ size_t nodes=1,bytes=0,inline_css_bytes=0;
  unsigned scripts=0;
  bool terminal=false;
  Function<void(char const*)> completion;
@@ -66,13 +67,27 @@ void retire_stale(Web::HTML::HTMLParser& parser){
 void created(){VERIFY(state().nodes<PageLimits::nodes);++state().nodes;}
 void prepared(){++state().scripts;}
 AK::String string(u8 const* p,size_t n){
- if(!PageLimits::admit_text(state().text_bytes,n)||((n&&!p)||state().bytes>PageLimits::bytes||n>PageLimits::bytes-state().bytes)){
+ if((n&&!p)||!PageLimits::admit_text(state().bytes,n)){
   NativePage::fail("HTML text exceeds the native page limit");
   // Do not abort from this Rust-to-C++ callback. The next token-admission
   // boundary observes NativePage::failure and stops the upstream parser safely.
   return {};
  }
- state().bytes+=n;state().text_bytes+=n;return MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));
+ state().bytes+=n;return MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));
+}
+AK::String stylesheet_text(u8 const* p,size_t n){
+ auto& parser=state();
+ if(!NativeCSSLimits::admits_inline_stylesheet_text(parser.inline_css_bytes,n)){
+  NativePage::fail("Inline CSS exceeds the native page limit");
+  return {};
+ }
+ if((n&&!p)||parser.bytes>PageLimits::bytes||n>PageLimits::bytes-parser.bytes){
+  NativePage::fail("HTML text exceeds the native page limit");
+  return {};
+ }
+ parser.inline_css_bytes+=n;
+ parser.bytes+=n;
+ return MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));
 }
 AK::FlyString identifier(u8 const* p,size_t n){
  auto value=string(p,n);if(n&&value.is_empty())value=MUST(AK::String::from_utf8({reinterpret_cast<char const*>(p),n}));return AK::FlyString(value);

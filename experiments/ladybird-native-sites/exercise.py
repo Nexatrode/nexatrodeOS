@@ -1598,9 +1598,17 @@ def exercise(q,trace,stage,boot,*args,qmp_only=False,pointer_capture_only=False)
   wait(r'SITE\|PAGE-ERROR\|reason=HTML text exceeds the native page limit',start)
   assert '|url='+origin+'/oversize' in output()[start:]
   wait(r'PAINT\|FRAME\|phase=100',start)
+  start=address(origin+'/inline-stylesheets-quota.html')
+  wait(r'SITE\|PAGE-ERROR\|reason=Inline CSS exceeds the native page limit',start)
+  assert 'NHTTPS|CHECK|stylesheet-after-quota' not in output()[start:]
+  start=address(origin+'/large-inline-stylesheets.html')
+  wait(r'NHTTPS\|CHECK\|large-inline-stylesheets\|ok=1',start)
+  wait(r'SITE\|IDLE\|pending=0',start)
+  assert_no_page_error_for(origin+'/large-inline-stylesheets.html',start)
   result.update(passed=True,development=True,oversized_text_recovery=True)
   result['checks'].append('A node-limit error recovers to a document with more than 512 styled elements that can be scrolled to its last section')
   result['checks'].append('Oversized parser text produces a bounded recoverable page error without shaping a giant text run or faulting the guest')
+  result['checks'].append('Five embedded stylesheets larger than 4 KiB apply after recovery from the aggregate stylesheet byte limit')
   (stage/f'boot-{boot}-interaction.json').write_text(json.dumps(result,indent=2)+'\n')
   return result
  if os.getenv('LADYBIRD_SITE_SELECT_CONTROLS_ONLY'):

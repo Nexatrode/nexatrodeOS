@@ -2,6 +2,7 @@
 #include "paint.h"
 #include "broker.h"
 #include "page_limits.h"
+#include "css_limits.h"
 #include "paint_order.h"
 #include "../ladybird-native-history/history.h"
 #include <LibWeb/MimeSniff/MimeType.h>
@@ -919,7 +920,7 @@ static void install_https(StringView html,URL::URL const& url
    if(element.local_name()=="style"sv){
     auto text=element.text_content().value_or({}).to_utf8_but_should_be_ported_to_utf16();
     auto length=text.bytes_as_string_view().length();
-    if(length>16384-inline_css_bytes){NativePage::fail("Inline CSS exceeds the native page limit");return Web::TraversalDecision::Break;}
+    if(!NativeCSSLimits::admits_inline_stylesheet_text(inline_css_bytes,length)){NativePage::fail("Inline CSS exceeds the native page limit");return Web::TraversalDecision::Break;}
     inline_css_bytes+=length;
    }
    return Web::TraversalDecision::Continue;
@@ -1129,7 +1130,7 @@ static bool adopt_committed_document(){
    document->for_each_in_inclusive_subtree_of_type<Web::DOM::Element>([&](auto& element){
     if(element.local_name()=="style"sv){
      auto text=element.text_content().value_or({}).to_utf8_but_should_be_ported_to_utf16();
-     if(text.bytes_as_string_view().length()>16384-inline_css_bytes){
+     if(!NativeCSSLimits::admits_inline_stylesheet_text(inline_css_bytes,text.bytes_as_string_view().length())){
       NativePage::fail("Inline CSS exceeds the native page limit");
       return Web::TraversalDecision::Break;
      }

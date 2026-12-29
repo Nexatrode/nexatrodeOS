@@ -88,6 +88,14 @@ def prepare(stage: Path, root: Path, here: Path) -> None:
         "if (local_name == HTML::TagNames::link && namespace_ == Namespace::HTML && is<HTMLLinkElement>(*element)) {",
     )
     parser = parser.replace("ffi_string(", "NativeParser::string(").replace("ffi_fly_string(", "NativeParser::identifier(")
+    replace_once(
+        "auto data = Utf16String::from_utf8(NativeParser::string(data_ptr, data_len));",
+        """// Raw stylesheet text is parsed by CSS and does not use the ordinary text shaping budget.
+    auto source = is<HTMLStyleElement>(parent_node) ? NativeParser::stylesheet_text(data_ptr, data_len) : NativeParser::string(data_ptr, data_len);
+    if (NativePage::failure)
+        return;
+    auto data = Utf16String::from_utf8(source);""",
+    )
     for old, new in (
         (
             "auto document_type = html_parser.document().realm().create<DOM::DocumentType>(html_parser.document());",
@@ -491,5 +499,8 @@ if (m_parser)
         '#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>\n' + script
     )
 
-    (stage / "parser_host.h").write_text((root / "experiments/ladybird-native-blocking-scripts/parser_host.h").read_text())
+    header = (root / "experiments/ladybird-native-blocking-scripts/parser_host.h").read_text()
+    declaration = "AK::String string(u8 const*,size_t);"
+    assert header.count(declaration) == 1
+    (stage / "parser_host.h").write_text(header.replace(declaration, declaration + "\nAK::String stylesheet_text(u8 const*,size_t);"))
     (stage / "profile/ParserBoundary.cpp").write_text((here / "upstream_parser_bridge.cpp").read_text())

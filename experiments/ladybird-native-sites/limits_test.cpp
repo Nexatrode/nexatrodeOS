@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #include "page_limits.h"
+#include "css_limits.h"
 #include <cassert>
 int main(){
  assert(PageLimits::admit_text(0,0));
@@ -8,6 +9,11 @@ int main(){
  assert(PageLimits::admit_text(PageLimits::text_bytes-1,1));
  assert(!PageLimits::admit_text(PageLimits::text_bytes,1));
  assert(!PageLimits::admit_text(PageLimits::text_bytes+1,0));
+ static_assert(NativeCSSLimits::admits_inline_stylesheet_text(0,8276));
+ static_assert(NativeCSSLimits::admits_inline_stylesheet_text(4*8276,8276));
+ static_assert(NativeCSSLimits::admits_inline_stylesheet_text(32768,32768));
+ static_assert(!NativeCSSLimits::admits_inline_stylesheet_text(32768,32769));
+ static_assert(!NativeCSSLimits::admits_inline_stylesheet_text(65537,0));
  assert(PageLimits::intersects_vertical_viewport(80,16,0,100,false));
  assert(!PageLimits::intersects_vertical_viewport(120,16,0,100,false));
  assert(PageLimits::intersects_vertical_viewport(120,16,100,100,false));
