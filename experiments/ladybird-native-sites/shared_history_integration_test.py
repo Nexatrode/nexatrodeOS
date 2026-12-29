@@ -20,13 +20,14 @@ class SharedHistoryIntegrationTests(unittest.TestCase):
         self.assertIn('history.push(', PAINTER)
         self.assertIn('history.traverse(', PAINTER)
 
-    def test_scroll_restore_waits_for_stable_layout_without_restarting_quiet_period(self):
+    def test_scroll_restore_settles_in_frame_after_pending_resources_and_layout(self):
         capture = PAINTER.split('if(scroll_restore.active()){', 1)[1].split('\n }', 1)[0]
-        self.assertIn('maximum_scroll!=restore_last_maximum_scroll', capture)
-        self.assertIn('restore_last_maximum_scroll=maximum_scroll', capture)
-        self.assertNotIn('\n  restore_quiet_turns=0;', capture)
+        self.assertIn('scroll_restore.resolve(scroll_y,maximum_scroll,false)', capture)
         self.assertIn('begin_scroll_restore(float wanted)', PAINTER)
-        self.assertIn('HISTORY|SETTLED|scroll=', PAINTER)
+        frame = PAINTER.split('void native_browser_frame(){', 1)[1]
+        settle = frame.index('if (scroll_restore.active() && !resources_pending)')
+        self.assertLess(frame.index('active_document->update_layout('), settle)
+        self.assertIn('HISTORY|SETTLED|scroll=', frame[settle:])
 
     def test_shared_toolbar_exposes_forward_on_desktop_and_mobile(self):
         self.assertIn('"Forward"sv', PAINTER)

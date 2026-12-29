@@ -150,8 +150,36 @@ An earlier run reached idle in 60.8 seconds on desktop and 99.7 seconds on
 mobile. CDN response times and Mac load varied across runs, so those wall times
 do not establish a speedup from the script fix. In the instrumented run, mobile
 spent about twice as long on layout and painting despite comparable HTTPS
-worker time. Coalescing resource-driven rebuilds and repaints is the first
-mobile optimization indicated by these measurements.
+worker time.
+
+### Input and rendering during a load
+
+The browser now drains input before the frame tick. Normal form edits, scroll
+events, address changes, and resource completions share a pending redraw. During
+loading, the frame scheduler waits briefly to combine layout invalidations and
+gives recent input priority. The first document layout and explicit geometry
+queries still run synchronously. The scheduler allows layout again after at
+most 850 ms of pending dirty frames, subject to an available frame tick. It
+settles pending layout as soon as the resource queues empty.
+
+Both reusable UTM VMs exercised a controlled page while an HTTPS response was
+held for 12 seconds. The fixture verified three typed characters, followed by
+a Page Down, and checked that each reached a published guest frame before
+the response completed. The times include QEMU input injection and host
+observation of the guest frame, with background work running on the Mac.
+
+| Input during held HTTPS response | Desktop | Mobile |
+| --- | ---: | ---: |
+| Type three characters and publish a frame | 0.75 s | 0.93 s |
+| Page Down and publish a scrolled frame | 0.46 s | 0.86 s |
+
+MDN and Example.com completed in both VMs. Between the MDN loading and idle
+markers, the trace showed 25 desktop layout passes and 19 frames, down from 27
+passes and 28 frames. Mobile showed 23 captures and 19 frames, down from 24
+captures and 27 frames. Both runs issued 47 HTTPS requests per page. MDN reached
+idle in 66.7 seconds on desktop and 80.7 seconds on mobile in the later run.
+The Mac was under heavier load, so the wall-clock comparison does not establish
+an end-to-end speedup.
 
 ```sh
 # Unified desktop (2x VirGL + dynamic resize, 17-domain CNode-18 composer)

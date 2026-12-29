@@ -104,6 +104,47 @@ def exercise_scroll_api(address, trace, until, marker):
     print("PASS upstream element and viewport scrolling, scroll events, and presentation", flush=True)
 
 
+def exercise_loading_input(address, trace, until, marker, key, scroll):
+    start = len(trace())
+    address("/queue-responsive.html")
+    frame = r"PAINT\|(?:MOBILE-)?FRAME\|[^\n]*"
+
+    def checked(name, offset):
+        tag = f"|queue-responsive-{name}|ok="
+
+        def check():
+            output = trace()[offset:]
+            assert tag + "0" not in output, output[-3000:]
+            return marker(tag + "1", output)
+
+        until(check, 25)
+
+    until(lambda: re.search(r"FORMS\|BOX\|id=typing\|", trace()[start:]), 45)
+    until(lambda: re.search(frame, trace()[start:]), 45)
+    key("tab")
+    until(lambda: marker("FORMS|FOCUS", trace()[start:]), 15)
+
+    typed = len(trace())
+    started = time.monotonic()
+    for character in "abc":
+        key(character)
+    checked("typing", typed)
+    until(lambda: re.search(r"queue-responsive-typing\|ok=1[\s\S]*?" + frame, trace()[typed:]), 15)
+    typing_time = time.monotonic() - started
+
+    moved = len(trace())
+    started = time.monotonic()
+    scroll()
+    checked("scroll", moved)
+    until(lambda: re.search(frame + r"\|scroll=[1-9]\d*", trace()[moved:]), 15)
+    scrolling_time = time.monotonic() - started
+    assert not marker("|queue-responsive-settled|ok=1", trace()[moved:]), trace()[moved:][-3000:]
+    checked("settled", moved)
+    until(lambda: marker("SITE|IDLE|pending=0", trace()[moved:]), 45)
+    print(f"PASS while HTTPS response was pending: typed three characters and painted in {typing_time:.2f}s, "
+          f"scrolled and painted in {scrolling_time:.2f}s", flush=True)
+
+
 def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialog_keys=None, dialog_close_key="esc", resize_viewport=None):
     request_log = stage / "requests.jsonl"
 
@@ -212,6 +253,7 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialo
         print("PASS media query change on viewport resize", flush=True)
     if dialog_keys is not None:
         exercise_input_types(address, trace, until, marker, dialog_keys)
+        exercise_loading_input(address, trace, until, marker, dialog_keys, lambda: dialog_keys("pgdn"))
 
     for mode in ("stop", "replace"):
         offset = checkpoint()

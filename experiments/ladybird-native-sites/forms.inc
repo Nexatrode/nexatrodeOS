@@ -11,7 +11,7 @@ static void refresh_forms(){
  // Focus and value changes can update the form controls without invalidating
  // style or layout. Do not force a second full upstream layout pass from the
  // input path when the document is already clean.
- if(!active_document->layout_is_up_to_date())
+ if(!https_document && !active_document->layout_is_up_to_date())
   active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
  if(!https_document && page_id==0){
   script(*active_document,"formState.bad===0"sv);
@@ -21,7 +21,7 @@ static void refresh_forms(){
   script(*active_document,"document.getElementById('fixed').value==='Read only'"sv);
   script(*active_document,"document.getElementById('name').form===document.getElementById('entry')"sv);
  }
- render(100,scroll_y);
+ request_redraw();
 }
 static bool focus_event(Web::DOM::Element& target,FlyString type,bool bubbles,Web::DOM::Element* related){
  Web::Bindings::FocusEventInit init;init.bubbles=bubbles;init.related_target=related;

@@ -554,6 +554,8 @@ def worker_fixture_redirect(path, other_port):
  return None
 
 def hold_resource_queue_fixture(path, releases):
+    if path == '/queue-responsive-held.txt':
+        time.sleep(12)
     for mode, release in releases.items():
         if path == f'/queue-{mode}-held.txt':
             release.wait(90)
@@ -1533,6 +1535,31 @@ window.addEventListener('load', async () => {
 ''' + ''.join(styles + modules) + '<body><h1>Resource queue burst</h1>'
   + ''.join(f'<div id="sheet-{index}">Stylesheet {index}</div>' for index in range(18))).encode())
  content['/queue-burst/pass.txt'] = ('text/plain', b'pass')
+ responsive_paragraphs = '<p>Page content that stays scrollable during loading.</p>' * 60
+ content['/queue-responsive.html'] = ('text/html', ('''
+<!doctype html><title>Input during load</title>
+<body><input id="typing" aria-label="Test text"><div id="article">
+''' + responsive_paragraphs + '''
+</div><script>
+const field = document.getElementById('typing');
+let held = true;
+field.addEventListener('input', () => {
+    if (field.value === 'abc')
+        __httpsCheck('queue-responsive-typing', held);
+});
+window.addEventListener('scroll', () => {
+    if (window.scrollY > 0 && held)
+        __httpsCheck('queue-responsive-scroll', true);
+});
+fetch('/queue-responsive-held.txt').then(response => response.text()).then(text => {
+    held = false;
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    document.getElementById('article').appendChild(paragraph);
+    __httpsCheck('queue-responsive-settled', text === 'Resource finished');
+});
+</script></body>''').encode())
+ content['/queue-responsive-held.txt'] = ('text/plain', b'Resource finished')
  def padded_script(size, source):
   return b'/*'+b'x'*(size-len(source)-4)+b'*/'+source
 

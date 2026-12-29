@@ -298,12 +298,6 @@ def compile_storage_painter(cookie, cookie_only=False):
         source = source.replace(in_flight_guard, in_flight_guard_fixed)
     elif source.count(in_flight_guard_fixed) != 1:
         raise RuntimeError("native painter navigation-in-flight guard changed")
-    layout_update_guard = "if(!NativePaint::address_redraw_pending && !NativePaint::active_document->layout_is_up_to_date()){"
-    layout_update_guard_fixed = "if(!NativePaint::address_redraw_pending && !NativePaint::navigation_job && !NativeHTTPS::pending() && !NativePaint::active_document->layout_is_up_to_date()){"
-    if source.count(layout_update_guard) == 1:
-        source = source.replace(layout_update_guard, layout_update_guard_fixed)
-    elif source.count(layout_update_guard_fixed) != 1:
-        raise RuntimeError("native layout-update navigation guard insertion point changed")
     for display_list_call in (
         "upstream_display_list_used=native_display_list_render(0,oy,https_document?0:scroll,360,content_height());",
         "upstream_display_list_used=native_display_list_render(ox,oy,https_document?0:scroll,viewport_width,346);",

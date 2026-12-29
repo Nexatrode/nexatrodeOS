@@ -82,6 +82,7 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 #include <LibWeb/Bindings/Event.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibGC/Root.h>
+#include <LibGC/Weak.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Layout/LayoutState.h>
 #include <LibWeb/Layout/Node.h>
@@ -151,11 +152,9 @@ static GC::Root<Web::DOM::Element> mouse_down_element;
 static bool mouse_control_click_dispatched;
 static NativeHistory::History history;
 static NativeHistory::ScrollRestore scroll_restore;
-static float restore_last_maximum_scroll=-1;
 enum class NavKind { None, Push, Replace, Traverse };
 static NavKind pending_kind=NavKind::None,retry_kind=NavKind::Replace;
 static int pending_target=-1,retry_target=-1;
-static unsigned restore_quiet_turns;
 static float scroll_y;
 static float maximum_scroll;
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
@@ -215,13 +214,13 @@ static void upstream_history_record(int step,int index,int api_index,NavKind mod
 }
 #endif
 static void begin_scroll_restore(float wanted){
- scroll_restore.begin(wanted);restore_quiet_turns=0;restore_last_maximum_scroll=-1;
+ scroll_restore.begin(wanted);
  // Zero is the final viewport position regardless of later content height.
  // Complete it immediately: on a mobile page already at y=0 there may be no
  // visual change to request another frame for the normal quiet-pump path.
  if(!__builtin_isfinite(wanted)||wanted<=0){scroll_restore.resolve(0,0,true);printf("HISTORY|SETTLED|scroll=0|index=%d\n",history.index());}
 }
-static void cancel_scroll_restore(){scroll_restore.cancel();restore_quiet_turns=0;restore_last_maximum_scroll=-1;}
+static void cancel_scroll_restore(){scroll_restore.cancel();}
 static bool can_back(){
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
  if(NativeWindow::history_can_traverse(-1))return true;
@@ -416,7 +415,12 @@ static unsigned page_id,generation;
 static bool address_focused,select_all,address_escape_keyup;
 static int browser_shortcut_keyup=-1;
 static bool address_redraw_pending;
-static unsigned address_redraw_quiet_frames;
+static unsigned pending_redraw_phase;
+static unsigned presented_capture;
+static Optional<MonotonicTime> dirty_layout_since;
+static Optional<MonotonicTime> last_layout_frame;
+static Optional<MonotonicTime> last_input;
+static GC::Weak<Web::DOM::Document> scheduled_document;
 static char address_text[2048]="resource://ladybird-demo/first-page";
 static unsigned address_debug_keys;
 static const char* status_text="Click a link, scroll, or type a local address";
@@ -587,8 +591,6 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
  if(scroll_restore.active()){
   auto previous_scroll=scroll_y;
   scroll_y=scroll_restore.resolve(scroll_y,maximum_scroll,false);
-  if(restore_last_maximum_scroll<0||maximum_scroll!=restore_last_maximum_scroll)restore_quiet_turns=0;
-  restore_last_maximum_scroll=maximum_scroll;
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
   if(previous_scroll!=scroll_y)printf("HISTORY|RESTORE-APPLIED|scroll=%.0f|max=%.0f\n",scroll_y,maximum_scroll);
 #else
@@ -708,7 +710,38 @@ static void synchronize_upstream_viewport_scroll(float scroll)
  if(fabsf(current-scroll)<0.5f)return;
  navigable->perform_scroll_of_viewport_scrolling_box({navigable->viewport_scroll_offset().x(),Web::CSSPixels{scroll}});
 }
+static void request_redraw(unsigned phase = 100)
+{
+    pending_redraw_phase = phase;
+}
+
+static bool layout_frame_due(MonotonicTime now)
+{
+    if (scheduled_document.ptr() != active_document.ptr()) {
+        scheduled_document = active_document.ptr();
+        dirty_layout_since.clear();
+        last_layout_frame.clear();
+    }
+    if (active_document->layout_is_up_to_date() || !resources_loading) {
+        dirty_layout_since.clear();
+        return true;
+    }
+
+    // Keep presenting the committed page while resource completions accumulate.
+    // The deadline is measured from the first dirty frame so continuous
+    // network activity or input cannot postpone a page update indefinitely.
+    if (!dirty_layout_since.has_value())
+        dirty_layout_since = now;
+    if ((now - *dirty_layout_since) >= AK::Duration::from_milliseconds(850))
+        return true;
+    return (now - *dirty_layout_since) >= AK::Duration::from_milliseconds(200)
+        && (!last_layout_frame.has_value() || (now - *last_layout_frame) >= AK::Duration::from_milliseconds(500))
+        && (!last_input.has_value() || (now - *last_input) >= AK::Duration::from_milliseconds(160));
+}
+
 static uint64_t render(unsigned phase,float scroll){
+ pending_redraw_phase=0;
+ presented_capture=capture_count;
  auto started=MonotonicTime::now();
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
  if(last_upstream_scroll_step>=0)remember_upstream_scroll(last_upstream_scroll_step,scroll);
@@ -999,11 +1032,9 @@ static void install_https(StringView html,URL::URL const& url
    if(error){show_page_error(url,error);return;}
    collect_inline_css(*document);
    if(NativePage::failure){show_page_error(url,NativePage::failure);return;}
-   document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-   if(NativePage::failure){show_page_error(url,NativePage::failure);return;}
    NativePaint::status_text="HTTPS page ready - loading external resources";
    printf("PARSER|PAGE-UPDATED|generation=%u\\n",expected_generation);
-   NativePaint::render(100,NativePaint::scroll_y);
+   NativePaint::request_redraw();
   });
  }
 }
@@ -1192,11 +1223,9 @@ static bool adopt_committed_document(){
    // each rule enters cascade exactly once.
    if(!NativePage::failure)NativeCSS::install(*document,""sv);
    if(NativePage::failure){show_page_error(expected_url,NativePage::failure);return;}
-   document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-   if(NativePage::failure){show_page_error(expected_url,NativePage::failure);return;}
    NativePaint::status_text="HTTPS page ready - loading external resources";
    printf("PARSER|PAGE-UPDATED|generation=%u\\n",expected_generation);
-   NativePaint::render(100,NativePaint::scroll_y);
+   NativePaint::request_redraw();
   });
  }
 #endif
@@ -1391,8 +1420,8 @@ void input(unsigned kind,int a,int b,int flags){
  if(!active_document)return;
  if(kind==2)printf("BROWSER|INPUT-BUTTON|a=%d|b=%d|flags=%d|pointer=%d,%d|buttons=%u\n",a,b,flags,pointer_x,pointer_y,pointer_buttons);
 #ifdef LADYBIRD_MOBILE_WINDOW
- if(kind==1){auto old_x=pointer_x,old_y=pointer_y;pointer_x=a/3;pointer_y=b/3;if(open_select){render(100,scroll_y);return;}if(pointer_buttons)position_text_selection_from_pointer(true);if(pointer_y>=mobile_toolbar_height){float cx=pointer_x;float cy=pointer_y-mobile_toolbar_height;dispatch_pointer_at(cx,cy,cy+scroll_y,cx-old_x,cy-(old_y-mobile_toolbar_height),pointer_buttons);if(pointer_buttons&&range_drag_target)update_range_from_pointer();}return;}
- if(kind==5){dispatch_pointer_cancel(pointer_x,pointer_y-mobile_toolbar_height,pointer_y-mobile_toolbar_height+scroll_y);mouse_down_target=nullptr;mouse_down_element=nullptr;mouse_down_href={};mouse_control_click_dispatched=false;select_popup_press_consumed=false;open_select=nullptr;pointer_buttons=0;address_focused=select_all=false;if(!page_id)focus_control(nullptr);render(100,scroll_y);return;}
+ if(kind==1){auto old_x=pointer_x,old_y=pointer_y;pointer_x=a/3;pointer_y=b/3;if(open_select){request_redraw();return;}if(pointer_buttons)position_text_selection_from_pointer(true);if(pointer_y>=mobile_toolbar_height){float cx=pointer_x;float cy=pointer_y-mobile_toolbar_height;dispatch_pointer_at(cx,cy,cy+scroll_y,cx-old_x,cy-(old_y-mobile_toolbar_height),pointer_buttons);if(pointer_buttons&&range_drag_target)update_range_from_pointer();}return;}
+ if(kind==5){dispatch_pointer_cancel(pointer_x,pointer_y-mobile_toolbar_height,pointer_y-mobile_toolbar_height+scroll_y);mouse_down_target=nullptr;mouse_down_element=nullptr;mouse_down_href={};mouse_control_click_dispatched=false;select_popup_press_consumed=false;open_select=nullptr;pointer_buttons=0;address_focused=select_all=false;if(!page_id)focus_control(nullptr);request_redraw();return;}
  if(kind==2){float x=pointer_x,y=pointer_y;
   if(select_popup_press_consumed&&!a){select_popup_press_consumed=false;return;}
   if(open_select&&a){float cx=x,cy=y-mobile_toolbar_height;auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size()-min(select_popup_first,options.size()));if(cx>=select_popup_x&&cx<select_popup_x+select_popup_width&&cy>=select_popup_y&&cy<select_popup_y+rows*25.f){auto row=static_cast<size_t>((cy-select_popup_y)/25.f);choose_select_popup_option(select_popup_first+row);return;}open_select=nullptr;refresh_forms();}
@@ -1402,29 +1431,29 @@ void input(unsigned kind,int a,int b,int flags){
    if(x<81){forward();return;}
    if(x<130){reload();return;}
    if(x>=309){stop_loading();return;}
-   mobile_keyboard_dismissed=false;address_redraw_pending=false;address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");render(100,scroll_y);return;
+   mobile_keyboard_dismissed=false;address_redraw_pending=false;address_focused=select_all=true;printf("BROWSER|ADDRESS-FOCUS\n");request_redraw();return;
   }
   address_focused=select_all=false;mouse_down_href={};mouse_down_element=nullptr;mouse_control_click_dispatched=false;if(y>=mobile_toolbar_height){auto cx=x,cy=y-mobile_toolbar_height,page_y=cy+scroll_y;dispatch_pointer_down(cx,cy,page_y);}
   Web::DOM::Element* control_target=nullptr;for(auto const& hit:controls){bool matches=page_hit_contains(x,y-mobile_toolbar_height+scroll_y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed);if(hit.id=="position-fixed-button"sv)printf("BROWSER|FIXED-HIT|phase=down|x=%.1f|client_y=%.1f|page_y=%.1f|scroll=%.1f|fixed=%u|match=%u\n",x,y-mobile_toolbar_height,y-mobile_toolbar_height+scroll_y,scroll_y,hit.viewport_fixed,matches);if(matches)control_target=hit.target.ptr();}if(control_target){if(is<Web::HTML::HTMLInputElement>(*control_target)||is<Web::HTML::HTMLTextAreaElement>(*control_target))mobile_keyboard_dismissed=false;press_control(*control_target);return;}
   {auto client_y=y-mobile_toolbar_height,page_y=client_y+scroll_y;auto hit=click_hit_at(x,page_y);if(hit.element){mouse_down_element=hit.element;mouse_down_href=move(hit.href);dispatch_mouse(*hit.element,"mousedown"_fly_string,x,client_y,x,page_y,pointer_buttons);}}
-  render(100,scroll_y);return;
+  request_redraw();return;
  }
- if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first) --select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;render(100,scroll_y);return;}auto client_x=b/3.f,client_y=flags/3.f-mobile_toolbar_height;if(client_y<0||client_y>=mobile_height-mobile_toolbar_height)return;pointer_x=b/3.f;pointer_y=flags/3.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);return;}
+ if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first) --select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;request_redraw();return;}auto client_x=b/3.f,client_y=flags/3.f-mobile_toolbar_height;if(client_y<0||client_y>=mobile_height-mobile_toolbar_height)return;pointer_x=b/3.f;pointer_y=flags/3.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();return;}
 #else
- if(kind==1){auto old_x=pointer_x,old_y=pointer_y;pointer_x=a/2;pointer_y=b/2;printf("BROWSER|POINTER-ACK|x=%d|y=%d\n",pointer_x,pointer_y);if(open_select){render(100,scroll_y);return;}if(pointer_buttons)position_text_selection_from_pointer(true);if(pointer_x>=52&&pointer_x<748&&pointer_y>=92&&pointer_y<438){auto cx=pointer_x-52,cy=pointer_y-92;dispatch_pointer_at(cx,cy,cy+scroll_y,cx-(old_x-52),cy-(old_y-92),pointer_buttons);if(pointer_buttons&&range_drag_target)update_range_from_pointer();}render(100,scroll_y);return;}
+ if(kind==1){auto old_x=pointer_x,old_y=pointer_y;pointer_x=a/2;pointer_y=b/2;printf("BROWSER|POINTER-ACK|x=%d|y=%d\n",pointer_x,pointer_y);if(open_select){request_redraw();return;}if(pointer_buttons)position_text_selection_from_pointer(true);if(pointer_x>=52&&pointer_x<748&&pointer_y>=92&&pointer_y<438){auto cx=pointer_x-52,cy=pointer_y-92;dispatch_pointer_at(cx,cy,cy+scroll_y,cx-(old_x-52),cy-(old_y-92),pointer_buttons);if(pointer_buttons&&range_drag_target)update_range_from_pointer();}request_redraw();return;}
  if(kind==5){dispatch_pointer_cancel(pointer_x-52,pointer_y-92,pointer_y-92+scroll_y);mouse_down_target=nullptr;mouse_down_element=nullptr;mouse_down_href={};mouse_control_click_dispatched=false;select_popup_press_consumed=false;open_select=nullptr;pointer_buttons=0;address_focused=select_all=false;if(!page_id)focus_control(nullptr);return;}
- if(kind==4){auto source_x=b,source_y=flags;if(source_x<52||source_x>=748||source_y<92||source_y>=438)return;auto client_x=source_x/2.f-52,client_y=source_y/2.f-92;pointer_x=source_x/2.f;pointer_y=source_y/2.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);return;}
+ if(kind==4){auto source_x=b,source_y=flags;if(source_x<52||source_x>=748||source_y<92||source_y>=438)return;auto client_x=source_x/2.f-52,client_y=source_y/2.f-92;pointer_x=source_x/2.f;pointer_y=source_y/2.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();return;}
  if(kind==2){float x=pointer_x,y=pointer_y;
   if(select_popup_press_consumed&&!a){select_popup_press_consumed=false;return;}
   if(open_select&&a){float cx=x-52,cy=y-92;auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size()-min(select_popup_first,options.size()));if(cx>=select_popup_x&&cx<select_popup_x+select_popup_width&&cy>=select_popup_y&&cy<select_popup_y+rows*25.f){auto row=static_cast<size_t>((cy-select_popup_y)/25.f);choose_select_popup_option(select_popup_first+row);return;}open_select=nullptr;refresh_forms();}
   if(!a){if(x>=52&&x<748&&y>=92&&y<438){auto cx=x-52,cy=y-92,page_y=cy+scroll_y;if(!https_document)printf("BROWSER|LOCAL-POINTER|phase=up|x=%.1f|y=%.1f|page_y=%.1f|scroll=%.1f|target=%u|link=%u\n",cx,cy,page_y,scroll_y,pointer_target_at(cx,page_y)!=nullptr,link_at(cx,page_y)!=nullptr);}auto cx=x-52,cy=y-92,page_y=cy+scroll_y;if((x>=52&&x<748&&y>=92&&y<438)||pointer_capture_target)dispatch_pointer_up(cx,cy,page_y);Web::DOM::Element* target=nullptr;if(!page_id && x>=52&&x<748&&y>=92&&y<438)for(auto const& hit:controls)if(page_hit_contains(x-52,y-92+scroll_y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed))target=hit.target.ptr();release_control(target);finish_pointer_click(x-52,y-92,y-92+scroll_y);return;}
-  if(y>=62 && y<91){if(x>=714&&x<764){stop_loading();return;}if(x>=44&&x<87){back();return;}if(x>=87&&x<136){forward();return;}if(x>=136&&x<190){reload();printf("BROWSER|RELOAD\n");return;}if(x>=190&&x<711){address_focused=select_all=true;address_redraw_pending=true;address_redraw_quiet_frames=0;printf("BROWSER|ADDRESS-FOCUS\n");return;}}
+  if(y>=62 && y<91){if(x>=714&&x<764){stop_loading();return;}if(x>=44&&x<87){back();return;}if(x>=87&&x<136){forward();return;}if(x>=136&&x<190){reload();printf("BROWSER|RELOAD\n");return;}if(x>=190&&x<711){address_focused=select_all=true;address_redraw_pending=true;printf("BROWSER|ADDRESS-FOCUS\n");return;}}
   address_focused=select_all=false;mouse_down_href={};mouse_down_element=nullptr;mouse_control_click_dispatched=false;if(x>=52&&x<748&&y>=92&&y<438){auto cx=x-52,cy=y-92,page_y=cy+scroll_y;dispatch_pointer_down(cx,cy,page_y);}
   if(!page_id && x>=52&&x<748&&y>=92&&y<438){Web::DOM::Element* control_target=nullptr;for(auto const& hit:controls)if(page_hit_contains(x-52,y-92+scroll_y,hit.x,hit.y,hit.w,hit.h,hit.viewport_fixed))control_target=hit.target.ptr();if(control_target){press_control(*control_target);return;}}
   if(x>=52&&x<748&&y>=92&&y<438){auto cx=x-52,cy=y-92,page_y=cy+scroll_y;auto hit=click_hit_at(cx,page_y);if(!https_document)printf("BROWSER|LOCAL-POINTER|phase=down|x=%.1f|y=%.1f|page_y=%.1f|scroll=%.1f|target=%u|link=%u\n",cx,cy,page_y,scroll_y,hit.element!=nullptr,!hit.href.is_empty());if(hit.element){mouse_down_element=hit.element;mouse_down_href=move(hit.href);dispatch_mouse(*hit.element,"mousedown"_fly_string,cx,cy,cx,page_y,pointer_buttons);}}
-  render(100,scroll_y);return;
+  request_redraw();return;
  }
- if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first)--select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;render(100,scroll_y);return;}cancel_scroll_restore();scroll_y=max(0.f,min(maximum_scroll,scroll_y-a*45.f));synchronize_upstream_viewport_scroll(scroll_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);return;}
+ if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first)--select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;request_redraw();return;}cancel_scroll_restore();scroll_y=max(0.f,min(maximum_scroll,scroll_y-a*45.f));synchronize_upstream_viewport_scroll(scroll_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();return;}
 #endif
  if(kind!=3)return;
  if(address_focused&&b)printf("BROWSER|ADDRESS-KEY|code=%d|shift=%u|control=%u\n",a,flags&1?1:0,flags&2?1:0);
@@ -1475,33 +1504,25 @@ void input(unsigned kind,int a,int b,int flags){
  if(b && (((flags&2)&&(a==102||a==107||a==38||a==19)) || ((flags&4)&&(a==105||a==106)))){}
  else if(!page_id && !address_focused && form_key(a,b,flags))return;
  if(!b)return;bool ctrl=flags&2,shift=flags&1,alt=flags&4;
- if(ctrl && a==38){address_focused=select_all=true;address_redraw_pending=true;address_redraw_quiet_frames=0;address_debug_keys=0;printf("BROWSER|ADDRESS-FOCUS\n");return;}
+ if(ctrl && a==38){address_focused=select_all=true;address_redraw_pending=true;address_debug_keys=0;printf("BROWSER|ADDRESS-FOCUS\n");return;}
  if(ctrl && a==19){reload();printf("BROWSER|RELOAD\n");return;}
  if(alt && a==105){back();return;}if(alt && a==106){forward();return;}
  if(address_focused){
   if(a==28)printf("BROWSER|ADDRESS-SUBMIT|page=%d|length=%u\n",!__builtin_strcmp(address_text,page_url(0))?0:!__builtin_strcmp(address_text,page_url(1))?1:-1,(unsigned)__builtin_strlen(address_text));
   bool changed=false;
   if(ctrl && a==30){select_all=true;changed=true;}
-  else if(a==1){address_focused=select_all=false;__builtin_strcpy(address_text,https_document?committed_url:page_url(page_id));address_redraw_pending=false;render(100,scroll_y);return;}
+  else if(a==1){address_focused=select_all=false;__builtin_strcpy(address_text,https_document?committed_url:page_url(page_id));address_redraw_pending=false;request_redraw();return;}
   else if(a==28){address_redraw_pending=false;navigate();return;}
   else if(a==14){auto n=__builtin_strlen(address_text);if(select_all){address_text[0]=0;select_all=false;}else if(n)address_text[n-1]=0;changed=true;}
   else if(!ctrl&&!alt){char c=ascii(a,shift);if(c){if(select_all){address_text[0]=0;select_all=false;}auto n=__builtin_strlen(address_text);if(n+1<sizeof(address_text)){address_text[n]=c;address_text[n+1]=0;changed=true;}if((++address_debug_keys&8u)==0)printf("BROWSER|ADDRESS-PROGRESS|keys=%u|length=%u\n",address_debug_keys,(unsigned)__builtin_strlen(address_text));}}
-  if(changed){address_redraw_pending=true;address_redraw_quiet_frames=0;}
+  if(changed){address_redraw_pending=true;}
   return;
  }
  if(a==103 || a==104)scroll_y=max(0.f,scroll_y-(a==104?220:35));
  else if(a==108 || a==109)scroll_y=min(maximum_scroll,scroll_y+(a==109?220:35));
  else if(a==102)scroll_y=0;else if(a==107)scroll_y=maximum_scroll;else return;
  cancel_scroll_restore();
- synchronize_upstream_viewport_scroll(scroll_y);update_pointer_boundary_after_scroll();printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);render(100,scroll_y);
-}
-void frame_tick(){
- if(address_redraw_pending&&++address_redraw_quiet_frames>=6){
-  address_redraw_pending=false;address_redraw_quiet_frames=0;
-  // Address editing changes only the native toolbar. The document pump
-  // handles actual layout invalidations independently of this repaint.
-  render(100,scroll_y);
- }
+ synchronize_upstream_viewport_scroll(scroll_y);update_pointer_boundary_after_scroll();printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();
 }
 #ifdef LADYBIRD_MOBILE_WINDOW
 extern "C" void native_browser_set_system_visibility(unsigned);
@@ -1518,7 +1539,7 @@ extern "C" void native_browser_mobile_active(unsigned active){
 extern "C" void native_browser_mobile_resize(unsigned height){
  if(height<240||height>720||height==(unsigned)mobile_height)return;
  mobile_height=height;
- if(active_document){active_document->navigable()->set_viewport_size({360.f,content_height()});active_document->set_needs_media_query_evaluation();active_document->invalidate_style(Web::DOM::StyleInvalidationReason::NavigableSetViewportSize);active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);mobile_rendering_update_pending=true;render(100,scroll_y);}
+ if(active_document){active_document->navigable()->set_viewport_size({360.f,content_height()});active_document->set_needs_media_query_evaluation();active_document->invalidate_style(Web::DOM::StyleInvalidationReason::NavigableSetViewportSize);mobile_rendering_update_pending=true;request_redraw();}
 }
 extern "C" unsigned native_browser_mobile_keyboard_visible(void){
  bool wants_keyboard=address_focused;
@@ -1543,6 +1564,7 @@ static bool mobile_text_key(unsigned char c,unsigned& code,bool& shifted){
  switch(c){case ' ':code=57;return true;case '-':code=12;return true;case '_':code=12;shifted=true;return true;case '=':code=13;return true;case '+':code=13;shifted=true;return true;case '[':code=26;return true;case '{':code=26;shifted=true;return true;case ']':code=27;return true;case '}':code=27;shifted=true;return true;case ';':code=39;return true;case ':':code=39;shifted=true;return true;case ',':code=51;return true;case '<':code=51;shifted=true;return true;case '.':code=52;return true;case '>':code=52;shifted=true;return true;case '/':code=53;return true;case '?':code=53;shifted=true;return true;case '\\':code=43;return true;case '|':code=43;shifted=true;return true;case '\'':code=40;return true;case '"':code=40;shifted=true;return true;case '!':code=2;shifted=true;return true;case '@':code=3;shifted=true;return true;case '#':code=4;shifted=true;return true;case '$':code=5;shifted=true;return true;case '%':code=6;shifted=true;return true;case '^':code=7;shifted=true;return true;case '&':code=8;shifted=true;return true;case '*':code=9;shifted=true;return true;case '(':code=10;shifted=true;return true;case ')':code=11;shifted=true;return true;default:return false;}
 }
 extern "C" void native_browser_mobile_text(unsigned value){
+ last_input = MonotonicTime::now();
  if(value==8){input(3,14,1,0);input(3,14,0,0);return;}
  if(value==10){input(3,28,1,0);input(3,28,0,0);return;}
  if(value>126){
@@ -1553,7 +1575,7 @@ extern "C" void native_browser_mobile_text(unsigned value){
    else{encoded[count++]=char(0xf0|(value>>18));encoded[count++]=char(0x80|((value>>12)&0x3f));encoded[count++]=char(0x80|((value>>6)&0x3f));encoded[count++]=char(0x80|(value&0x3f));}
    if(select_all){address_text[0]=0;select_all=false;}
    auto length=__builtin_strlen(address_text);
-   if(length+count<sizeof(address_text)){__builtin_memcpy(address_text+length,encoded,count);address_text[length+count]=0;address_redraw_pending=true;address_redraw_quiet_frames=0;}
+   if(length+count<sizeof(address_text)){__builtin_memcpy(address_text+length,encoded,count);address_text[length+count]=0;address_redraw_pending=true;}
    return;
   }
   insert_unicode_text(value);return;
@@ -1562,7 +1584,7 @@ extern "C" void native_browser_mobile_text(unsigned value){
  input(3,code,1,shifted?1:0);input(3,code,0,shifted?1:0);
 }
 extern "C" void native_browser_mobile_clear(void){
- if(address_focused){address_text[0]=0;select_all=false;render(100,scroll_y);return;}
+ if(address_focused){address_text[0]=0;select_all=false;request_redraw();return;}
  if(active_document&&active_document->active_element()){
   input(3,30,1,2);input(3,30,0,2);input(3,14,1,0);input(3,14,0,0);
  }
@@ -1660,7 +1682,6 @@ extern "C" void native_browser_pump(){
  static unsigned pump_sequence;
  auto trace_pump=(++pump_sequence%128)==1;
  if(trace_pump)printf("BROWSER|PUMP-BEGIN|sequence=%u|pending=%u|layout=%u|loading=%u|job=%u|https=%u|links=%u|scripts=%u|images=%u|resources=%u|parser=%u|upstream-nav=%u\n",pump_sequence,NativeHTTPS::pending()?1u:0u,NativePaint::active_document->layout_is_up_to_date()?1u:0u,NativePaint::resources_loading?1u:0u,NativePaint::navigation_job,NativePaint::https_document?1u:0u,NativeLinks::pending()?1u:0u,NativeScripts::pending()?1u:0u,NativeImages::pending()?1u:0u,NativeResources::pending()?1u:0u,NativeHTML::pending(*NativePaint::active_document)?1u:0u,NativePaint::upstream_navigation_pending?1u:0u);
- auto before=NativePaint::capture_count;
  Web::HTML::main_thread_event_loop().perform_a_microtask_checkpoint();
  for(unsigned turn=0;turn<8;++turn)if(!Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents))break;
  NativeHTTPS::poll();NativeResources::pump();NativeImages::pump();NativeScripts::pump();
@@ -1700,23 +1721,7 @@ extern "C" void native_browser_pump(){
  for(unsigned turn=0;turn<16;++turn)if(!Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents))break;
  NativePaint::adopt_committed_document();
  NativePaint::sync_upstream_location();
- // URL focus and typing do not mutate the page DOM. Avoid asking LibWeb to
- // update layout on every frame while the native address field is active;
- // frame_tick performs one layout pass when its redraw is coalesced.
- if(!NativePaint::address_redraw_pending && !NativePaint::navigation_job && !NativeHTTPS::pending() && !NativePaint::active_document->layout_is_up_to_date()){
-  NativePaint::active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
- }
  if(NativePage::failure){auto reason=NativePage::failure;auto url=NativePaint::active_document->url();NativePaint::show_page_error(url,reason);if(trace_pump)printf("BROWSER|PUMP-END|sequence=%u|page-error=1\n",pump_sequence);return;}
- if(NativePaint::https_document && !NativePaint::showing_error && NativePaint::resources_loading && !NativePaint::navigation_job && !NativeHTTPS::pending() && !NativeLinks::pending() && !NativeScripts::pending() && !NativeImages::pending() && !NativeResources::pending()){
-  NativePaint::resources_loading=false;NativePaint::status_text="HTTPS page ready";printf("SITE|IDLE|pending=0\n");NativePaint::render(101,NativePaint::scroll_y);
- }
- if(NativePaint::scroll_restore.active() && !NativePaint::navigation_job && !NativeHTTPS::pending() && !NativeLinks::pending() && !NativeScripts::pending() && !NativeImages::pending() && !NativeResources::pending()){
-  // This is already a quiet pump: layout is current and every native resource
-  // queue is empty. Completion-driven mobile scheduling may not provide a
-  // second idle turn, so settle here instead of leaving history restoration
-  // pending indefinitely after the first completed frame.
-  if(++NativePaint::restore_quiet_turns>=1){NativePaint::scroll_y=NativePaint::scroll_restore.resolve(NativePaint::scroll_y,NativePaint::maximum_scroll,true);printf("HISTORY|SETTLED|scroll=%.0f|index=%d\n",NativePaint::scroll_y,NativePaint::history.index());NativePaint::render(101,NativePaint::scroll_y);}
- }
  bool scrolled = false;
  auto document = NativePaint::active_document;
  if (!document->pending_scroll_events().is_empty()) {
@@ -1738,52 +1743,79 @@ extern "C" void native_browser_pump(){
 #endif
   scrolled = true;
  }
- if(scrolled || before!=NativePaint::capture_count)NativePaint::render(101,NativePaint::scroll_y);
+ if(scrolled)NativePaint::request_redraw(101);
  if(trace_pump)printf("BROWSER|PUMP-END|sequence=%u|pending=%u|layout=%u\n",pump_sequence,NativeHTTPS::pending()?1u:0u,NativePaint::active_document->layout_is_up_to_date()?1u:0u);
 }
 extern "C" void native_browser_frame(){
- if(!NativePaint::active_document)return;
- bool redraw_mobile_surface=false;
+ using namespace NativePaint;
+ if (!active_document)
+    return;
+
+ auto previous_capture = capture_count;
+ auto due = layout_frame_due(MonotonicTime::now());
+ bool page_requested_frame = due && NativeWindow::consume_frame_request();
+ if (due && (NativeWindow::has_pending_animation_frame_callbacks() || page_requested_frame
 #ifdef LADYBIRD_MOBILE_WINDOW
- redraw_mobile_surface=NativePaint::mobile_rendering_update_pending;
+     || mobile_rendering_update_pending || scroll_restore.active()
 #endif
- // Keep the native timer tick from making a static page dirty on every frame.
- // Ladybird's Window owns the callback queue; schedule its upstream rendering
- // update only while requestAnimationFrame work is pending. Timers, network
- // completions, and ordinary DOM work are still drained by native_browser_pump.
- // Consume the PageClient signal even while requestAnimationFrame work is
- // already queued. Short-circuiting here can strand an observer/layout frame
- // request behind an unrelated animation callback.
- bool page_requested_frame=NativeWindow::consume_frame_request();
- if(NativeWindow::has_pending_animation_frame_callbacks()
-    || page_requested_frame
+ )) {
+    Web::HTML::main_thread_event_loop().queue_task_to_update_the_rendering();
 #ifdef LADYBIRD_MOBILE_WINDOW
-    || NativePaint::mobile_rendering_update_pending
-    // Keep the frame pump alive until restored scroll has reached a quiet
-    // layout. Completion driven scheduling may otherwise stop after the first
-    // restore frame, leaving ScrollRestore active with no later pump to settle.
-    || NativePaint::scroll_restore.active()
-#endif
- ) {
-  Web::HTML::main_thread_event_loop().queue_task_to_update_the_rendering();
-#ifdef LADYBIRD_MOBILE_WINDOW
-  NativePaint::mobile_rendering_update_pending=false;
+    if (mobile_rendering_update_pending)
+        request_redraw();
+    mobile_rendering_update_pending = false;
 #endif
  }
+
  native_browser_pump();
-#ifdef LADYBIRD_MOBILE_WINDOW
- if(redraw_mobile_surface)NativePaint::render(100,NativePaint::scroll_y);
-#endif
- NativePaint::frame_tick();
+
+ bool resources_pending = navigation_job || NativeHTTPS::pending() || NativeLinks::pending()
+    || NativeScripts::pending() || NativeImages::pending() || NativeResources::pending()
+    || NativeHTML::pending(*active_document);
+ // End-of-load settles queued layout immediately. Otherwise defer the
+ // host's automatic pass until the next allowed rendering opportunity.
+ if (!navigation_job && !active_document->layout_is_up_to_date()
+     && (!resources_pending || layout_frame_due(MonotonicTime::now()))) {
+    active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
+ }
+ if (NativePage::failure) {
+    show_page_error(active_document->url(), NativePage::failure);
+    return;
+ }
+ if (capture_count != previous_capture) {
+    last_layout_frame = MonotonicTime::now();
+    dirty_layout_since.clear();
+ }
+ if (https_document && !showing_error && resources_loading && !resources_pending) {
+    resources_loading = false;
+    status_text = "HTTPS page ready";
+    printf("SITE|IDLE|pending=0\n");
+    request_redraw(101);
+ }
+ if (scroll_restore.active() && !resources_pending) {
+    scroll_y = scroll_restore.resolve(scroll_y, maximum_scroll, true);
+    synchronize_upstream_viewport_scroll(scroll_y);
+    printf("HISTORY|SETTLED|scroll=%.0f|index=%d\n", scroll_y, history.index());
+    request_redraw(101);
+ }
+
+ if (address_redraw_pending) {
+    address_redraw_pending = false;
+    request_redraw();
+ }
+ if (pending_redraw_phase || presented_capture != capture_count)
+    render(pending_redraw_phase ? pending_redraw_phase : 101, scroll_y);
 }
 #ifdef LADYBIRD_DESKTOP_WINDOW
 extern "C" void native_browser_desktop_resize(){
- if(NativePaint::active_document)NativePaint::render(100,NativePaint::scroll_y);
+ if(NativePaint::active_document)NativePaint::request_redraw();
 }
 #endif
 extern "C" void native_browser_event(unsigned kind,int a,int b,int flags){
+ if (kind == 2 || kind == 4 || (kind == 3 && b))
+    NativePaint::last_input = MonotonicTime::now();
  NativePaint::input(kind,a,b,flags);
-#ifndef LADYBIRD_MOBILE_WINDOW
+#if !defined(LADYBIRD_DESKTOP_WINDOW) && !defined(LADYBIRD_MOBILE_WINDOW)
  native_browser_pump();
 #endif
 }
