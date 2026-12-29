@@ -137,6 +137,13 @@ reuse, timers and Fetch passed again. Mobile repeated the full worker suite
 after a cold restart and checked that writable pages for both worker domains
 were cleared at lock and before unlocking the restarted VM.
 
+The December 28 rerun exercised the worker suite with the larger-page renderer
+candidate in the same two disposable UTM VMs. Desktop confirmed worker message
+round trips, dynamic imports, slot reuse, timers and Fetch after a UTM stop and
+start. Mobile repeated the full worker suite after restart, checked the writable
+pages of both worker domains at lock and before unlock, and confirmed that
+persistent browser storage recovered while the session cookie was evicted.
+
 The worker-enabled profile assigns the page and each dedicated worker a separate
 TCP session and wire page behind the HTTPS broker. Each lane advances its
 own DNS, TLS and HTTP request and can be canceled independently. OS lock
