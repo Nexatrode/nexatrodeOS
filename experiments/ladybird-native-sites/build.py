@@ -916,6 +916,12 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
                      '    (void)id;\n    (void)class_names;\n    return false;')
    text=replace_body(text,'GC::Ptr<DOM::Position> Document::cursor_position() const',
                      '    return nullptr; // Native widget owns text caret rendering.')
+   # The host routes wheel and pointer input directly. Keep the upstream
+   # scroll event algorithm without the middle-button and drag auto-scroll.
+   scroll_steps=extract_upstream_function(text,'void Document::run_the_scroll_steps()')
+   auto_scroll='    if (auto navigable = this->navigable())\n        navigable->event_handler().process_auto_scroll();\n'
+   assert scroll_steps.count(auto_scroll)==1
+   text=text.replace(scroll_steps,scroll_steps.replace(auto_scroll,'',1),1)
    if 'VERIFY_NOT_REACHED();\n    return {};' in text[text.index('Optional<URL::URL> Document::encoding_parse_url('):text.index('Optional<URL::URL> Document::encoding_parse_url(')+240]:
     text=text.replace('Optional<URL::URL> Document::encoding_parse_url(StringView) const', 'Optional<URL::URL> Document::encoding_parse_url(StringView url) const', 1)
     text=replace_body(text,'Optional<URL::URL> Document::encoding_parse_url(',

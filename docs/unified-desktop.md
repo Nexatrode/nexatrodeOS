@@ -77,9 +77,16 @@ Scope and non-claims:
   desktop, and Enter activated the focused Close button on mobile.
   Mobile reserves Escape for system Back. The desktop MDN Worker article
   ran past the previously missing dialog binding, reached idle, and
-  navigated to Example.com afterward. MDN still encounters a missing
-  element `scrollTo()` method and the document script-admission limit.
+  navigated to Example.com afterward.
   These checks reused the existing VMs through UTM's headless QEMU runtime.
+- The browser exposes upstream `Element` and `Window` scrolling, scroll
+  dimensions and offsets, and `Document.scrollingElement`. Programmatic
+  scrolling dispatches upstream scroll events and refreshes the displayed
+  page using the committed layout. Both reusable UTM guests passed nested
+  element scrolling, viewport scrolling, and frame presentation checks.
+  The MDN Worker article ran past the previously missing `scrollTo()`
+  method. It still encounters a missing `CSSStyleSheet` constructor and
+  the document script-admission limit.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

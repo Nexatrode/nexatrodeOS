@@ -33,6 +33,7 @@
 #    include <LibWeb/Painting/ViewportPaintable.h>
 #    include <LibWeb/Painting/AccumulatedVisualContext.h>
 #    include "display_list_surface.h"
+#    include "native_display_list.h"
 #endif
 #include "path_gradient.h"
 #include "path_stroke_geometry.h"
@@ -492,28 +493,32 @@ void Document::run_native_layout() {
         return Web::TraversalDecision::Continue;
     });
 #ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
-    // Exercise the same upstream paintable and display-list generation path
-    // used by Ladybird after layout. The existing native-sites raster remains
-    // the presented renderer until a command player is connected.
     state.commit(*m_layout_root);
-    // Incremental navigation can ask for a layout while the replacement
-    // document has only a partial tree (or no paintable yet). The native
-    // renderer already captured its bounded fallback above; defer upstream
-    // display-list playback until a later layout pass has committed a tree.
-    if (!unsafe_paintable()) {
+    if (auto viewport = unsafe_paintable()) {
+        // Scroll frames are assigned after the paint tree is committed.
+        viewport->assign_scroll_frames();
+        viewport->assign_accumulated_visual_contexts();
+    }
+    NativeLayout::record_page_display_list(*this);
+#endif
+    printf("LAYOUT|CLEAN|up_to_date=%u\n", layout_is_up_to_date());
+    // LayoutState::commit creates paintables. Geometry-only tests stop before
+    // that boundary; no fake paint tree or GPU completion is supplied.
+}
+}
+
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+namespace NativeLayout {
+void record_page_display_list(Web::DOM::Document& document)
+{
+    if (!document.layout_is_up_to_date() || !document.unsafe_paintable()) {
         printf("LADYBIRD|DISPLAY-LIST|deferred=no-paintable\n");
         return;
     }
-    // Commit creates paintables, while scroll-frame indices are assigned in
-    // a separate viewport pass. The native profile skipped that pass, leaving
-    // overflowing elements at frame 0 so wheel routing and scrollbar painting
-    // had no scroll container to target.
-    unsafe_paintable()->assign_scroll_frames();
-    unsafe_paintable()->assign_accumulated_visual_contexts();
-    Painting::DisplayListResourceStorage display_list_resources;
     // Overlay phase owns scrollbars and other browser chrome that should be
     // captured with the page, so explicitly request it in this renderer path.
-    auto display_list = record_display_list(HTML::PaintConfig { .paint_overlay = true }, display_list_resources);
+    Painting::DisplayListResourceStorage display_list_resources;
+    auto display_list = document.record_display_list(Web::HTML::PaintConfig { .paint_overlay = true }, display_list_resources);
     if (NativePage::failure) {
         native_display_list_reset();
         native_display_list_reject();
@@ -542,8 +547,8 @@ void Document::run_native_layout() {
     bool has_translation_visual_context = false;
     bool has_affine_visual_context = false;
     bool has_unplayed_visual_context = false;
-    auto const& visual_context_tree = unsafe_paintable()->visual_context_tree();
-    auto device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel();
+    auto const& visual_context_tree = document.unsafe_paintable()->visual_context_tree();
+    auto device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
     VERIFY(device_pixels_per_css_pixel > 0 && device_pixels_per_css_pixel <= 8);
     struct NativeAffineTransform { float a, b, c, d, tx, ty, origin_x, origin_y; };
     auto affine_for_context = [&](Painting::TransformData const& transform) -> Optional<NativeAffineTransform> {
@@ -721,7 +726,7 @@ void Document::run_native_layout() {
                 has_layer = true;
             } else if (node.data.template has<Painting::ScrollData>()) {
                 auto const& scroll = node.data.template get<Painting::ScrollData>();
-                auto device_offset = unsafe_paintable()->scroll_state_snapshot().device_offset_for_index(scroll.scroll_frame_index);
+                auto device_offset = document.unsafe_paintable()->scroll_state_snapshot().device_offset_for_index(scroll.scroll_frame_index);
                 if (!isfinite(device_offset.x()) || !isfinite(device_offset.y())
                     || fabsf(device_offset.x()) > 100000.0f * device_pixels_per_css_pixel
                     || fabsf(device_offset.y()) > 100000.0f * device_pixels_per_css_pixel)
@@ -2175,9 +2180,6 @@ void Document::run_native_layout() {
     if (native_display_list_scrollbars)
         printf("LADYBIRD|DISPLAY-LIST|scrollbars=accepted|count=%u\n", native_display_list_scrollbars);
     printf("LADYBIRD|DISPLAY-LIST-PLAYER|%s|commands=%u|capacity=32768|rejected=%u\n", command_types_supported ? "queued" : "legacy-fallback", native_display_list_painted_commands, native_display_list_overflowed());
+}
+}
 #endif
-    printf("LAYOUT|CLEAN|up_to_date=%u\n", layout_is_up_to_date());
-    // LayoutState::commit creates paintables. Geometry-only tests stop before
-    // that boundary; no fake paint tree or GPU completion is supplied.
-}
-}

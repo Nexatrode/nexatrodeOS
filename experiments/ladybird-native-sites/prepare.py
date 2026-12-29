@@ -10,6 +10,7 @@ from extend import function as extract_upstream_function
 from extend import patch as patch_upstream_function
 from adapt import masked as mask_cpp
 import dialog_profile
+import scroll_profile
 BASE=ROOT/'build/ladybird-native-https';LAYOUT=ROOT/'build/ladybird-native-layout';STAGE=ROOT/'build/ladybird-native-sites'
 NATIVE_HISTORY_API_CANDIDATE=os.getenv('LADYBIRD_NATIVE_HISTORY_API_CANDIDATE','1')!='0'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -323,6 +324,8 @@ def enable_native_element_geometry_bindings():
  element=profile['interfaces']['DOM/Element']
  if 'getClientRects()' not in element:
   profile['interfaces']['DOM/Element']=element+' '+declaration
+ if NATIVE_HISTORY_API_CANDIDATE:
+  scroll_profile.add_element_bindings(profile['interfaces'], STAGE/'source/Libraries/LibWeb')
  profile['interfaces']['Geometry/DOMRectReadOnly']='readonly attribute unrestricted double x; readonly attribute unrestricted double y; readonly attribute unrestricted double width; readonly attribute unrestricted double height; readonly attribute unrestricted double top; readonly attribute unrestricted double right; readonly attribute unrestricted double bottom; readonly attribute unrestricted double left;'
  profile['interfaces']['Geometry/DOMRect']=''
  profile['interfaces']['Geometry/DOMRectList']='getter DOMRect? item(unsigned long index); readonly attribute unsigned long length; iterable<DOMRect>;'
@@ -386,6 +389,7 @@ def enable_native_history_bindings():
  if window not in interfaces:interfaces[window]=''
  declaration='[SameObject] readonly attribute History history;'
  if declaration not in interfaces[window]:interfaces[window]=interfaces[window]+' '+declaration
+ scroll_profile.add_window_bindings(interfaces, STAGE/'source/Libraries/LibWeb')
  history_idl=(STAGE/'source/Libraries/LibWeb/HTML/History.idl').read_text()
  match=re.search(r'interface\s+History\s*\{(.*?)\};',history_idl,re.S)
  assert match
@@ -653,7 +657,10 @@ def prepare_native_navigable_services():
   'bool Navigable::is_focused() const',
   'bool Navigable::has_inclusive_ancestor_with_visibility_hidden() const',
  ):
-  methods.append(extract_upstream_function(source,signature))
+  method=extract_upstream_function(source,signature)
+  if signature.startswith('GC::Ref<WebIDL::Promise> Navigable::perform_a_scroll_of_the_viewport('):
+   method=scroll_profile.adapt_viewport_scroll(method)
+  methods.append(method)
  traversable=(STAGE/'source/Libraries/LibWeb/HTML/TraversableNavigable.cpp').read_text()
  methods.append(extract_upstream_function(traversable,'GC::Ptr<DOM::Node> TraversableNavigable::currently_focused_area()'))
  target=STAGE/'profile/NativeNavigableServices.cpp'
@@ -1342,6 +1349,7 @@ default:
   window_profile=window_with_navigator(window_profile,window_source,extract_upstream_function)
  if NATIVE_HISTORY_API_CANDIDATE:
   window_profile=dialog_profile.adapt_window(window_profile,window_source,extract_upstream_function)
+  window_profile=scroll_profile.adapt_window(window_profile,window_source,extract_upstream_function)
  (STAGE/'profile/Window.cpp').write_text(window_profile)
  nav_profile.prepare_upstream_traversable()
  if NATIVE_HISTORY_API_CANDIDATE:

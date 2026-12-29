@@ -24,6 +24,9 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include "frame.h"
 #include "native_css.h"
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+#include "native_display_list.h"
+#endif
 #include "parser_bridge.h"
 #include "native_geometry.h"
 #include "../ladybird-native-layout/layout_host.h"
@@ -702,7 +705,7 @@ static void synchronize_upstream_viewport_scroll(float scroll)
  if(!navigable)return;
  auto const current=navigable->viewport_scroll_offset().y().to_float();
  if(fabsf(current-scroll)<0.5f)return;
- navigable->perform_scroll_of_viewport_scrolling_box({{},Web::CSSPixels{scroll}});
+ navigable->perform_scroll_of_viewport_scrolling_box({navigable->viewport_scroll_offset().x(),Web::CSSPixels{scroll}});
 }
 static uint64_t render(unsigned phase,float scroll){
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
@@ -744,7 +747,7 @@ static uint64_t render(unsigned phase,float scroll){
  for(auto const& hit:controls){auto element=hit.target;
   // HTTPS pages use Ladybird's scroll-frame snapshot. Packaged local pages
   // still use the browser shell scroll, just like the legacy painter.
-  auto page_y=oy+hit.y-((hit.viewport_fixed||(https_document&&upstream_display_list_used))?0:scroll);
+  auto page_y=oy+hit.y-(hit.viewport_fixed?0:scroll);
   Optional<Utf16String> text_value;
   if(auto* input=as_if<Web::HTML::HTMLInputElement>(element.ptr())){
    if(is_toggle_control(*input))paint_toggle_control(*input,hit.x,page_y,hit.w,hit.h);
@@ -806,7 +809,7 @@ static uint64_t render(unsigned phase,float scroll){
  for(auto const& hit:controls){auto element=hit.target;
   // HTTPS pages use Ladybird's scroll-frame snapshot. Packaged local pages
   // still use the browser shell scroll, just like the legacy painter.
-  auto page_y=oy+hit.y-((hit.viewport_fixed||(https_document&&upstream_display_list_used))?0:scroll);
+  auto page_y=oy+hit.y-(hit.viewport_fixed?0:scroll);
   if(auto* input=as_if<Web::HTML::HTMLInputElement>(element.ptr())){
    if(is_toggle_control(*input))paint_toggle_control(*input,ox+hit.x,page_y,hit.w,hit.h);
    else if(input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::Range)paint_range_control(*input,ox+hit.x,page_y,hit.w,hit.h);
@@ -1710,7 +1713,28 @@ extern "C" void native_browser_pump(){
   // pending indefinitely after the first completed frame.
   if(++NativePaint::restore_quiet_turns>=1){NativePaint::scroll_y=NativePaint::scroll_restore.resolve(NativePaint::scroll_y,NativePaint::maximum_scroll,true);printf("HISTORY|SETTLED|scroll=%.0f|index=%d\n",NativePaint::scroll_y,NativePaint::history.index());NativePaint::render(101,NativePaint::scroll_y);}
  }
- if(before!=NativePaint::capture_count)NativePaint::render(101,NativePaint::scroll_y);
+ bool scrolled = false;
+ auto document = NativePaint::active_document;
+ if (!document->pending_scroll_events().is_empty()) {
+  auto navigable = document->navigable();
+  auto viewport_scrolled = document->pending_scroll_events().contains_slow(
+      Web::DOM::Document::PendingScrollEvent { *document, Web::HTML::EventNames::scroll });
+  if (viewport_scrolled && NativePaint::https_document && navigable && navigable->active_document() == document.ptr()) {
+   auto position = navigable->viewport_scroll_offset().y().to_float();
+   if (fabsf(position - NativePaint::scroll_y) >= 0.5f) {
+    NativePaint::cancel_scroll_restore();
+    NativePaint::scroll_y = position;
+   }
+  }
+  Web::HTML::TemporaryExecutionContext context(document->realm(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+  document->run_the_scroll_steps();
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+  if (document.ptr() == NativePaint::active_document.ptr() && document->layout_is_up_to_date())
+   NativeLayout::record_page_display_list(*document);
+#endif
+  scrolled = true;
+ }
+ if(scrolled || before!=NativePaint::capture_count)NativePaint::render(101,NativePaint::scroll_y);
  if(trace_pump)printf("BROWSER|PUMP-END|sequence=%u|pending=%u|layout=%u\n",pump_sequence,NativeHTTPS::pending()?1u:0u,NativePaint::active_document->layout_is_up_to_date()?1u:0u);
 }
 extern "C" void native_browser_frame(){

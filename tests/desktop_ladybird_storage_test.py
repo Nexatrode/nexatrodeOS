@@ -65,13 +65,14 @@ class LadybirdStorageDesktopTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         host = (root / 'experiments/ladybird-native-sites/layout_host.cpp').read_text()
 
-        clear_stale_paintables = host.index('node.clear_paintable()')
         update_style = host.index('    update_style();', host.index('void Document::run_native_layout()'))
+        reuse_paintables = host.index('if(layout_is_up_to_date())return;', update_style)
+        clear_stale_paintables = host.index('node.clear_paintable()', update_style)
         build_tree = host.index('Layout::TreeBuilder builder;', update_style)
         clear_layout = host.index('node.reset_needs_layout_update()')
         clear_document = host.index('node.set_needs_layout_tree_update(false')
         commit_paint_tree = host.index('state.commit(*m_layout_root)')
-        self.assertLess(clear_stale_paintables, update_style)
+        self.assertLess(reuse_paintables, clear_stale_paintables)
         self.assertLess(clear_stale_paintables, build_tree)
         self.assertLess(clear_layout, commit_paint_tree)
         self.assertLess(clear_document, commit_paint_tree)

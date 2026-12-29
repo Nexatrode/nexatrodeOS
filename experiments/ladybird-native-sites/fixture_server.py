@@ -1562,6 +1562,64 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ content['/queue-scroll-api.html'] = ('text/html', b'''
+<!doctype html><title>Native scrolling APIs</title>
+<style>
+body { min-height: 1500px; }
+#box { width: 180px; height: 80px; overflow: auto; }
+#content { width: 500px; height: 340px; background-color: #204080; }
+</style>
+<div id="box"><div id="content">Scrollable content</div></div>
+<script>
+addEventListener('load', () => verifyScrolling().catch(error => {
+    __httpsCheck('queue-scroll-api-events', false, String(error));
+}));
+async function verifyScrolling() {
+    const box = document.getElementById('box');
+    const root = document.scrollingElement;
+    const initial = document.getElementById('content').getBoundingClientRect();
+    __httpsCheck('queue-scroll-api-metrics', (root === document.documentElement || root === document.body) &&
+        box.scrollWidth >= 500 && box.scrollHeight >= 340 &&
+        box.clientWidth <= 180 && box.clientHeight <= 80,
+        String([root?.nodeName, document.documentElement.nodeName, box.scrollWidth, box.scrollHeight,
+            box.clientWidth, box.clientHeight]));
+
+    let elementEvents = 0;
+    let viewportEvents = 0;
+    const elementEvent = new Promise(resolve => box.addEventListener('scroll', event => {
+        if (event.target === box) ++elementEvents;
+        resolve();
+    }, { once: true }));
+    const viewportEvent = new Promise(resolve => document.addEventListener('scroll', event => {
+        if (event.target === document) ++viewportEvents;
+        resolve();
+    }, { once: true }));
+    const result = box.scrollTo({ left: 35, top: 60 });
+    const moved = document.getElementById('content').getBoundingClientRect();
+    __httpsCheck('queue-scroll-api-element', box.scrollLeft === 35 && box.scrollTop === 60 &&
+        Math.abs(initial.left - moved.left - 35) < 1 &&
+        Math.abs(initial.top - moved.top - 60) < 1);
+    await box.scrollBy(5, 12);
+    await box.scrollTo({ top: 78 });
+    __httpsCheck('queue-scroll-api-relative', box.scrollLeft === 40 && box.scrollTop === 78);
+    await box.scroll(-50, 50000);
+    __httpsCheck('queue-scroll-api-clamped', box.scrollLeft === 0 &&
+        Math.abs(box.scrollTop - (box.scrollHeight - box.clientHeight)) <= 2);
+    const detached = document.createElement('div');
+    await detached.scrollTo({ left: Infinity, top: 100 });
+    __httpsCheck('queue-scroll-api-detached', detached.scrollLeft === 0 && detached.scrollTop === 0);
+
+    await window.scrollTo(0, 70);
+    await root.scrollTo({ top: 90 });
+    await window.scrollBy({ top: 34 });
+    __httpsCheck('queue-scroll-api-viewport', window.scrollY === 124 &&
+        window.pageYOffset === 124 && root.scrollTop === 124);
+    await Promise.all([elementEvent, viewportEvent, result]);
+    __httpsCheck('queue-scroll-api-events', elementEvents === 1 && viewportEvents === 1 &&
+        result instanceof Promise);
+}
+</script>
+''')
  content['/queue-dialog.html'] = ('text/html', b'''
 <!doctype html><title>Native HTML dialog</title>
 <button id="opener" type="button">Open dialog</button>

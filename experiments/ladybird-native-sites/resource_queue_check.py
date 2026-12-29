@@ -2,7 +2,24 @@
 """Shared desktop and mobile checks for bounded browser HTTPS scheduling."""
 
 import json
+import re
 import time
+
+
+def exercise_scroll_api(address, trace, until, marker):
+    start = len(trace())
+    address("/queue-scroll-api.html")
+    for check in ("metrics", "element", "relative", "clamped", "detached", "viewport", "events"):
+        prefix = f"|queue-scroll-api-{check}|ok="
+
+        def passed():
+            output = trace()[start:]
+            assert prefix + "0" not in output, output[-3500:]
+            return marker(prefix + "1", output)
+
+        until(passed, 45)
+    until(lambda: re.search(r"PAINT\|(?:MOBILE-)?FRAME\|[^\r\n]*\|scroll=124\b", trace()[start:]), 45)
+    print("PASS upstream element and viewport scrolling, scroll events, and presentation", flush=True)
 
 
 def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialog_keys=None, dialog_close_key="esc"):
@@ -101,6 +118,8 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialo
         dialog_keys(dialog_close_key)
         dialog_check("keyboard-close", start)
         print("PASS HTML dialogs show, close, cancel, and keep and restore keyboard focus", flush=True)
+
+    exercise_scroll_api(address, trace, until, marker)
 
     for mode in ("stop", "replace"):
         offset = checkpoint()

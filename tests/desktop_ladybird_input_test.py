@@ -14,7 +14,7 @@ from desktop_trio_lock_input import Lifecycle
 class DesktopLadybirdInputContract(unittest.TestCase):
     def test_live_check_rejects_locked_host_before_mutating_session_state(self):
         source = (ROOT / 'tools/desktop.py').read_text()
-        guard = source.index('if a.live or a.lock_cycle:')
+        guard = source.index('if a.live or a.lock_cycle or a.ladybird_resource_queue:')
         mutation = source.index("state.update(test_passed=False, validation_scope='desktop checks in progress')")
         self.assertLess(guard, mutation)
         self.assertIn('if host_locked():', source[guard:mutation])
