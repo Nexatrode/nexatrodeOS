@@ -118,10 +118,10 @@ class Contracts(unittest.TestCase):
   if str(HERE) not in sys.path:sys.path.insert(0,str(HERE))
   import grid_profile
   supported=set(grid_profile.properties().values())
-  expected={'opacity','transform','mix-blend-mode','filter','backdrop-filter'}
+  expected={'opacity','transform','mix-blend-mode','filter','backdrop-filter','mask-image'}
   self.assertTrue(expected<=supported)
   generated=(STAGE/'inline_properties.inc').read_text()
-  for name in ('Opacity','Transform','MixBlendMode','Filter','BackdropFilter'):
+  for name in ('Opacity','Transform','MixBlendMode','Filter','BackdropFilter','MaskImage'):
    self.assertIn(f'NATIVE_INLINE_PROPERTY({name},',generated)
 
  def test_svg_layout_uses_the_upstream_formatting_context(self):
@@ -146,7 +146,7 @@ class Contracts(unittest.TestCase):
   self.assertIn('LADYBIRD_SITE_DISPLAYLIST_CONTEXT_ONLY',exercise)
   self.assertIn('opacity-contexts=accepted',exercise)
   self.assertIn('half_opacity_red',exercise)
-  self.assertIn('EFFECT_PROPERTIES = "opacity transform mix-blend-mode".split()', (HERE/'flex_profile.py').read_text())
+  self.assertTrue({'opacity','transform','mix-blend-mode'}<=set(flex_profile.EFFECT_PROPERTIES))
   self.assertIn('EFFECT_PROPERTIES = "opacity transform mix-blend-mode filter backdrop-filter".split()', (HERE/'inline_style_profile.py').read_text())
   self.assertEqual(flex_profile._supported_properties()['Filter'], 'filter')
   self.assertEqual(flex_profile._supported_properties()['MixBlendMode'], 'mix-blend-mode')

@@ -252,6 +252,14 @@ def main():
    # The native raster retains its own command buffer. Keep a single upstream
    # recording instead of duplicating command bytes per paintable and phase.
    source.write_text(text[:begin]+'    paintable.paint(context, phase);\n\n'+text[end:])
+  if name=='NativeDisplayListRecorder':
+   text=source.read_text()
+   mask_layer='        add_clip_rect(mask.rect);\n        save_layer();'
+   assert text.count(mask_layer)==1
+   source=STAGE/'profile/NativeDisplayListRecorder.cpp'
+   # The native player must isolate mask content even at full opacity.
+   source.write_text(text.replace(mask_layer,'''        add_clip_rect(mask.rect);
+        apply_effects(1.0f, Gfx::CompositingAndBlendingOperator::SourceOver);''',1))
   if name=='NativeCSSImportRule':
    adapted=STAGE/'profile/NativeCSSImportRule.cpp'
    adapted.write_text(adapt_css_import_depth(source.read_text()))
@@ -1135,6 +1143,14 @@ bool reserve_external_source(Web::DOM::Document const& document, size_t size)
   printf("CSP|BLOCK|destination=image\\n");return;
  }
 ''')
+  image_request='req.set_url(m_url);req.set_page(m_page);'
+  assert image_text.count(image_request)==1
+  image_text=image_text.replace(image_request,image_request+'req.set_destination(Fetch::Infrastructure::Request::Destination::Image);',1)
+  # CSS images arrive after the parser has already submitted ordinary photos.
+  # Leave headroom for those styles within the existing loader request bound.
+  image_limit='NativeImages::outstanding>=16 || ResourceLoader::the().pending_loads()>=32'
+  assert image_text.count(image_limit)==1
+  image_text=image_text.replace(image_limit,'NativeImages::outstanding>=24 || ResourceLoader::the().pending_loads()>=32',1)
   image_source=STAGE/'profile/NativeImagesCSP.cpp';image_source.write_text(image_text)
  svg_image_sources=[]
  if SVG_IMAGES_ENABLED:
@@ -1309,8 +1325,8 @@ static void audit_when_drained(){
 void audit(JS::VM& vm){audit_vm=&vm;audit_wait_turns=0;audit_when_drained();}''')
  resource_profile=STAGE/'profile/NativeResourcesAuditDrain.cpp';resource_profile.write_text(resources_text)
  # The shared CSS prerequisite deliberately disables URL image values. The
- # integrated browser profile admits only bounded background-image/repeat
- # declarations, so restore just upstream parse_image_value while preserving
+ # integrated browser profile admits bounded background and mask images.
+ # Restore upstream parse_image_value while preserving
  # the prerequisite's other parser bounds and unsupported-shape stub.
  image_value_source=STAGE/'profile/NativeCSSImageValueParsing.cpp'
  upstream_values=(STAGE/'source/Libraries/LibWeb/CSS/Parser/ValueParsing.cpp').read_text()
@@ -1333,6 +1349,10 @@ void audit(JS::VM& vm){audit_vm=&vm;audit_wait_turns=0;audit_when_drained();}'''
  upstream_image_style=(STAGE/'source/Libraries/LibWeb/CSS/StyleValues/ImageStyleValue.cpp').read_text()
  from image_observer_profile import adapt_image_observer_dispatch
  upstream_image_style=adapt_image_observer_dispatch(upstream_image_style)
+ image_ready='                auto image_data = self.m_resource_request->image_data();'
+ assert upstream_image_style.count(image_ready)==1
+ upstream_image_style=upstream_image_style.replace(image_ready,'''                NativePaint::css_image_ready(*self.m_document);
+'''+image_ready,1)
  native_image_style=(LAYOUT/'profile/NativeImageStyleValue.cpp').read_text()
  image_loader_signature='void ImageStyleValue::load_any_resources(DOM::Document& document)'
  image_data_signature='GC::Ptr<HTML::DecodedImageData> ImageStyleValue::image_data() const'
@@ -1340,7 +1360,7 @@ void audit(JS::VM& vm){audit_vm=&vm;audit_wait_turns=0;audit_when_drained();}'''
  # Keep the layout-only profile's no-resource assertion out of the integrated
  # browser, where an image request is valid and supplies decoded image data.
  image_style_source.write_text(
-  native_image_style
+  '#include <LibWeb/Forward.h>\nnamespace NativePaint { void css_image_ready(Web::DOM::Document&); }\n'+native_image_style
    .replace(extract_upstream_function(native_image_style,image_loader_signature),extract_upstream_function(upstream_image_style,image_loader_signature),1)
    .replace(extract_upstream_function(native_image_style,image_data_signature),extract_upstream_function(upstream_image_style,image_data_signature),1)
  )
@@ -1673,6 +1693,14 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
   adapted=extract_upstream_function(stylesheet_text,signature)
   original=extract_upstream_function(upstream_stylesheet,signature)
   stylesheet_text=stylesheet_text.replace(adapted,original,1)
+ pending_images='    auto pending = move(m_pending_image_values);'
+ assert stylesheet_text.count(pending_images)==1
+ # Layout starts loads for images in computed backgrounds and masks. The
+ # bounded public profile cannot preload every icon variant declared by a sheet.
+ stylesheet_text=stylesheet_text.replace(pending_images,pending_images+'''
+    if (document.url().scheme() == "https"sv)
+        return;
+''',1)
  if NATIVE_HISTORY_API_ENABLED:
   stylesheet_text=constructed_stylesheet_profile.adapt_stylesheet(stylesheet_text)
  stylesheet_source.write_text(stylesheet_text)

@@ -12,6 +12,7 @@ void native_display_list_reject(void);
 struct native_display_list_rounded_rect { float rect[4]; float radii[8]; };
 int native_display_list_save(void);
 int native_display_list_save_layer(float opacity);
+int native_display_list_save_mask_layer(int alpha_mask);
 int native_display_list_save_effect_layer(float opacity, uint32_t compositing_operator);
 int native_display_list_save_color_filter_layer(float opacity, uint32_t compositing_operator, float const matrix[20]);
 int native_display_list_save_filter_chain_layer(float opacity, uint32_t compositing_operator);

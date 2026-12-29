@@ -49,6 +49,7 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 #include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/CSS/ComputedProperties.h>
+#include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/StyleSheetList.h>
 #include <LibJS/Runtime/NativeFunction.h>
@@ -97,12 +98,13 @@ namespace NativeWindow { bool has_pending_animation_frame_callbacks(); bool cons
 extern "C" {
 void paint_clip(int,int,int,int);void paint_rect(float,float,float,float,uint32_t);
 void paint_glyph(float,float,float,unsigned,uint32_t,unsigned,uint8_t const*,uint32_t);void paint_begin();unsigned paint_end();uint64_t paint_hash();
+void paint_alpha_mask(float,float,float,float,uint32_t,uint32_t const*,unsigned,unsigned);
 unsigned paint_present();
 int paint_reject_invalid();
 void native_browser_pump(void);
 }
 namespace NativePaint {
-struct Command {unsigned kind;float x,y,w,h;uint32_t color,id;unsigned weight{400};bool viewport_fixed{};uint8_t const* font_data{};uint32_t font_data_size{};};
+struct Command {unsigned kind;float x,y,w,h;uint32_t color,id;unsigned weight{400};bool viewport_fixed{};uint8_t const* font_data{};uint32_t font_data_size{};RefPtr<Web::CSS::ImageStyleValue const> mask;};
 static unsigned raster_font_style(Gfx::Font const& font)
 {
  return NativeDocument::raster_font_id(font.typeface());
@@ -142,6 +144,12 @@ static void run_link_regressions(Web::DOM::Document&);
 static void setup_link_checks(Web::DOM::Document&);static void run_link_checks(Web::DOM::Document&);
 static void setup_forms(Web::DOM::Document&);static void retire_form_focus();static bool form_key(unsigned,int,int);static void click_control(Web::DOM::Element&);static void press_control(Web::DOM::Element&);static void release_control(Web::DOM::Element*);
 static GC::Root<Web::DOM::Document> active_document;
+static GC::Weak<Web::DOM::Document> css_image_repaint_document;
+void css_image_ready(Web::DOM::Document& document)
+{
+ if (active_document.ptr()==&document)
+  css_image_repaint_document=GC::Weak<Web::DOM::Document>(document);
+}
 static GC::Root<Web::DOM::Element> mouse_down_target;
 static GC::Root<Web::DOM::Element> pointer_capture_target;
 static GC::Root<Web::DOM::Element> pending_pointer_capture_target;
@@ -466,6 +474,28 @@ static void setup_image_checks(Web::DOM::Document&);
 static uint32_t color(Gfx::Color c){return uint32_t(c.alpha())<<24|uint32_t(c.red())<<16|uint32_t(c.green())<<8|c.blue();}
 static bool capturing_viewport_fixed;
 static void rect(float x,float y,float w,float h,uint32_t c){if((c>>24) && w>0 && h>0){if(commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return;}commands.append({false,x,y,w,h,c,0,400,capturing_viewport_fixed});}}
+static void paint_fallback(float origin_x,float origin_y,float scroll)
+{
+ for (auto const& command : commands) {
+  auto x=origin_x+command.x;
+  auto y=origin_y+command.y-(command.viewport_fixed?0:scroll);
+  if (command.mask) {
+   if (command.w<=0 || command.h<=0 || !(command.color>>24))
+    continue;
+   Web::DevicePixelRect destination{0,0,Web::DevicePixels{static_cast<int>(command.w*PAINT_SCALE)},Web::DevicePixels{static_cast<int>(command.h*PAINT_SCALE)}};
+   if (auto frame=command.mask->current_frame(destination); frame.has_value()) {
+    auto const& bitmap=frame->bitmap();
+    paint_alpha_mask(x,y,command.w,command.h,command.color,bitmap.begin(),bitmap.width(),bitmap.height());
+   }
+  } else if (command.kind==1) {
+   paint_glyph(x,y,command.w,command.id,command.color,command.weight,command.font_data,command.font_data_size);
+  } else if (command.kind==2) {
+   NativeResources::paint_image(command.id,x,y,command.w,command.h);
+  } else {
+   paint_rect(x,y,command.w,command.h,command.color);
+  }
+ }
+}
 template<class Callback> static void boxes_in_paint_order(Web::Layout::Viewport const& viewport,Callback callback){
  Vector<Web::Layout::Node const*> pending;pending.append(&viewport);
  while(!pending.is_empty()){
@@ -527,7 +557,16 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
   if(id=="child"sv)printf("INLINE|CHILD|color=%08x\n",color(style.color()));
   }
   if(auto* element=as_if<Web::DOM::Element>(box.dom_node());element&&pointer_hits.size()<512&&bw>0&&bh>0)pointer_hits.append({bx,by,bw,bh,const_cast<Web::DOM::Element*>(element),false,capturing_viewport_fixed});
-  rect(bx,by,bw,bh,color(style.background_color()));
+  if(style.opacity()==0)
+   return Web::TraversalDecision::Continue;
+  if(auto mask=style.mask_image();mask && mask->is_image()){
+   if(commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}
+   Command masked{3,x-used.padding_left.to_float(),y-used.padding_top.to_float(),used.padding_box_width().to_float(),used.padding_box_height().to_float(),color(style.background_color()),0,400,capturing_viewport_fixed};
+   masked.mask=&mask->as_image();
+   commands.append(move(masked));
+  }else{
+   rect(bx,by,bw,bh,color(style.background_color()));
+  }
   rect(bx,by,bw,t,color(style.border_top().color));rect(bx,by+bh-b,bw,b,color(style.border_bottom().color));
   rect(bx,by,l,bh,color(style.border_left().color));rect(bx+bw-r,by,r,bh,color(style.border_right().color));
   if(auto* element=as_if<Web::DOM::Element>(box.dom_node());element && active_document && active_document->active_element()==element && (is<Web::HTML::HTMLInputElement>(*element)||is<Web::HTML::HTMLSelectElement>(*element)||is<Web::HTML::HTMLTextAreaElement>(*element)||is<Web::HTML::HTMLButtonElement>(*element))){
@@ -774,7 +813,7 @@ static uint64_t render(unsigned phase,float scroll){
   // commands. Restore the page surface before replaying the complete legacy
   // frame so no partial pixels leak through the fallback.
   paint_rect(0,oy,360,content_height(),0xfff7f9fd);
-  for(auto const& c:commands){auto page_y=oy+c.y-(c.viewport_fixed?0:scroll);if(c.kind==1)paint_glyph(c.x,page_y,c.w,c.id,c.color,c.weight,c.font_data,c.font_data_size);else if(c.kind==2)NativeResources::paint_image(c.id,c.x,page_y,c.w,c.h);else paint_rect(c.x,page_y,c.w,c.h,c.color);}
+  paint_fallback(0,oy,scroll);
  }
  // The display-list player restores its own clip stack before returning.
  // Keep native control text and focus decoration inside the page viewport.
@@ -785,6 +824,7 @@ static uint64_t render(unsigned phase,float scroll){
   auto page_y=oy+hit.y-(hit.viewport_fixed?0:scroll);
   Optional<Utf16String> text_value;
   if(auto* input=as_if<Web::HTML::HTMLInputElement>(element.ptr())){
+   if(auto style=input->computed_properties(); style && style->opacity()==0)continue;
    if(is_toggle_control(*input))paint_toggle_control(*input,hit.x,page_y,hit.w,hit.h);
    else if(input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::Range)paint_range_control(*input,hit.x,page_y,hit.w,hit.h);
    else if(input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::Password){auto masked=password_mask(input->value());text_value=Utf16String::from_utf8(StringView{masked.characters(),masked.length()});}
@@ -837,7 +877,7 @@ static uint64_t render(unsigned phase,float scroll){
   // Keep fallback transactional if the bounded upstream raster aborts after
   // partially drawing this viewport.
   paint_rect(ox,oy,viewport_width,346,0xfff7f9fd);
-  for(auto const& c:commands){auto page_y=oy+c.y-(c.viewport_fixed?0:scroll);if(c.kind==1)paint_glyph(ox+c.x,page_y,c.w,c.id,c.color,c.weight,c.font_data,c.font_data_size);else if(c.kind==2)NativeResources::paint_image(c.id,ox+c.x,page_y,c.w,c.h);else paint_rect(ox+c.x,page_y,c.w,c.h,c.color);}
+  paint_fallback(ox,oy,scroll);
  }
  // The display-list player restores its own clip stack before returning.
  // Keep native control text and focus decoration inside the page viewport.
@@ -847,6 +887,7 @@ static uint64_t render(unsigned phase,float scroll){
   // still use the browser shell scroll, just like the legacy painter.
   auto page_y=oy+hit.y-(hit.viewport_fixed?0:scroll);
   if(auto* input=as_if<Web::HTML::HTMLInputElement>(element.ptr())){
+   if(auto style=input->computed_properties(); style && style->opacity()==0)continue;
    if(is_toggle_control(*input))paint_toggle_control(*input,ox+hit.x,page_y,hit.w,hit.h);
    else if(input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::Range)paint_range_control(*input,ox+hit.x,page_y,hit.w,hit.h);
    else if(input->type_state()==Web::HTML::HTMLInputElement::TypeAttributeState::Password){auto masked=password_mask(input->value());text(ox+hit.x+8,page_y+22,15,StringView{masked.characters(),masked.length()},0xff23374f);}
@@ -1785,6 +1826,14 @@ extern "C" void native_browser_frame(){
  if (capture_count != previous_capture) {
     last_layout_frame = MonotonicTime::now();
     dirty_layout_since.clear();
+ }
+ if (css_image_repaint_document.ptr()==active_document.ptr() && active_document->layout_is_up_to_date()) {
+    css_image_repaint_document=nullptr;
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+    if (capture_count==previous_capture)
+        NativeLayout::record_page_display_list(*active_document);
+#endif
+    request_redraw(101);
  }
  if (https_document && !showing_error && resources_loading && !resources_pending) {
     resources_loading = false;

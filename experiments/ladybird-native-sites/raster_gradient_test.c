@@ -329,6 +329,24 @@ int main(void)
     CHECK(pixel(frame, 35, 15) == 0xff000000u);
     CHECK(pixel(frame, 45, 15) == 0xff0000ffu);
 
+    // SVG icon alpha multiplies the foreground without affecting the page below it.
+    native_display_list_reset();
+    CHECK(native_display_list_add_rect(0, 0, 80, 80, 0xff000000u));
+    CHECK(native_display_list_save());
+    CHECK(native_display_list_add_clip_rect(10, 10, 30, 30));
+    CHECK(native_display_list_save_mask_layer(0));
+    CHECK(native_display_list_add_rect(10, 10, 30, 30, 0xffff0000u));
+    CHECK(native_display_list_save_mask_layer(1));
+    CHECK(native_display_list_add_rect(12, 12, 6, 6, 0xff00ff00u));
+    CHECK(native_display_list_add_rect(22, 12, 6, 6, 0x80000000u));
+    CHECK(native_display_list_restore());
+    CHECK(native_display_list_restore());
+    CHECK(native_display_list_restore());
+    CHECK(native_display_list_render(0, 0, 0, 800, 500));
+    CHECK(pixel(frame, 14, 14) == 0xffff0000u);
+    CHECK(pixel(frame, 24, 14) == 0xff800000u);
+    CHECK(pixel(frame, 34, 14) == 0xff000000u);
+
     // The upstream player emits this command for CSS rounded backgrounds.
     // Verify that corner pixels are clipped while the center and straight
     // edges remain filled by the same flat-page candidate raster.

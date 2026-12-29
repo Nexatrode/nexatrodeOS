@@ -17,7 +17,7 @@ FLEX_PROPERTIES = "flex-direction flex-wrap flex-grow flex-shrink flex-basis ali
 # These properties flow through the native layout/style and embedded font paths.
 TYPOGRAPHY_PROPERTIES = "line-height text-align font-weight font-style".split()
 IMAGE_PROPERTIES = "background-image background-repeat".split()
-EFFECT_PROPERTIES = "opacity transform mix-blend-mode".split()
+EFFECT_PROPERTIES = "opacity transform mix-blend-mode mask-image".split()
 BORDER_PROPERTIES = "border-width border-style border-color border-image border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-top-color border-right-color border-bottom-color border-left-color border-image-source border-image-slice border-image-width border-image-outset border-image-repeat box-shadow".split()
 if str(INLINE_DIR) not in sys.path:
     sys.path.append(str(INLINE_DIR))

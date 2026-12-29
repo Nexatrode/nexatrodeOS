@@ -2042,6 +2042,21 @@ window.addEventListener('load', () => {
  content['/inline-stylesheets-quota.html']=('text/html',b'<!doctype html><title>Stylesheet quota</title>'
   + (b'<style>'+style_padding+b'</style>')*7
   + b"<script>__httpsCheck('stylesheet-after-quota', false)</script>")
+ content['/icon-mask.svg']=('image/svg+xml',b'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><title>Fixture icon</title><g fill="#000"><path d="M3 3H17V7H7V17H3Z"/></g></svg>')
+ unused_masks=b''.join(f'.unused-{i} {{ mask-image: url(/icon-mask.svg?unused={i}); }}\n'.encode() for i in range(20))
+ content['/icon-masks.css']=('text/css',unused_masks+b'''
+body { margin: 16px; background-color: #fff; }
+.icon { display: block; width: 32px; height: 32px; margin: 8px; background-color: #b020d0; }
+#remote { mask-image: url(/icon-mask.svg); }
+#inline { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath fill='%23000' d='M3 3H17V7H7V17H3Z'/%3E%3C/svg%3E"); }
+#broken { mask-image: url(/missing-icon-mask.svg); }
+''')
+ content['/icon-masks.html']=('text/html',b'''<!doctype html><title>SVG icon masks</title><link rel="stylesheet" href="/icon-masks.css">
+<div class="icon" id="remote"></div><div class="icon" id="inline"></div><div class="icon" id="broken"></div>
+<script>addEventListener('load',()=>{for(const id of ['remote','inline','broken']){
+const el=document.getElementById(id), r=el.getBoundingClientRect();
+__httpsCheck('icon-mask-'+id,getComputedStyle(el).getPropertyValue('mask-image').includes('url('),r.left+','+r.top+','+r.width+','+r.height);
+}});</script>''')
  def linked_css(size, rule):
   return ('text/css', b'/*'+b'x'*(size-len(rule)-4)+b'*/'+rule)
  content['/queue-linked-css-at-limit.css']=linked_css(512*1024,b'.unused { color: red; }'*1800+b'#target { width: 137px; }')

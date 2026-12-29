@@ -278,6 +278,28 @@ int native_display_list_add_filter_color_matrix(float const matrix[20]){if(!matr
 int native_display_list_add_filter_blur(float radius_x,float radius_y){if(!native_display_list_filter_chain_count||!isfinite(radius_x)||!isfinite(radius_y)||radius_x<0||radius_y<0||radius_x>32||radius_y>32){native_display_list_rejected=1;return 0;}struct native_display_list_filter_chain* chain=&native_display_list_filter_chains[native_display_list_filter_chain_count-1];if(chain->count>=16){native_display_list_rejected=1;return 0;}struct native_display_list_filter_step* step=&chain->steps[chain->count++];step->kind=2;step->radius_x=radius_x;step->radius_y=radius_y;return 1;}
 int native_display_list_add_filter_drop_shadow(float radius_x,float radius_y,float offset_x,float offset_y,uint32_t argb){if(!native_display_list_filter_chain_count||!isfinite(radius_x)||!isfinite(radius_y)||!isfinite(offset_x)||!isfinite(offset_y)||radius_x<0||radius_y<0||radius_x>32||radius_y>32||fabsf(offset_x)>10000||fabsf(offset_y)>10000){native_display_list_rejected=1;return 0;}struct native_display_list_filter_chain* chain=&native_display_list_filter_chains[native_display_list_filter_chain_count-1];if(chain->count>=16){native_display_list_rejected=1;return 0;}struct native_display_list_filter_step* step=&chain->steps[chain->count++];step->kind=3;step->radius_x=radius_x;step->radius_y=radius_y;step->offset_x=offset_x;step->offset_y=offset_y;step->color=argb;return 1;}
 int native_display_list_save_layer(float opacity){return native_display_list_save_effect_layer(opacity,1);}
+// An isolated content layer and its alpha mask share the existing layer budget.
+// These internal tags are separate from the supported CSS blend modes.
+enum { MASK_CONTENT_LAYER = 13, MASK_ALPHA_LAYER = 14 };
+int native_display_list_save_mask_layer(int alpha_mask)
+{
+ size_t count = (size_t)PAINT_WIDTH * PAINT_HEIGHT;
+ if (native_display_list_size >= NATIVE_DISPLAY_LIST_CAPACITY
+     || native_display_list_scope_depth >= NATIVE_DISPLAY_LIST_SCOPE_CAPACITY
+     || count > NATIVE_DISPLAY_LIST_LAYER_PIXEL_BUDGET
+     || native_display_list_layer_pixels_reserved > NATIVE_DISPLAY_LIST_LAYER_PIXEL_BUDGET - count) {
+  native_display_list_rejected = 1;
+  return 0;
+ }
+ native_display_list_ops[native_display_list_size++] = (struct native_display_list_op) {
+  .kind = NATIVE_DISPLAY_LIST_SAVE_LAYER,
+  .radius8 = 1,
+  .weight = alpha_mask ? MASK_ALPHA_LAYER : MASK_CONTENT_LAYER,
+ };
+ native_display_list_scope_layer_pixels[native_display_list_scope_depth++] = count;
+ native_display_list_layer_pixels_reserved += count;
+ return 1;
+}
 int native_display_list_save_transform(float a,float b,float c,float d,float tx,float ty,float origin_x,float origin_y){float determinant=a*d-b*c;if(native_display_list_size>=NATIVE_DISPLAY_LIST_CAPACITY||native_display_list_scope_depth>=NATIVE_DISPLAY_LIST_SCOPE_CAPACITY||native_display_list_transform_count>=NATIVE_DISPLAY_LIST_TRANSFORM_CAPACITY||!isfinite(a)||!isfinite(b)||!isfinite(c)||!isfinite(d)||!isfinite(tx)||!isfinite(ty)||!isfinite(origin_x)||!isfinite(origin_y)||fabsf(a)>1024||fabsf(b)>1024||fabsf(c)>1024||fabsf(d)>1024||fabsf(tx)>100000||fabsf(ty)>100000||fabsf(origin_x)>100000||fabsf(origin_y)>100000||!isfinite(determinant)||fabsf(determinant)<0.000001f){native_display_list_rejected=1;return 0;}size_t pixels=(size_t)PAINT_WIDTH*(size_t)PAINT_HEIGHT;if(pixels>NATIVE_DISPLAY_LIST_LAYER_PIXEL_BUDGET||native_display_list_layer_pixels_reserved>NATIVE_DISPLAY_LIST_LAYER_PIXEL_BUDGET-pixels){native_display_list_rejected=1;return 0;}uint32_t id=native_display_list_transform_count++;native_display_list_transforms[id]=(struct native_display_list_transform){a,b,c,d,tx,ty,origin_x,origin_y};native_display_list_ops[native_display_list_size++]=(struct native_display_list_op){.kind=NATIVE_DISPLAY_LIST_SAVE_TRANSFORM,.id=id};native_display_list_scope_layer_pixels[native_display_list_scope_depth++]=pixels;native_display_list_layer_pixels_reserved+=pixels;return 1;}
 int native_display_list_save_blur_layer(float x,float y,float width,float height,float radius){if(native_display_list_size>=NATIVE_DISPLAY_LIST_CAPACITY||native_display_list_scope_depth>=NATIVE_DISPLAY_LIST_SCOPE_CAPACITY||native_display_list_blur_count>=NATIVE_DISPLAY_LIST_BLUR_CAPACITY||!isfinite(x)||!isfinite(y)||!isfinite(width)||!isfinite(height)||!isfinite(radius)||width<=0||height<=0||radius<0||radius>64||fabsf(x)>100000||fabsf(y)>100000||width>100000||height>100000){native_display_list_rejected=1;return 0;}size_t pixels=(size_t)PAINT_WIDTH*(size_t)PAINT_HEIGHT;if(pixels>NATIVE_DISPLAY_LIST_LAYER_PIXEL_BUDGET||native_display_list_layer_pixels_reserved>NATIVE_DISPLAY_LIST_LAYER_PIXEL_BUDGET-pixels){native_display_list_rejected=1;return 0;}uint32_t id=native_display_list_blur_count++;native_display_list_blurs[id]=(struct native_display_list_blur){x,y,width,height,radius};native_display_list_ops[native_display_list_size++]=(struct native_display_list_op){.kind=NATIVE_DISPLAY_LIST_SAVE_BLUR_LAYER,.id=id};native_display_list_scope_layer_pixels[native_display_list_scope_depth++]=pixels;native_display_list_layer_pixels_reserved+=pixels;return 1;}
 int native_display_list_restore(void){if(native_display_list_size>=NATIVE_DISPLAY_LIST_CAPACITY||!native_display_list_scope_depth){native_display_list_rejected=1;return 0;}native_display_list_ops[native_display_list_size++]=(struct native_display_list_op){.kind=NATIVE_DISPLAY_LIST_RESTORE};native_display_list_layer_pixels_reserved-=native_display_list_scope_layer_pixels[--native_display_list_scope_depth];native_display_list_scope_layer_pixels[native_display_list_scope_depth]=0;return 1;}
@@ -568,6 +590,12 @@ int native_display_list_render(float origin_x,float origin_y,float scroll_y,floa
  for(uint32_t i=0;i<native_display_list_size;++i){const struct native_display_list_op* op=&native_display_list_ops[i];float x=origin_x+op->x,y=origin_y+op->y-scroll_y;
   if(op->kind==NATIVE_DISPLAY_LIST_SAVE||op->kind==NATIVE_DISPLAY_LIST_SAVE_LAYER||op->kind==NATIVE_DISPLAY_LIST_SAVE_TRANSFORM||op->kind==NATIVE_DISPLAY_LIST_SAVE_BLUR_LAYER||op->kind==NATIVE_DISPLAY_LIST_SAVE_COLOR_FILTER_LAYER||op->kind==NATIVE_DISPLAY_LIST_SAVE_FILTER_CHAIN_LAYER){
    if(clip_depth>=NATIVE_DISPLAY_LIST_SCOPE_CAPACITY)NATIVE_DISPLAY_LIST_ABORT();
+   if(op->kind==NATIVE_DISPLAY_LIST_SAVE_LAYER && op->weight==MASK_ALPHA_LAYER){
+    // DestinationIn is also used for other upstream effects. Only apply it
+    // when this player owns the matching isolated mask content layer.
+    if(!clip_depth || clip_stack[clip_depth-1].compositing_operator!=MASK_CONTENT_LAYER)
+     NATIVE_DISPLAY_LIST_ABORT();
+   }
    struct native_display_list_render_scope* scope=&clip_stack[clip_depth++];
    bool is_effect=op->kind==NATIVE_DISPLAY_LIST_SAVE_LAYER||op->kind==NATIVE_DISPLAY_LIST_SAVE_COLOR_FILTER_LAYER||op->kind==NATIVE_DISPLAY_LIST_SAVE_FILTER_CHAIN_LAYER;
    *scope=(struct native_display_list_render_scope){.clip={left,top,right,bottom,translate_x,translate_y,native_display_list_rounded_clip_count},.parent_pixels=native_display_list_active_pixels,.opacity=is_effect?op->radius8:1.0f,.transform_id=op->id,.blur_id=op->id,.filter_id=op->id,.filter_chain_id=op->id,.compositing_operator=is_effect?op->weight:1,.is_transform=op->kind==NATIVE_DISPLAY_LIST_SAVE_TRANSFORM,.is_blur=op->kind==NATIVE_DISPLAY_LIST_SAVE_BLUR_LAYER,.is_filter=op->kind==NATIVE_DISPLAY_LIST_SAVE_COLOR_FILTER_LAYER,.is_filter_chain=op->kind==NATIVE_DISPLAY_LIST_SAVE_FILTER_CHAIN_LAYER};
@@ -580,7 +608,22 @@ int native_display_list_render(float origin_x,float origin_y,float scroll_y,floa
    if(!clip_depth)NATIVE_DISPLAY_LIST_ABORT();struct native_display_list_render_scope saved=clip_stack[clip_depth-1];native_display_list_restore_clip(saved.clip);translate_x=saved.clip.translate_x;translate_y=saved.clip.translate_y;native_display_list_rounded_clip_count=saved.clip.rounded_clip_count;
    if(saved.layer_pixels){
     native_display_list_active_pixels=saved.parent_pixels;size_t pixel_count=(size_t)PAINT_WIDTH*(size_t)PAINT_HEIGHT;
-    if(saved.is_transform){
+    if(saved.compositing_operator==MASK_CONTENT_LAYER || saved.compositing_operator==MASK_ALPHA_LAYER){
+     uint32_t* parent=pixels();
+     int x0=left>0?left:0, y0=top>0?top:0;
+     int x1=right<(int)PAINT_WIDTH?right:(int)PAINT_WIDTH;
+     int y1=bottom<(int)PAINT_HEIGHT?bottom:(int)PAINT_HEIGHT;
+     for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){
+      size_t index=(size_t)y*PAINT_WIDTH+x;
+      uint32_t source=saved.layer_pixels[index];
+      if(saved.compositing_operator==MASK_ALPHA_LAYER){
+       unsigned alpha=((parent[index]>>24)*(source>>24)+127u)/255u;
+       parent[index]=alpha?(parent[index]&0xffffffu)|(alpha<<24):0;
+      }else if(source>>24){
+       parent[index]=native_display_list_source_over(parent[index],source,255);
+      }
+     }
+    }else if(saved.is_transform){
      if(saved.transform_id>=native_display_list_transform_count)NATIVE_DISPLAY_LIST_ABORT();struct native_display_list_transform const* transform=&native_display_list_transforms[saved.transform_id];
      float pivot_x=(origin_x+saved.clip.translate_x+transform->origin_x)*PAINT_SCALE;float pivot_y=(origin_y+saved.clip.translate_y+transform->origin_y-scroll_y)*PAINT_SCALE;
      native_display_list_composite_transform(saved.layer_pixels,transform,pivot_x,pivot_y);
@@ -811,6 +854,21 @@ void paint_rgba(float x,float y,float w,float h,uint32_t const* image,unsigned i
   float u=((px+.5f)/PAINT_SCALE-x)/w,v=((py+.5f)/PAINT_SCALE-y)/h;
   int ix=u<=0?0:u>=1?(int)iw-1:(int)(u*iw),iy=v<=0?0:v>=1?(int)ih-1:(int)(v*ih);
   blend(px,py,image[(size_t)iy*iw+ix],255);
+ }
+}
+void paint_alpha_mask(float x,float y,float w,float h,uint32_t color,uint32_t const* image,unsigned iw,unsigned ih)
+{
+ if (!image || !iw || !ih || iw>512 || ih>512 || (size_t)iw*ih>65536
+     || !isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h)
+     || fabsf(x)>100000 || fabsf(y)>100000 || w<=0 || h<=0 || w>100000 || h>100000)
+  return;
+ int x0=fmaxf(left,floorf(x*PAINT_SCALE)), y0=fmaxf(top,floorf(y*PAINT_SCALE));
+ int x1=fminf(right,ceilf((x+w)*PAINT_SCALE)), y1=fminf(bottom,ceilf((y+h)*PAINT_SCALE));
+ for (int py=y0;py<y1;++py) for (int px=x0;px<x1;++px) {
+  float u=((px+.5f)/PAINT_SCALE-x)/w, v=((py+.5f)/PAINT_SCALE-y)/h;
+  unsigned ix=u<=0?0:u>=1?iw-1:(unsigned)(u*iw);
+  unsigned iy=v<=0?0:v>=1?ih-1:(unsigned)(v*ih);
+  blend(px,py,color,image[(size_t)iy*iw+ix]>>24);
  }
 }
 void paint_rgba_repeated(float x,float y,float w,float h,uint32_t const* image,unsigned iw,unsigned ih,unsigned repeat_x,unsigned repeat_y){

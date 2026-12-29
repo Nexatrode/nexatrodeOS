@@ -199,6 +199,14 @@ static GC::Ptr<HTML::DecodedImageData> decode_svg(JS::Realm& realm,ReadonlyBytes
     StringView text(reinterpret_cast<char const*>(bytes.data()),bytes.size());
     for(auto forbidden:{"<!DOCTYPE"sv,"<!ENTITY"sv,"<script"sv,"onload"sv,"onclick"sv,"onerror"sv})if(text.find(forbidden).has_value()){printf("IMAGE|ERROR|svg-active-or-external\n");return fail();}
     size_t prefix=0;while(prefix<text.length()&&(text[prefix]==' '||text[prefix]==9||text[prefix]==13||text[prefix]==10))++prefix;
+    if (text.substring_view(prefix).starts_with("<?xml "sv)) {
+        auto end = text.find("?>"sv, prefix);
+        if (!end.has_value() || end.value() - prefix > 128)
+            return fail();
+        prefix = end.value() + 2;
+        while (prefix < text.length() && (text[prefix] == ' ' || text[prefix] == 9 || text[prefix] == 13 || text[prefix] == 10))
+            ++prefix;
+    }
     auto root_start=text.find("<svg"sv);if(!root_start.has_value()||root_start.value()!=prefix||!svg_tag_boundary(text,root_start.value()+4))return fail();
     auto root_end=text.find('>',root_start.value());if(!root_end.has_value())return fail();
     auto root=text.substring_view(root_start.value(),root_end.value()-root_start.value()+1);
@@ -269,6 +277,16 @@ static GC::Ptr<HTML::DecodedImageData> decode_svg(JS::Realm& realm,ReadonlyBytes
         auto tag_end=text.find('>',next.value());if(!tag_end.has_value())return fail();
         auto tag=text.substring_view(next.value(),tag_end.value()-next.value()+1);
         if(tag=="</svg>"sv){cursor=tag_end.value()+1;closed=true;break;}
+        if (tag == "<title>"sv) {
+            // Static image titles carry no paint instructions. Accept text
+            // only, with no child markup or entity expansion.
+            auto closing_tag = text.find('<', tag_end.value() + 1);
+            if (!closing_tag.has_value() || closing_tag.value() - tag_end.value() > 1025
+                || !text.substring_view(closing_tag.value()).starts_with("</title>"sv))
+                return fail();
+            cursor = closing_tag.value() + "</title>"sv.length();
+            continue;
+        }
         if(tag=="<defs>"sv){if(!defs_end.has_value()||skipped_defs||next.value()!=defs_start.value())return fail();skipped_defs=true;cursor=defs_end.value();continue;}
         if(tag=="<defs/>"sv||tag=="<defs />"sv){return fail();}
         if(tag=="</g>"sv){if(group_depth==0)return fail();--group_depth;inherited_fill=group_has_fill[group_depth]?Optional<u32>(group_fill[group_depth]):Optional<u32>{};cursor=tag_end.value()+1;continue;}
@@ -313,7 +331,8 @@ static GC::Ptr<HTML::DecodedImageData> decode_svg(JS::Realm& realm,ReadonlyBytes
         }
         if(++shapes>32)return fail();
         bool is_rect=tag.starts_with("<rect"sv)&&svg_tag_boundary(tag,5),is_path=tag.starts_with("<path"sv)&&svg_tag_boundary(tag,5);
-        if((!is_rect&&!is_path)||(is_rect&&!svg_attributes_allowed(tag,"rect"sv,{"x"sv,"y"sv,"width"sv,"height"sv,"fill"sv,"style"sv,"class"sv,{},{},{},{},{}}))||(is_path&&!svg_attributes_allowed(tag,"path"sv,{"d"sv,"fill"sv,"style"sv,"class"sv,"stroke"sv,"stroke-width"sv,{},{},{},{},{}}))){printf("IMAGE|ERROR|svg-unsupported-attribute|shape\n");return fail();}
+        bool is_circle=tag.starts_with("<circle"sv)&&svg_tag_boundary(tag,7);
+        if((!is_rect&&!is_path&&!is_circle)||(is_circle&&!svg_attributes_allowed(tag,"circle"sv,{"cx"sv,"cy"sv,"r"sv,"fill"sv,{},{},{},{},{},{},{},{}}))||(is_rect&&!svg_attributes_allowed(tag,"rect"sv,{"x"sv,"y"sv,"width"sv,"height"sv,"fill"sv,"style"sv,"class"sv,{},{},{},{},{}}))||(is_path&&!svg_attributes_allowed(tag,"path"sv,{"d"sv,"fill"sv,"style"sv,"class"sv,"stroke"sv,"stroke-width"sv,{},{},{},{},{}}))){printf("IMAGE|ERROR|svg-unsupported-attribute|shape\n");return fail();}
         auto gradient_id=svg_gradient_reference(tag);Optional<size_t> gradient_index;bool uses_gradient=false;
         if(gradient_id.has_value()){
             gradient_index=find_gradient(gradient_id.value());if(!gradient_index.has_value())return fail();uses_gradient=true;
@@ -337,6 +356,20 @@ static GC::Ptr<HTML::DecodedImageData> decode_svg(JS::Realm& realm,ReadonlyBytes
             for(unsigned row=top;row<bottom;++row)for(unsigned col=left;col<right;++col){
                 if(uses_gradient){float gx=right==left?0.5f:float(col-left)/float(right-left),gy=bottom==top?0.5f:float(row-top)/float(bottom-top);if(gradients[gradient_index.value()].user_space){gx=(min_x+(float(col)-offset_x)/fit_scale)/source_w;gy=(min_y+(float(row)-offset_y)/fit_scale)/source_h;}auto gradient_color=svg_gradient_color(gradients[gradient_index.value()],gx,gy,source_w,source_h);if(!gradient_color.has_value())return fail();out[size_t(row)*width+col]=svg_composite(out[size_t(row)*width+col],gradient_color.value(),255);}
                 else out[size_t(row)*width+col]=color.value();
+            }
+        }else if(is_circle){
+            auto cx=svg_float_attribute(tag,"cx"sv),cy=svg_float_attribute(tag,"cy"sv),r=svg_float_attribute(tag,"r"sv);
+            if(!cx.has_value()||!cy.has_value()||!r.has_value()||r.value()<=0||!color.has_value())return fail();
+            auto center_x=(cx.value()-min_x)*fit_scale+offset_x,center_y=(cy.value()-min_y)*fit_scale+offset_y;
+            auto radius=r.value()*fit_scale;
+            for(unsigned row=0;row<height;++row)for(unsigned col=0;col<width;++col){
+                unsigned coverage=0;
+                for(float dy:{0.25f,0.75f})for(float dx:{0.25f,0.75f}){
+                    auto x=float(col)+dx-center_x,y=float(row)+dy-center_y;
+                    if(x*x+y*y<=radius*radius)++coverage;
+                }
+                auto i=size_t(row)*width+col;
+                out[i]=svg_composite(out[i],color.value(),coverage*255/4);
             }
         }else if(is_path){
             auto path=svg_attribute(tag,"d"sv);if(!path.has_value()||!render_path(path.value(),color,gradient_index,stroke_color,stroke_width,0,0,1))return fail();

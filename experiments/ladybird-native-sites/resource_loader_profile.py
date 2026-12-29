@@ -21,7 +21,7 @@ def prepare_loader(stage):
  s=s.replace(request_marker,'''    auto const& url=request.url().value();
     printf("RES|PACKAGE-REQUEST|url=%s|method=%.*s|allowed=%u\\n",url.serialize().to_byte_string().characters(),int(request.method().length()),request.method().characters(),NativePackage::allowed_url(url)?1u:0u);
     if(request.method()!="GET"sv || !NativePackage::allowed_url(url)){''')
- s=s.replace('#include <stdio.h>','#include <stdio.h>\n#include <AK/StringBuilder.h>\n#include <LibJS/Runtime/VM.h>\n#include "linked_resource_limits.h"')
+ s=s.replace('#include <stdio.h>','#include <stdio.h>\n#include <AK/StringBuilder.h>\n#include <LibJS/Runtime/VM.h>\n#include <LibWeb/Fetch/Infrastructure/URL.h>\n#include "linked_resource_limits.h"')
  state='''namespace {
 class NativeRequestTicket final : public JS::Cell {
     GC_CELL(NativeRequestTicket, JS::Cell);
@@ -45,6 +45,30 @@ GC_DEFINE_ALLOCATOR(NativeRequestTicket);
  needle=' }++m_pending_loads;'
  assert needle in s
  s=s.replace(needle,''' }++m_pending_loads;
+ #ifdef NATIVE_FETCH_API_CANDIDATE
+ // Inline icons are image subresources, after the same CSP check as HTTPS
+ // images. Keep data: out of navigations, scripts and other loader callers.
+ if(request.url()->scheme()=="data"sv && request.destination()==Fetch::Infrastructure::Request::Destination::Image){
+  --m_pending_loads;
+  constexpr size_t max_inline_image_bytes=16*1024;
+  if(request.method()=="GET"sv && request.url()->serialize(URL::ExcludeFragment::Yes).byte_count()<=max_inline_image_bytes){
+   auto image=Fetch::Infrastructure::process_data_url(*request.url());
+   if(!image.is_error()){
+    auto mime=image.value().mime_type.essence();
+    if(mime=="image/svg+xml"sv || mime=="image/png"sv || mime=="image/jpeg"sv){
+     auto headers=HTTP::HeaderList::create();
+     headers->set({"Content-Type"sv,mime.to_byte_string()});
+     on_headers_received->function()(*headers,200,{}, {},{});
+     on_data_received->function()(Requests::ResponseData::from_bytes(image.value().body));
+     on_complete->function()(true,{},{});
+     return nullptr;
+    }
+   }
+  }
+  on_complete->function()(false,{},"Unsupported inline image"sv);
+  return nullptr;
+ }
+ #endif
  #ifdef NATIVE_FETCH_API_CANDIDATE
  if(request.url()->scheme()=="https"sv){
   auto target=request.url()->serialize().to_byte_string();

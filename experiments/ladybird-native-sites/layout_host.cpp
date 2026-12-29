@@ -841,12 +841,15 @@ void record_page_display_list(Web::DOM::Document& document)
                 || command.rect.width() > 2048 || command.rect.height() > 2048
                 || fabsf(command.rect.x()) > 100000 || fabsf(command.rect.y()) > 100000
                 || static_cast<size_t>(command.command_bytes.offset) + command.command_bytes.size > payload.size()
-                || command.command_bytes.size == 0 || command.command_bytes.size > 128 * 1024) {
+                || command.command_bytes.size > 128 * 1024) {
                 native_display_list_reject();
                 command_types_supported = false;
                 return;
             }
             ++native_display_list_nested_count;
+            // An unloaded or failed image mask has no coverage.
+            if (command.command_bytes.size == 0)
+                return;
             // Resolve the referenced resource as a structural check. The actual
             // bounded command sequence is inline, which keeps the recursive
             // player independent of IPC/resource-store traversal.
@@ -879,9 +882,14 @@ void record_page_display_list(Web::DOM::Document& document)
         }
         if (header.type == Painting::DisplayListCommandType::ApplyEffects) {
             auto command = Painting::read_display_list_object<Painting::ApplyEffects>(payload);
-            // The bounded raster supports CSS separable blend modes and
-            // standalone color-matrix filters. Filter chains and masks still
-            // use the legacy fallback.
+            if (command.opacity == 1 && !command.has_filter && !command.has_mask_kind
+                && (command.compositing_and_blending_operator == Gfx::CompositingAndBlendingOperator::SourceOver
+                    || command.compositing_and_blending_operator == Gfx::CompositingAndBlendingOperator::DestinationIn)) {
+                auto alpha_mask = command.compositing_and_blending_operator == Gfx::CompositingAndBlendingOperator::DestinationIn;
+                if (!native_display_list_save_mask_layer(alpha_mask))
+                    command_types_supported = false;
+                return;
+            }
             auto const blend_mode = static_cast<u32>(command.compositing_and_blending_operator);
             Optional<Gfx::Filter> decoded_filter;
             Optional<AK::Array<float, 20>> color_filter;
