@@ -1,6 +1,7 @@
 #include "paint.h"
 #include "page_limits.h"
 /* SPDX-License-Identifier: BSD-2-Clause */
+#include <AK/Time.h>
 #include "layout_host.h"
 #include "native_css.h"
 #include "native_fonts.h"
@@ -428,9 +429,11 @@ void Document::run_native_layout() {
     auto nav=navigable();if(!nav || nav->active_document()!=this)return;
     VERIFY(!m_is_running_update_layout);
     TemporaryChange guard(m_is_running_update_layout,true);
+    auto started = MonotonicTime::now();
     update_style();
     if(NativePage::failure)return;
     if(layout_is_up_to_date())return;
+    auto styled = MonotonicTime::now();
     // Keep the committed paintables on a no-op update. A real rebuild drops
     // the old links before constructing the replacement tree.
     for_each_in_inclusive_subtree([](auto& node){
@@ -477,7 +480,9 @@ void Document::run_native_layout() {
         context.run(Layout::AvailableSpace(Layout::AvailableSize::make_definite(rect.width()),Layout::AvailableSize::make_definite(rect.height())));
     }
     NativeLayout::record(state,*m_layout_root);
+    auto laid_out = MonotonicTime::now();
     NativePaint::capture(state,*m_layout_root);
+    auto captured = MonotonicTime::now();
     // The full upstream layout pass is complete at this point. Retire its
     // invalidation flags before committing the paint tree: LayoutState::commit
     // reads existing Node paintables, whose accessors require a clean
@@ -501,6 +506,12 @@ void Document::run_native_layout() {
     }
     NativeLayout::record_page_display_list(*this);
 #endif
+    auto completed = MonotonicTime::now();
+    printf("LAYOUT|TIMING|style_us=%lld|layout_us=%lld|capture_us=%lld|commit_us=%lld\n",
+        static_cast<long long>((styled-started).to_microseconds()),
+        static_cast<long long>((laid_out-styled).to_microseconds()),
+        static_cast<long long>((captured-laid_out).to_microseconds()),
+        static_cast<long long>((completed-captured).to_microseconds()));
     printf("LAYOUT|CLEAN|up_to_date=%u\n", layout_is_up_to_date());
     // LayoutState::commit creates paintables. Geometry-only tests stop before
     // that boundary; no fake paint tree or GPU completion is supplied.

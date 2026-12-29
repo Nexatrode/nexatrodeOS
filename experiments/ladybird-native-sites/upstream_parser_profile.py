@@ -379,12 +379,11 @@ if (m_parser)
             printf("SCRIPT|UNSUPPORTED|dynamic-inline\\n");
             return;
         }
-        if (!NativeScripts::admit(*this)) {
-            NativeScripts::error(*this);
-            return;
-        }
     }""",
     )
+    # The inherited shared admission check counts all eligible script elements,
+    # including parser-inserted inline scripts, exactly once.
+    assert script.count("NativeScripts::admit(*this)") == 1
     blocking_guard = "if(parser_document && !has_attribute(AttributeNames::async) && !has_attribute(AttributeNames::defer)){printf(\"SCRIPT|UNSUPPORTED|parser-blocking\\n\");NativeScripts::error(*this);return;}"
     assert script.count(blocking_guard) == 1
     script = script.replace(blocking_guard, "")
@@ -487,6 +486,14 @@ if (m_parser)
     module_execute = "(void)as<ModuleScript>(*m_result.get<GC::Ref<Script>>()).run();"
     assert script.count(module_execute) == 1
     script = script.replace(module_execute, 'printf("SCRIPT|MODULE-EXECUTE\\n");\n        ' + module_execute, 1)
+    script = '#include <AK/Time.h>\n' + script
+    for kind in ("Classic", "Module"):
+        run = f"(void)as<{kind}Script>(*m_result.get<GC::Ref<Script>>()).run();"
+        assert script.count(run) == 1
+        script = script.replace(run, f"""auto execution_started = MonotonicTime::now();
+        {run}
+        printf("SCRIPT|TIMING|kind={kind.lower()}|run_us=%lld\\n",
+            static_cast<long long>((MonotonicTime::now() - execution_started).to_microseconds()));""", 1)
     blocking_stylesheet_gate = "m_parser_document->has_a_style_sheet_that_is_blocking_scripts()"
     assert script.count(blocking_stylesheet_gate) == 1
 

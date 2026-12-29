@@ -49,9 +49,10 @@ Scope and non-claims:
   charges the budget before decoding and parsing source, including failed
   parses. Both reusable UTM VMs executed a 96 KiB classic script, a 128 KiB
   module and a 256 KiB dependency, rejected a dependency one byte over the
-  limit, and imported another module afterward. Some SVGs still fail to
-  decode, and the profile still limits how many script elements it admits
-  per document.
+  limit, and imported another module afterward. The native browser admits
+  up to 32 executable script elements per document and counts each eligible
+  element once. Imported module dependencies still count toward the external
+  source byte budget. Some SVGs still fail to decode.
 - Both reusable UTM VMs passed upstream `Document.createTreeWalker` and
   `Document.createNodeIterator` checks in the encrypted-storage browser
   profile. The fixture covers node-type masks, callback functions and
@@ -101,9 +102,12 @@ Scope and non-claims:
   input host uses upstream type and value handling. Its HTTPS regression
   checks search editing, hidden form fields, type changes, form reset and
   submission. File and date pickers still need platform integration.
-- The MDN Worker article and subsequent Example.com navigation reached idle
-  on both reusable guests. MDN still reaches the document script admission
-  limit.
+- The MDN Worker article has two inline classic scripts and five external
+  module elements. The old shared admission check charged each inline
+  classic twice, so seven elements could exceed the eight-element budget.
+  Both reusable UTM guests accepted 32 inline scripts, rejected the 33rd,
+  and ran classic scripts and ordered modules on a fresh page. Both guests
+  then admitted all seven MDN scripts and navigated successfully to Example.com.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU
@@ -112,6 +116,42 @@ Scope and non-claims:
 - The UTM passphrase-wrapped session lock is software key wrapping and managed
   PD/page scrubbing inside QEMU/HVF — it is **not** Titan M / hardware security
   and **not** a personal-data migration path.
+
+### MDN load profile
+
+The worker-enabled builds were tested in the existing disposable desktop and
+mobile UTM VMs. Wall time starts at address submission. Commit means the guest
+accepted and installed the document. Idle means the browser reported that its
+initial resource queues were clear.
+
+| MDN Worker article | Desktop | Mobile |
+| --- | ---: | ---: |
+| Document commit | 2.8 s | 3.0 s |
+| Browser idle | 32.4 s | 50.2 s |
+| Browser HTTPS lane occupied, 47 jobs | 19.3 s | 26.4 s |
+| HTTPS worker time, paired successful records | 12.5 s (43) | 11.7 s (44) |
+| Longest wait before dispatch | 16.6 s | 24.2 s |
+| Style, layout, capture and paint-tree commit | 9.0 s | 18.2 s |
+| Frame rendering and publication | 5.1 s | 11.0 s |
+| Synchronous script execution | 5.2 s | 5.0 s |
+
+These guest measurements overlap. On mobile, the 44 HTTPS records that could
+be matched by request ID account for 24.3 seconds of lane occupancy, including
+11.7 seconds in the HTTPS worker. Some results waited while the browser rebuilt
+layout or ran a script. The page queues requests through one HTTPS lane, and
+its responses repeatedly trigger full passes through the document and viewport.
+One module accounts for nearly all measured synchronous script time on both
+profiles. Style timing covers rebuilds, and frame timing ends at guest
+publication. The probes exclude independent Promise callbacks and host screen
+presentation. Totals use intact serial records because guest writers can
+interleave their output.
+
+An earlier run reached idle in 60.8 seconds on desktop and 99.7 seconds on
+mobile. CDN response times and Mac load varied across runs, so those wall times
+do not establish a speedup from the script fix. In the instrumented run, mobile
+spent about twice as long on layout and painting despite comparable HTTPS
+worker time. Coalescing resource-driven rebuilds and repaints is the first
+mobile optimization indicated by these measurements.
 
 ```sh
 # Unified desktop (2x VirGL + dynamic resize, 17-domain CNode-18 composer)

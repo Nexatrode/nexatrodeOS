@@ -1014,6 +1014,10 @@ JS_DEFINE_NATIVE_FUNCTION(ElementPrototype::toggle_attribute)
  script_session_bytes=' unsigned admitted=0,loads=0;'
  assert script_text.count(script_session_bytes)==1
  script_text=script_text.replace(script_session_bytes,' size_t external_source_bytes=0;\n'+script_session_bytes,1)
+ script_admission='if(!active(el.document()) || current->admitted==8){printf("SCRIPT|LIMIT|document-admission\\n");return false;}'
+ assert script_text.count(script_admission)==1
+ script_text=script_text.replace(script_admission,'''if(!active(el.document()))return false;
+ if(current->admitted>=NativeResourceLimits::document_scripts){printf("SCRIPT|LIMIT|document-admission\\n");return false;}''',1)
  script_budget_anchor='unsigned pending(){return current?current->loads:0;}'
  assert script_text.count(script_budget_anchor)==1
  script_text=script_text.replace(script_budget_anchor,script_budget_anchor+'''

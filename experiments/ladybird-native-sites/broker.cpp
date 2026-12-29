@@ -4,6 +4,7 @@
 #include "fixture_config.h"
 #include "linked_resource_limits.h"
 #include <AK/TemporaryChange.h>
+#include <AK/Time.h>
 #include <AK/Vector.h>
 #include <AK/StringBuilder.h>
 #include <LibGC/Root.h>
@@ -27,6 +28,10 @@ public:
  Job(unsigned ticket,URL::URL u,size_t c,GC::Ref<Completion> f,Optional<ByteString> o,bool navigation=false):id(ticket),url(move(u)),initial(url),cap(c),done(f),origin(move(o)),method("GET"),request_headers(),top_level_navigation(navigation){}
  Job(unsigned ticket,URL::URL u,size_t c,GC::Ref<Completion> f,Optional<ByteString> o,StringView m,ByteString h,ReadonlyBytes request_body = {},bool navigation=false):id(ticket),url(move(u)),initial(url),cap(c),done(f),origin(move(o)),method(m),request_headers(move(h)),top_level_navigation(navigation){if(!request_body.is_empty())MUST(this->request_body.try_append(request_body));}
  unsigned id;URL::URL url,initial;size_t cap;GC::Ref<Completion> done;Optional<ByteString> origin;ByteString method;ByteString request_headers;ByteBuffer request_body;ByteBuffer body;NonnullRefPtr<HTTP::HeaderList> headers=HTTP::HeaderList::create();unsigned seq=0,hops=0,length=0;unsigned status=0;bool snapshot=false;bool csp_report=false;bool top_level_navigation=false;
+#ifndef NATIVE_WORKER_BROKER
+ MonotonicTime enqueued { MonotonicTime::now() };
+ MonotonicTime dispatched { enqueued };
+#endif
 #ifdef NATIVE_WORKER_BROKER
  GC::Ptr<WorkerRedirectCheck> worker_redirect_check;
  bool worker_single_response { false };
@@ -97,6 +102,12 @@ static void send(unsigned command,Job* job=nullptr){
 static void finish(bool success){
  auto job=active;VERIFY(job);active=nullptr;
  wipe_request_body(*job,true);
+#ifndef NATIVE_WORKER_BROKER
+ auto completed=MonotonicTime::now();
+ printf("NHTTPS|TIMING|seq=%u|queued_us=%lld|active_us=%lld|waiting=%zu\n",
+     job->seq, static_cast<long long>((job->dispatched-job->enqueued).to_microseconds()),
+     static_cast<long long>((completed-job->dispatched).to_microseconds()), queue.size());
+#endif
  printf("NHTTPS|COMPLETE|seq=%u|ok=%u|bytes=%zu|url=%s\n",job->seq,success,job->body.size(),job->url.serialize().to_byte_string().characters());
  // Keep the whole callback/job graph rooted across synchronous DOM navigation/GC.
  auto previous=delivering_url;delivering_url=job->url;job->done->function()(success,job->url,*job->headers,job->body.bytes(),job->status);delivering_url=move(previous);
@@ -171,7 +182,14 @@ void cancel_all(){
  printf("NHTTPS|CANCELED|count=%zu\n",canceled.size());
 }
 void poll(){
- if(!active){if(queue.is_empty())return;active=queue.take_first();send(1,active.ptr());return;}
+ if(!active){
+  if(queue.is_empty())return;
+  active=queue.take_first();
+#ifndef NATIVE_WORKER_BROKER
+  active->dispatched=MonotonicTime::now();
+#endif
+  send(1,active.ptr());return;
+ }
  auto job=active;auto const* r=reinterpret_cast<Reply const*>(https_response);
  auto state=__atomic_load_n(&r->state,__ATOMIC_ACQUIRE);
  if(!state||r->seq!=job->seq)return;

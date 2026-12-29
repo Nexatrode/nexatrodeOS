@@ -1562,6 +1562,33 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ # Two parser-inserted classics, five external modules, and a final classic
+ # fit even under the former eight-element cap when each counts only once.
+ admission_scripts = [
+  '<script>globalThis.admission = ["first"]</script>',
+  '<script>admission.push("second")</script>',
+  *[f'<script type="module" src="/queue-script-admission-{index}.js"></script>' for index in range(5)],
+  '<script>admission.push("last"); addEventListener("load", () => '
+  '__httpsCheck("queue-script-admission", admission.join(",") === "first,second,last,0,1,2,3,4"))</script>',
+ ]
+ content['/queue-script-admission.html'] = ('text/html', (
+  '<!doctype html><title>Script admission</title>' + ''.join(admission_scripts)
+ ).encode())
+ for index in range(5):
+  content[f'/queue-script-admission-{index}.js'] = ('text/javascript', f'admission.push({index});'.encode())
+ # The independently bounded element count still rejects a 33rd script even
+ # when all sources are tiny. Observe from a listener on the 32nd script.
+ admission_limit = int((HERE/'linked_resource_limits.h').read_text().split('document_scripts = ', 1)[1].split(';', 1)[0])
+ quota_scripts = '<script>globalThis.admissionCount = 1;</script>'
+ quota_scripts += '<script>++admissionCount;</script>' * (admission_limit - 2)
+ quota_scripts += f'''<script>
+  ++admissionCount;
+  addEventListener("load", () => __httpsCheck("queue-script-admission-cap", admissionCount === {admission_limit}));
+ </script>'''
+ quota_scripts += '<script>++admissionCount;</script>'
+ content['/queue-script-admission-cap.html'] = ('text/html', (
+  '<!doctype html><title>Script element cap</title>' + quota_scripts
+ ).encode())
  content['/queue-input-types.html'] = ('text/html', br'''
 <!doctype html><html><head><title>Native input states</title>
 <style>input { display: inline-block; width: 160px; height: 32px }</style></head><body>

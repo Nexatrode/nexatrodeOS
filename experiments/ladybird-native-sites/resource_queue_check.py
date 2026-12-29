@@ -6,6 +6,24 @@ import re
 import time
 
 
+def exercise_script_admission(address, trace, until, marker):
+    for suffix in ("-cap", ""):
+        start = len(trace())
+        address(f"/queue-script-admission{suffix}.html")
+
+        def passed():
+            output = trace()[start:]
+            prefix = f"|queue-script-admission{suffix}|ok="
+            assert prefix + "0" not in output, output[-6500:]
+            return marker(prefix + "1", output)
+
+        until(passed, 90)
+        until(lambda: marker("SITE|IDLE|pending=0", trace()[start:]), 60)
+        hit_limit = marker("SCRIPT|LIMIT|document-admission", trace()[start:])
+        assert hit_limit == bool(suffix), trace()[start:][-6500:]
+    print("PASS mixed classic/module script admission and recovery at the 32-element cap", flush=True)
+
+
 def exercise_input_types(address, trace, until, marker, key):
     start = len(trace())
     address("/queue-input-types.html")
@@ -124,6 +142,8 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker, *, dialo
     address("/queue-pseudo.html")
     until(lambda: marker("|queue-pseudo|ok=1", trace()[start:]), 90)
     print("PASS linked CSS generated content and pseudo-element selector matching", flush=True)
+
+    exercise_script_admission(address, trace, until, marker)
 
     start = len(trace())
     address("/queue-large-script.html")

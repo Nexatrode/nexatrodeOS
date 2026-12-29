@@ -8,6 +8,7 @@
 #include <LibWeb/MimeSniff/MimeType.h>
 #include "fixture_config.h"
 #include <AK/TemporaryChange.h>
+#include <AK/Time.h>
 #include "window_host.h"
 #include "resources.h"
 namespace JS { class VM; }
@@ -708,6 +709,7 @@ static void synchronize_upstream_viewport_scroll(float scroll)
  navigable->perform_scroll_of_viewport_scrolling_box({navigable->viewport_scroll_offset().x(),Web::CSSPixels{scroll}});
 }
 static uint64_t render(unsigned phase,float scroll){
+ auto started=MonotonicTime::now();
 #ifdef LADYBIRD_NATIVE_HISTORY_API_CANDIDATE
  if(last_upstream_scroll_step>=0)remember_upstream_scroll(last_upstream_scroll_step,scroll);
 #endif
@@ -769,7 +771,8 @@ static uint64_t render(unsigned phase,float scroll){
  auto revision=paint_end();if(address_focused)printf("BROWSER|FOCUS-RENDER|published|revision=%u\n",revision);VERIFY(paint_present()==0);
  // paint_end already publishes the full RGB frame. Hashing every ARGB pixel
  // here adds another 2.5 million-pixel pass to every mobile keystroke/frame.
- printf("PAINT|MOBILE-FRAME|phase=%u|revision=%u|width=%u|height=%.0f|scroll=%.0f\n",phase,revision,PAINT_WIDTH,mobile_height,scroll);return revision;
+ printf("PAINT|MOBILE-FRAME|phase=%u|revision=%u|width=%u|height=%.0f|scroll=%.0f|render_us=%lld\n",phase,revision,PAINT_WIDTH,mobile_height,scroll,
+     static_cast<long long>((MonotonicTime::now()-started).to_microseconds()));return revision;
 #else
  paint_begin();paint_rect(0,0,800,500,0xff081b2c);
  // Native window decoration is outside the HTML content, like a browser host.
@@ -827,7 +830,8 @@ static uint64_t render(unsigned phase,float scroll){
  for(int row=0;row<12;++row)paint_rect(pointer_x,pointer_y+row,1+row/2,1,0xff3eeaff);
  auto revision=paint_end();VERIFY(paint_present()==0);
  auto rendered_images=native_display_list_rendered_image_count();if(rendered_images)printf("LADYBIRD|DISPLAY-LIST-IMAGE-PRESENTED|commands=%u|revision=%u\n",rendered_images,revision);
- auto hash=paint_hash();printf("PAINT|FRAME|phase=%u|revision=%u|hash=%llu|width=%.0f|scroll=%.0f\n",phase,revision,(unsigned long long)hash,viewport_width,scroll);return hash;
+ auto hash=paint_hash();printf("PAINT|FRAME|phase=%u|revision=%u|hash=%llu|width=%.0f|scroll=%.0f|render_us=%lld\n",phase,revision,(unsigned long long)hash,viewport_width,scroll,
+     static_cast<long long>((MonotonicTime::now()-started).to_microseconds()));return hash;
 #endif
 }
 static void wait_capture(){uint64_t start,f,n;asm volatile("mrs %0,cntpct_el0":"=r"(start));asm volatile("mrs %0,cntfrq_el0":"=r"(f));do{asm volatile("mrs %0,cntpct_el0":"=r"(n));}while(n-start<f*3);}

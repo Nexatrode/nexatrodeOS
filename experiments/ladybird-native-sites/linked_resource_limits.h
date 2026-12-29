@@ -8,6 +8,7 @@ inline constexpr unsigned worker_requests = 16;
 // Leave room for packaged requests and error completions in ResourceLoader.
 inline constexpr unsigned loader_requests = browser_requests + 16;
 inline constexpr unsigned document_stylesheets = 32;
+inline constexpr unsigned document_scripts = 32;
 
 // Stylesheets and executable source have separate byte budgets.
 inline constexpr size_t linked_bytes = 64 * 1024;

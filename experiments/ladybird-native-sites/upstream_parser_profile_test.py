@@ -183,7 +183,7 @@ class UpstreamParserProfile(unittest.TestCase):
 
     def test_parser_inserted_inline_classics_keep_upstream_execution_path(self):
         profile = (HERE / "upstream_parser_profile.py").read_text()
-        self.assertIn("NativeScripts::admit(*this)", profile)
+        self.assertIn('assert script.count("NativeScripts::admit(*this)") == 1', profile)
         self.assertIn("Dynamic inline execution remains outside this profile", profile)
         self.assertIn("parser_document && !has_attribute(AttributeNames::async) && !has_attribute(AttributeNames::defer)", profile)
         self.assertIn("mark_as_ready(Result(move(script)))", profile)
