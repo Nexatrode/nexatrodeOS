@@ -4,6 +4,7 @@ extern crate alloc;
 use alloc::{string::String, vec::Vec};
 pub const HEADER_MAX: usize = 16384;
 pub const BODY_MAX: usize = 2 * 1024 * 1024;
+const USER_AGENT: &str = "Ladybird-NexatrodeOS/0.1";
 pub const CSP_REPORT_BODY_MAX: usize = 16 * 1024;
 /// Empty origin plus POST, separated and terminated by the metadata NULs.
 pub const CSP_REPORT_METADATA_LENGTH: usize = b"\0POST\0".len();
@@ -115,7 +116,7 @@ impl Url {
             None => String::new(),
         };
         let content_length = if !body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH") { alloc::format!("Content-Length: {}\r\n", body.len()) } else { String::new() };
-        let mut request = alloc::format!("{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: NetSurf-NexatrodeOS/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\n{}{}{}Connection: close\r\n\r\n", method, self.target, self.authority, origin_header, serialized_headers, content_length).into_bytes();
+        let mut request = alloc::format!("{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {USER_AGENT}\r\nAccept: */*\r\nAccept-Encoding: identity\r\n{}{}{}Connection: close\r\n\r\n", method, self.target, self.authority, origin_header, serialized_headers, content_length).into_bytes();
         request.try_reserve(body.len()).map_err(|_| Error::Limit)?;
         request.extend_from_slice(body);
         Ok(request)
@@ -138,7 +139,7 @@ impl Url {
         if body.is_empty() || body.len() > CSP_REPORT_BODY_MAX {
             return Err(Error::Limit);
         }
-        let mut request = alloc::format!("POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: NetSurf-NexatrodeOS/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\nContent-Type: application/csp-report\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", self.target, self.authority, body.len()).into_bytes();
+        let mut request = alloc::format!("POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {USER_AGENT}\r\nAccept: */*\r\nAccept-Encoding: identity\r\nContent-Type: application/csp-report\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", self.target, self.authority, body.len()).into_bytes();
         request.try_reserve(body.len()).map_err(|_| Error::Limit)?;
         request.extend_from_slice(body);
         Ok(request)

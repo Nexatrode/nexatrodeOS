@@ -31,7 +31,8 @@ def emit(root: Path,stage: Path):
     image=one(image,'req.set_source_url(m_document->url());','req.set_source_url(m_document->url());req.set_destination(Web::Fetch::Infrastructure::Request::Destination::Image);')
     (stage/'Images.cpp').write_text(image)
     loader=(root/'build/ladybird-native-sites/profile/ResourceLoader.cpp').read_text()
-    loader=one(loader,'m_user_agent(\"NexatrodeOS packaged fixture\"_string)','m_user_agent(\"Ladybird-NexatrodeOS/0.1\"_string)')
+    if 'm_user_agent("Ladybird-NexatrodeOS/0.1"_string)' not in loader:
+        loader=one(loader,'m_user_agent("NexatrodeOS packaged fixture"_string)','m_user_agent("Ladybird-NexatrodeOS/0.1"_string)')
     needle=' VERIFY(request.url().has_value());if(m_pending_loads>=32){'
     addition=''' VERIFY(request.url().has_value());
  if(request.destination().has_value()){

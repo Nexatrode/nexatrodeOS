@@ -8,6 +8,24 @@ from pathlib import Path
 FETCH_DECLARATION = "[NewObject] Promise<Response> fetch(RequestInfo input, optional RequestInit init = {});"
 COMPUTED_STYLE_DECLARATION = "[NewObject] CSSStyleProperties getComputedStyle(Element elt, optional CSSOMString? pseudoElt);"
 TRUSTED_TYPES_DECLARATION = "readonly attribute TrustedTypePolicyFactory trustedTypes;"
+NAVIGATOR_DECLARATIONS = (
+    "readonly attribute Navigator navigator;",
+    "[Replaceable, ImplementedAs=navigator] readonly attribute Navigator clientInformation;",
+)
+NAVIGATOR_PROFILE = "\n".join((
+    "readonly attribute DOMString appCodeName;",
+    "readonly attribute DOMString appName;",
+    "readonly attribute DOMString appVersion;",
+    "readonly attribute DOMString platform;",
+    "readonly attribute DOMString product;",
+    "readonly attribute DOMString productSub;",
+    "readonly attribute DOMString userAgent;",
+    "readonly attribute DOMString vendor;",
+    "readonly attribute DOMString vendorSub;",
+    "readonly attribute DOMString language;",
+    "readonly attribute FrozenArray<DOMString> languages;",
+    "readonly attribute boolean onLine;",
+))
 
 
 def extend_window_profile(interfaces, trusted_types=False):
@@ -21,6 +39,10 @@ def extend_window_profile(interfaces, trusted_types=False):
         updated["HTML/Window"] = updated["HTML/Window"].rstrip() + "\n" + COMPUTED_STYLE_DECLARATION
     if trusted_types and TRUSTED_TYPES_DECLARATION not in updated["HTML/Window"]:
         updated["HTML/Window"] = updated["HTML/Window"].rstrip() + "\n" + TRUSTED_TYPES_DECLARATION
+    for declaration in NAVIGATOR_DECLARATIONS:
+        if declaration not in updated["HTML/Window"]:
+            updated["HTML/Window"] += "\n" + declaration
+    updated["HTML/Navigator"] = NAVIGATOR_PROFILE
     return updated
 
 

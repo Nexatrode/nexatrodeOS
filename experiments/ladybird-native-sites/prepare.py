@@ -1336,6 +1336,9 @@ default:
 #else
 '''+upstream_getter+'''\n#endif'''
   window_profile=patch_upstream_function(window_profile,signature,mobile_getter)
+ if os.getenv('LADYBIRD_NATIVE_FETCH_CANDIDATE','1')!='0':
+  from navigator_profile import window_with_navigator
+  window_profile=window_with_navigator(window_profile,window_source,extract_upstream_function)
  (STAGE/'profile/Window.cpp').write_text(window_profile)
  nav_profile.prepare_upstream_traversable()
  if NATIVE_HISTORY_API_CANDIDATE:

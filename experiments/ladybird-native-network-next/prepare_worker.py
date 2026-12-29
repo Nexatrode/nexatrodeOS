@@ -19,9 +19,6 @@ def main():
         shutil.copyfile(DONOR / name, DEST / name)
     for name in ('http.rs', 'tcp.rs'):
         shutil.copyfile(DONOR / 'src' / name, DEST / 'src' / name)
-    http = (DEST / 'src/http.rs').read_text()
-    http = replace_once(http, 'User-Agent: NetSurf-NexatrodeOS/0.1', 'User-Agent: Ladybird-NexatrodeOS/0.1')
-    (DEST / 'src/http.rs').write_text(http)
     shutil.copyfile(HERE / 'address_policy.rs', DEST / 'src/address_policy.rs')
     shutil.copyfile(HERE / 'origin_header.rs', DEST / 'src/origin_header.rs')
     shutil.copyfile(HERE / 'worker_authority.rs', DEST / 'src/authority.rs')

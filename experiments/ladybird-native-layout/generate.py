@@ -37,6 +37,8 @@ def main():
         clean=re.sub(r'^(?:'+ '|'.join(x.split('/')[-1] for x in PROFILES if x!='Fullscreen/DocumentExtensions')+r') includes .*?;','',original,flags=re.M)
         # Partial interfaces may share a file with an unrelated full interface.
         # Clear every unsupported partial body, not just the first body in a file.
+        if 'HTML/Navigator' in PROFILES:
+            clean=re.sub(r'partial interface Navigator\s*\{[^{}]*\}', 'partial interface Navigator {\n}',clean)
         for match in reversed(list(re.finditer(r'partial interface (?:Document|Element|Node|Text|CharacterData|CSSStyleRule|CSSStyleSheet|CSSStyleProperties|CSSStyleDeclaration|CSSRule|CSSGroupingRule|CSSNestedDeclarations|HTMLElement|HTMLHtmlElement|HTMLHeadElement|HTMLBodyElement|HTMLDivElement|HTMLParagraphElement|HTMLSpanElement|HTMLHeadingElement)\s*\{',clean))):
             a=match.end();depth=1;b=a
             while depth:

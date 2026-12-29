@@ -1524,6 +1524,12 @@ Optional<BoxSize> box_size(Web::DOM::Element const& element) {
    ('CSSLayerStatementRuleInnerHTML',STAGE/'source/Libraries/LibWeb/CSS/CSSLayerStatementRule.cpp'),
   ]
  if FETCH_API_ENABLED:
+  import navigator_profile
+  navigator,navigator_id=navigator_profile.prepare(STAGE,extract_upstream_function)
+  jobs += [('NativeNavigator',navigator),('NativeNavigatorID',navigator_id),
+           ('binding_Navigator',STAGE/'generated/LibWeb/Bindings/Navigator.cpp'),
+           ('NativeNavigatorIntrinsic',navigator_profile.intrinsic(STAGE)),
+           ('NavigatorPrivacyControl',STAGE/'source/Libraries/LibWeb/GPC/GlobalPrivacyControl.cpp')]
   # Replace the layout-only fail-closed resolver with the upstream store lookup
   # in the full browser link. The store itself is provided by the Fetch object
   # below, so this object deliberately contains only the lookup operation.

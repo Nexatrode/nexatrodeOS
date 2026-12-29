@@ -2,6 +2,9 @@
 from pathlib import Path
 def prepare_loader(stage):
  p=stage/'profile/ResourceLoader.cpp';s=(stage.parent/'ladybird-native-images/profile/ResourceLoader.cpp').read_text().replace('#include "package_backend.h"','#include "package_backend.h"\n#include "broker.h"')
+ identity='m_user_agent("NexatrodeOS packaged fixture"_string)'
+ assert s.count(identity)==1
+ s=s.replace(identity,'m_user_agent("Ladybird-NexatrodeOS/0.1"_string)')
  package_failure='''            [on_complete](ByteString const& message) {
                 Requests::RequestTimingInfo fixme_implement_timing_info {};
                 on_complete->function()(false, fixme_implement_timing_info, StringView(message));

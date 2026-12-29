@@ -45,6 +45,12 @@ def build() -> dict:
     replaced = [probe, raster, message_port, STAGE / "HTTPS.o", STAGE / "ResourceLoader.o", window_timers]
     for path in replaced:
         command.remove(str(path))
+    # A dedicated worker uses the worker runtime's channels. The Window
+    # realtime adapter calls the page broker's protected endpoint instead.
+    window_only = {"--wrap=clock_gettime", "--wrap=gettimeofday",
+                   str(STAGE / "desktop_wall_clock.o"), str(STAGE / "NativeNavigatorID.o"),
+                   str(STAGE / "NavigatorPrivacyControl.o")}
+    command = [argument for argument in command if argument not in window_only]
 
     worker_agent_service_build.build()
     worker_agent_runtime_build.build()

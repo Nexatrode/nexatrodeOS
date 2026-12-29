@@ -64,10 +64,17 @@ Scope and non-claims:
   in its display string. Full `Intl` locale and timezone formatting is
   still pending. Both reusable UTM guests passed winter and summer
   offsets, local `Date` construction and parsing, and `Date.now()`.
-  The MDN Worker article reached browser idle on both profiles. An MDN
-  script still reports that `navigator` is missing. The next compatibility
-  step is to expose the upstream Window `Navigator` binding with the native
-  browser's supported capabilities.
+- Both reusable UTM guests passed the upstream Window `Navigator` checks
+  for object identity, the `clientInformation` alias, browser identity,
+  and preferred languages. HTTPS requests send the same User-Agent as
+  `navigator.userAgent`. `navigator.onLine` uses Ladybird's current default
+  and does not monitor reachability. Beacon, geolocation, and other
+  platform APIs need separate native support. The MDN Worker article ran
+  past the missing `navigator` binding on both profiles. A script then
+  reported that `HTMLDialogElement` was missing, and the page hit the
+  document script-admission limit. Both guests reached idle and navigated
+  to Example.com afterward. These runs used the existing disposable VMs
+  through UTM's headless QEMU runtime.
 - HTTPS link clicks use Ladybird's committed paint tree. Both disposable UTM
   profiles opened the last link on a controlled page with 162 links after
   scrolling and honored a canceled click without sending a request. The GNU

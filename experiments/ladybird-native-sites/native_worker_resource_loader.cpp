@@ -33,7 +33,7 @@ ResourceLoader& ResourceLoader::the()
 
 ResourceLoader::ResourceLoader(GC::Heap& heap)
     : m_heap(heap)
-    , m_user_agent("NexatrodeOS"_string)
+    , m_user_agent("Ladybird-NexatrodeOS/0.1"_string)
     , m_platform("NexatrodeOS"_string)
     , m_navigator_compatibility_mode(NavigatorCompatibilityMode::Chrome)
 {

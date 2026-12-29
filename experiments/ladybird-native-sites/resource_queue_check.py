@@ -63,6 +63,22 @@ def exercise_resource_queue(stage, address, stop, trace, until, marker):
         until(lambda: marker(f"|{check}|ok=1", trace()[start:]), 90)
     print("PASS native Date timezone offsets, local date construction and RTC time", flush=True)
 
+    offset = checkpoint()
+    start = len(trace())
+    address("/queue-navigator.html")
+    for check in ("object", "identity", "language", "capabilities"):
+        marker_text = f"|queue-navigator-{check}|ok="
+
+        def navigator_check():
+            output = trace()[start:]
+            assert marker_text + "0" not in output, output[-3000:]
+            return marker(marker_text + "1", output)
+
+        until(navigator_check, 90)
+    request = requested(offset, "/queue-navigator.html")
+    assert request is not None and request["user_agent"] == "Ladybird-NexatrodeOS/0.1", request
+    print("PASS upstream Navigator identity, language, and matching HTTPS User-Agent", flush=True)
+
     for mode in ("stop", "replace"):
         offset = checkpoint()
         start = len(trace())

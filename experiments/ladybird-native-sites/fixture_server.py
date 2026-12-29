@@ -1562,6 +1562,20 @@ window.addEventListener('load', async () => {
  ):
   content[path] = ('text/javascript', padded_script(size, source))
  content['/queue-small.js'] = ('text/javascript', b'export const value = 7;')
+ content['/queue-navigator.html'] = ('text/html', b'''
+<!doctype html><title>Native Navigator</title><script>
+__httpsCheck('queue-navigator-object', navigator === window.navigator &&
+    navigator === window.clientInformation && navigator instanceof Navigator &&
+    Object.prototype.toString.call(navigator) === '[object Navigator]');
+__httpsCheck('queue-navigator-identity', navigator.userAgent === 'Ladybird-NexatrodeOS/0.1' &&
+    navigator.platform === 'NexatrodeOS' && navigator.appCodeName === 'Mozilla');
+__httpsCheck('queue-navigator-language', navigator.language === 'en' &&
+    navigator.languages[0] === navigator.language && Object.isFrozen(navigator.languages));
+__httpsCheck('queue-navigator-capabilities', typeof navigator.onLine === 'boolean' &&
+    !('sendBeacon' in navigator) && !('geolocation' in navigator) &&
+    !('mediaDevices' in navigator) && !('serial' in navigator));
+</script>
+''')
  zone_name, zone = timezone_profile.configured_timezone()
  dates = [datetime.datetime(2026, month, 15, 12, tzinfo=datetime.timezone.utc).astimezone(zone)
           for month in (1, 7)]
@@ -1873,7 +1887,7 @@ def serving(stage):
     if 0<=length<=16384:body=self.rfile.read(length)
     else:self.close_connection=True
    with lock:
-    with log.open('a') as f:f.write(json.dumps(dict(method=method,path=self.path,port=self.server.server_port,origin=self.headers.get('Origin'),cookie=self.headers.get('Cookie'),authorization=self.headers.get('Authorization'),acr_method=self.headers.get('Access-Control-Request-Method'),acr_headers=self.headers.get('Access-Control-Request-Headers'),test_header=self.headers.get('X-Nexa-Test'),content_type=self.headers.get('Content-Type'),body=body.decode('utf-8','replace'),time=time.time()))+'\n')
+    with log.open('a') as f:f.write(json.dumps(dict(method=method,path=self.path,port=self.server.server_port,origin=self.headers.get('Origin'),user_agent=self.headers.get('User-Agent'),cookie=self.headers.get('Cookie'),authorization=self.headers.get('Authorization'),acr_method=self.headers.get('Access-Control-Request-Method'),acr_headers=self.headers.get('Access-Control-Request-Headers'),test_header=self.headers.get('X-Nexa-Test'),content_type=self.headers.get('Content-Type'),body=body.decode('utf-8','replace'),time=time.time()))+'\n')
    return body
   def do_GET(self):
    self.read_only_request('GET')
