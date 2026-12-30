@@ -877,6 +877,7 @@ def main():
     if(discarded>discarded_high_water){discarded_high_water=discarded;printf("BLOCK|EVENT-DOCUMENTS|active=%zu|discarded=%zu\\n",documents.size(),discarded);}'''
  event_loop_text=event_loop_text.replace(weak_document_loop,bounded_document_loop)
  layout_pass='''for(auto const& document:documents)if(!relevant_settings_object(*document).discarded()){NativeCSS::flush(*document);if(document->navigable())NativeLayout::layout(*document);}'''
+ event_loop_text='namespace Web::DOM { class Document; }\nnamespace NativePaint { bool defer_task_layout(Web::DOM::Document&); }\n'+event_loop_text
  media_layout_pass='''for(auto const& document:documents)if(!relevant_settings_object(*document).discarded()){
         auto navigable = document->navigable();
         // A viewport update marks media evaluation pending and schedules this
@@ -888,9 +889,12 @@ def main():
             document->run_the_resize_steps();
             document->evaluate_media_queries_and_report_changes();
         }
-        NativeCSS::flush(*document);
-        if(navigable)NativeLayout::layout(*document);
-        if(navigable){
+        // Layout already calls update_style. Avoid a second full-document
+        // fingerprint and let the host batch automatic work across tasks.
+        if(!navigable)
+            NativeCSS::flush(*document);
+        else if(!NativePaint::defer_task_layout(*document)){
+            NativeLayout::layout(*document);
             // ResizeObserver callbacks run after layout. A callback may change
             // styles and therefore require another style/layout pass. Keep
             // that spec loop bounded so self-resizing pages cannot monopolize
@@ -901,7 +905,6 @@ def main():
                 document->gather_active_observations_at_depth(resize_depth);
                 if(!document->has_active_resize_observations())break;
                 resize_depth=document->broadcast_active_resize_observations();
-                NativeCSS::flush(*document);
                 NativeLayout::layout(*document);
             }
             bool resize_observer_delivery_was_bounded=resize_pass==8&&document->has_active_resize_observations();

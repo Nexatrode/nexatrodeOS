@@ -73,7 +73,10 @@ class Profile(unittest.TestCase):
   self.assertIn('HTML::main_thread_event_loop().vm()',body)
   self.assertNotIn('main_thread_vm()',body)
  def test_safe_transitive_shorthands(self):
-  supported=profile.active_properties();self.assertEqual(len(supported),34)
+  supported=profile.active_properties()
+  # The bounded effect player extends the inherited inline policy.
+  inherited=set(re.findall(r'NATIVE_INLINE_PROPERTY\((\w+),',(Path(__file__).parent/'inline_properties.inc').read_text()))
+  self.assertEqual(set(supported),inherited|{'Opacity','Transform','MixBlendMode','Filter','BackdropFilter'})
   self.assertTrue({'TextShadow','OverflowX','OverflowY','BorderTopLeftRadius','BorderBottomRightRadius'}<=set(supported))
   short=profile.safe_shorthands(supported)
   self.assertTrue({'Margin','Padding','BorderTop','BorderWidth','BorderColor','BorderStyle','BorderRadius'}<=set(short))

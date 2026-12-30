@@ -434,17 +434,27 @@ void Document::run_native_layout() {
     if(NativePage::failure)return;
     if(layout_is_up_to_date())return;
     auto styled = MonotonicTime::now();
-    // Keep the committed paintables on a no-op update. A real rebuild drops
-    // the old links before constructing the replacement tree.
-    for_each_in_inclusive_subtree([](auto& node){
-        node.clear_paintable();
-        return Web::TraversalDecision::Continue;
-    });
-    // Full-tree construction is deliberately conservative for the first
-    // headless layout host. Geometry is produced by the upstream algorithms.
-    set_needs_full_layout_tree_update(true);
-    Layout::TreeBuilder builder;m_layout_root=as<Layout::Viewport>(*builder.build(*this));
-    set_needs_full_layout_tree_update(false);
+    // Keep the root for geometry-only updates and let TreeBuilder replace
+    // marked subtrees for local styles. Structural changes and initial
+    // layout still take the full path.
+    bool rebuild = !m_layout_root || needs_layout_tree_update() || needs_full_layout_tree_update();
+    bool partial = !rebuild && child_needs_layout_tree_update();
+    if (m_layout_root)
+        m_layout_root->invalidate_text_blocks_cache();
+    set_needs_to_record_display_list();
+    if (rebuild) {
+        for_each_in_inclusive_subtree([](auto& node){
+            node.clear_paintable();
+            return Web::TraversalDecision::Continue;
+        });
+        set_needs_full_layout_tree_update(true);
+    }
+    if (rebuild || partial) {
+        Layout::TreeBuilder builder;
+        m_layout_root=as<Layout::Viewport>(*builder.build(*this));
+        set_needs_full_layout_tree_update(false);
+    }
+    printf("LAYOUT|TREE|%s\n", rebuild ? "rebuilt" : partial ? "partial" : "reused");
     u32 count=0;
     m_layout_root->for_each_in_inclusive_subtree([&](auto& node){
         if(++count>PageLimits::layout_nodes){NativePage::fail("Layout exceeds the native page limit");return Web::TraversalDecision::Break;}

@@ -185,6 +185,17 @@ static bool mobile_input_pending(void) {
  return __atomic_load_n(queue+2,__ATOMIC_ACQUIRE)!=mobile_input_tail;
 }
 #endif
+// Inspect only. Dispatching from inside LibWeb can re-enter layout or
+// navigate away from the document while its frame is being built.
+bool native_browser_input_pending(void) {
+#if defined(LADYBIRD_MOBILE_WINDOW)
+ return mobile_active && mobile_browser_input > 1 && mobile_input_pending();
+#elif defined(LADYBIRD_DESKTOP_WINDOW)
+ return desktop_input_pending();
+#else
+ return false;
+#endif
+}
 static stbtt_fontinfo fonts[8];
 static int font_ready[8];
 static int left,top,right,bottom;
@@ -421,6 +432,9 @@ int native_display_list_add_conic_gradient(float x,float y,float width,float hei
  uint32_t start=native_display_list_gradient_stop_count;
  for(uint32_t i=0;i<count;++i)native_display_list_gradient_stops[native_display_list_gradient_stop_count++]=(struct native_display_list_gradient_stop){colors[i],positions[i]};
  native_display_list_ops[native_display_list_size++]=(struct native_display_list_op){.kind=NATIVE_DISPLAY_LIST_CONIC_GRADIENT,.x=x,.y=y,.w=width,.h=height,.clip_x=center_x,.clip_y=center_y,.angle=start_angle,.id=start,.weight=count};return 1;
+}
+bool native_display_list_exhausted(void) {
+ return native_display_list_rejected && native_display_list_size == NATIVE_DISPLAY_LIST_CAPACITY;
 }
 uint32_t native_display_list_count(void){return native_display_list_size;}
 uint32_t native_display_list_rendered_image_count(void){return native_display_list_rendered_images;}

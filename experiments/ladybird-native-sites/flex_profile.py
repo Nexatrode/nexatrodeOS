@@ -71,7 +71,8 @@ def overlays(element: str, formatting: str, css: str) -> tuple[str, str, str]:
     assert css.count(marker) == 1
     css = css.replace(marker, marker + " && !display.is_flex_inside()", 1)
 
-    marker = "        element.set_computed_properties({},style);"
+    # Check resource limits before propagating partial layout invalidation.
+    marker = "        if (local_layout) {"
     assert css.count(marker) == 1
     css = css.replace(
         marker,

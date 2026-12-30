@@ -54,7 +54,8 @@ def generate() -> None:
     if table_display_admission not in css:
         assert css.count(unsupported) == 1
         css = css.replace(unsupported, unsupported + table_display_admission, 1)
-    marker = "        element.set_computed_properties({},style);"
+    # Check resource limits before propagating partial layout invalidation.
+    marker = "        if (local_layout) {"
     table_depth_check = '''        if(display.is_table_inside()){
             unsigned depth=1;
             for(auto ancestor=element.parent_element();ancestor;ancestor=ancestor->parent_element()){

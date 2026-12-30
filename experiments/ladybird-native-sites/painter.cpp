@@ -106,9 +106,11 @@ void paint_alpha_mask(float,float,float,float,uint32_t,uint32_t const*,unsigned,
 unsigned paint_present();
 int paint_reject_invalid();
 void native_browser_pump(void);
+bool native_browser_input_pending(void);
+bool native_display_list_exhausted(void);
 }
 namespace NativePaint {
-struct Command {unsigned kind;float x,y,w,h;uint32_t color,id;unsigned weight{400};bool viewport_fixed{};uint8_t const* font_data{};uint32_t font_data_size{};RefPtr<Web::CSS::ImageStyleValue const> mask;Optional<Gfx::FloatRect> clip;};
+struct Command {unsigned kind;float x,y,w,h;uint32_t color,id;unsigned weight{400};bool viewport_fixed{};uint8_t const* font_data{};uint32_t font_data_size{};RefPtr<Web::CSS::ImageStyleValue const> mask;Optional<Gfx::FloatRect> clip;RefPtr<Gfx::GlyphRun const> run;float first_glyph_y{};};
 static unsigned raster_font_style(Gfx::Font const& font)
 {
  return NativeDocument::raster_font_id(font.typeface());
@@ -437,6 +439,7 @@ static Optional<MonotonicTime> dirty_layout_since;
 static Optional<MonotonicTime> last_layout_frame;
 static Optional<MonotonicTime> last_input;
 static GC::Weak<Web::DOM::Document> scheduled_document;
+static GC::Weak<Web::DOM::Document> deferred_layout_document;
 static char address_text[2048]="resource://ladybird-demo/first-page";
 static unsigned address_debug_keys;
 static const char* status_text="Click a link, scroll, or type a local address";
@@ -500,8 +503,13 @@ static bool set_page_clip(Gfx::FloatRect const& viewport,Optional<Gfx::FloatRect
 }
 static void paint_fallback(Gfx::FloatRect const& viewport,float scroll)
 {
+ unsigned glyphs=0, runs=0;
  for (auto const& command : commands) {
   auto scroll_offset=command.viewport_fixed?0:scroll;
+  // Cull in page coordinates before touching the rasterizer or resolving
+  // image frames. Fixed content stays relative to the viewport.
+  if(!PageLimits::intersects_vertical_viewport(command.y+command.first_glyph_y,command.h,scroll,viewport.height(),command.viewport_fixed))
+   continue;
   if(!set_page_clip(viewport,command.clip,scroll_offset))
    continue;
   auto x=viewport.x()+command.x;
@@ -515,23 +523,34 @@ static void paint_fallback(Gfx::FloatRect const& viewport,float scroll)
     paint_alpha_mask(x,y,command.w,command.h,command.color,bitmap.begin(),bitmap.width(),bitmap.height());
    }
   } else if (command.kind==1) {
-   paint_glyph(x,y,command.w,command.id,command.color,command.weight,command.font_data,command.font_data_size);
+   ++runs;
+   for(auto const& glyph:command.run->glyphs()){
+    if(!PageLimits::intersects_vertical_viewport(command.y+glyph.position.y(),command.w,scroll,viewport.height(),command.viewport_fixed))
+     continue;
+    if(++glyphs>=32768){NativePage::fail("Page painting exceeds the native limit");return;}
+    paint_glyph(x+glyph.position.x(),y+glyph.position.y(),command.w,glyph.glyph_id,command.color,command.weight,command.font_data,command.font_data_size);
+   }
   } else if (command.kind==2) {
    NativeResources::paint_image(command.id,x,y,command.w,command.h);
   } else {
    paint_rect(x,y,command.w,command.h,command.color);
   }
  }
+ if(scroll>0)
+  printf("PAINT|REPLAY|capture=%u|scroll=%.0f|runs=%u|glyphs=%u\n",capture_count,scroll,runs,glyphs);
 }
 template<class Callback> static void boxes_in_paint_order(Web::Layout::Viewport const& viewport,Callback callback){
  Vector<Web::Layout::Node const*> pending;pending.append(&viewport);
  while(!pending.is_empty()){
   auto const* node=pending.take_last();
   if(auto const* box=as_if<Web::Layout::Box>(node);box && callback(*box)==Web::TraversalDecision::Break)return;
+  if(auto const* box=as_if<Web::Layout::Box>(node);!box || !box->display().is_flex_inside()){
+   for(auto const* child=node->last_child();child;child=child->previous_sibling())pending.append(child);
+   continue;
+  }
   Vector<Web::Layout::Node const*> children;
   for(auto const* child=node->first_child();child;child=child->next_sibling())children.append(child);
-  if(auto const* box=as_if<Web::Layout::Box>(node);box && box->display().is_flex_inside())
-   NativeFlex::stable_order(children,[](auto const* child){auto const* box=as_if<Web::Layout::Box>(child);return box?box->computed_values().order():0;});
+  NativeFlex::stable_order(children,[](auto const* child){auto const* box=as_if<Web::Layout::Box>(child);return box?box->computed_values().order():0;});
   for(size_t i=children.size();i>0;--i)pending.append(children[i-1]);
  }
 }
@@ -648,6 +667,7 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
   if(auto* element=as_if<Web::DOM::Element>(box.dom_node())){
    auto image=NativeResources::image_index(*element);
    if(image>=0){
+    if(commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}
     Command command{2,bx,by,bw,bh,0,unsigned(image),400,capturing_viewport_fixed};
     command.clip=capture_clip;
     commands.append(move(command));
@@ -675,13 +695,23 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
      break;
     }
    }
+   // Keep a reference to the shaped run in paint order. The run owns its
+   // font and glyphs, so scrolling never dereferences a layout fragment.
+   if(run->glyphs().is_empty())continue;
+   if(commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}
+   auto top=baseline+font.pixel_metrics().ascent;
+   auto size=font.pixel_size();
+   auto first=run->glyphs().first().position.y(),last=first;
    for(auto const& glyph:run->glyphs()){
-    auto glyph_top=baseline+glyph.position.y()+font.pixel_metrics().ascent;
-    if(!PageLimits::intersects_vertical_viewport(glyph_top,font.pixel_size(),scroll_y,visible_text_height,capturing_viewport_fixed))continue;
-    if(++glyphs>=32768 || commands.size()>=32768){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}
-    size_t font_data_size=0;auto* font_data=NativeDocument::font_data_for_typeface(font.typeface(),font_data_size);
-    commands.append({true,x+off.x().to_float()+glyph.position.x(),glyph_top,font.pixel_size(),0,c,glyph.glyph_id,raster_font_style(font),capturing_viewport_fixed,font_data,static_cast<uint32_t>(font_data_size),{},capture_clip});
+    auto dy=glyph.position.y();
+    first=min(first,dy);
+    last=max(last,dy);
+    if(PageLimits::intersects_vertical_viewport(top+dy,size,scroll_y,visible_text_height,capturing_viewport_fixed)
+       && ++glyphs>=32768){NativePage::fail("Page painting exceeds the native limit");return Web::TraversalDecision::Break;}
    }
+   size_t font_data_size=0;
+   auto* font_data=NativeDocument::font_data_for_typeface(font.typeface(),font_data_size);
+   commands.append({1,x+off.x().to_float(),top,size,last-first+size,c,0,raster_font_style(font),capturing_viewport_fixed,font_data,static_cast<uint32_t>(font_data_size),{},capture_clip,move(run),first});
   }
   return Web::TraversalDecision::Continue;
  });
@@ -722,7 +752,12 @@ void capture(Web::Layout::LayoutState const& state,Web::Layout::Viewport const& 
  ++capture_count;printf("PAINT|CAPTURE|%u|boxes=%u|glyphs=%u|commands=%zu\n",capture_count,boxes,glyphs,commands.size());
  if(NativeResources::style_ready()||https_document){
   for(auto const& c:controls)printf("FORMS|BOX|id=%s|x=%.2f|y=%.2f|w=%.2f|h=%.2f\n",c.id.to_byte_string().characters(),c.x,c.y,c.w,c.h);
-  for(auto const& hit:hits)printf("BROWSER|LINK-BOX|x=%.2f|y=%.2f|w=%.2f|h=%.2f\n",hit.x,hit.y,hit.w,hit.h);
+  // Limit serial diagnostics, independently of the link hit-test budget.
+  unsigned logged_links=0;
+  for(auto const& hit:hits){
+   if(logged_links++==16)break;
+   printf("BROWSER|LINK-BOX|x=%.2f|y=%.2f|w=%.2f|h=%.2f\n",hit.x,hit.y,hit.w,hit.h);
+  }
  }
  capturing_viewport_fixed=false;
  capture_clip.clear();
@@ -866,6 +901,48 @@ static bool layout_frame_due(MonotonicTime now)
     return (now - *dirty_layout_since) >= AK::Duration::from_milliseconds(200)
         && (!last_layout_frame.has_value() || (now - *last_layout_frame) >= AK::Duration::from_milliseconds(500))
         && (!last_input.has_value() || (now - *last_input) >= AK::Duration::from_milliseconds(160));
+}
+
+// A notification drains the shared input queue before starting the next
+// turn. Yield only between complete operations, never inside a synchronous
+// geometry read or between paint_begin and publication of the shared frame.
+// Give the third consecutive frame a progress guarantee under input flood.
+static unsigned yielded_frames;
+static bool yield_frame_to_input()
+{
+    if (yielded_frames < 2 && native_browser_input_pending()) {
+        ++yielded_frames;
+        return true;
+    }
+    return false;
+}
+
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+static void refresh_scroll_snapshot(Web::DOM::Document& document, bool viewport_only)
+{
+    // A viewport translation cannot shrink the full-page command stream.
+    // Replay the bounded page capture in this case. Nested scrolling, new
+    // layouts, resource repaints and other rejection reasons still retry.
+    if (viewport_only && native_display_list_exhausted())
+        return;
+    NativeLayout::record_page_display_list(document);
+}
+#endif
+
+// Only the automatic post-task pass can wait. A synchronous DOM geometry
+// read still enters Document::run_native_layout directly. Retain a weak retry
+// so a final deferred task can deliver ResizeObserver even after load settles.
+bool defer_task_layout(Web::DOM::Document& document)
+{
+    if (&document != active_document.ptr())
+        return false;
+    if (https_document && resources_loading && !commands.is_empty()
+        && ((yielded_frames < 2 && native_browser_input_pending()) || !layout_frame_due(MonotonicTime::now()))) {
+        deferred_layout_document = &document;
+        return true;
+    }
+    deferred_layout_document = nullptr;
+    return false;
 }
 
 #ifdef LADYBIRD_MOBILE_WINDOW
@@ -1608,11 +1685,11 @@ void input(unsigned kind,int a,int b,int flags){
   {auto client_y=y-mobile_toolbar_height,page_y=client_y+scroll_y;auto hit=click_hit_at(x,page_y);if(hit.element){mouse_down_element=hit.element;mouse_down_href=move(hit.href);dispatch_mouse(*hit.element,"mousedown"_fly_string,x,client_y,x,page_y,pointer_buttons);}}
   request_redraw();return;
  }
- if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first) --select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;request_redraw();return;}auto client_x=b/3.f,client_y=flags/3.f-mobile_toolbar_height;if(client_y<0||client_y>=mobile_height-mobile_toolbar_height)return;pointer_x=b/3.f;pointer_y=flags/3.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();return;}
+ if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first) --select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;request_redraw();return;}auto client_x=b/3.f,client_y=flags/3.f-mobile_toolbar_height;if(client_y<0||client_y>=mobile_height-mobile_toolbar_height)return;pointer_x=b/3.f;pointer_y=flags/3.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);input_scroll_redraw_pending=true;request_redraw();return;}
 #else
  if(kind==1){auto old_x=pointer_x,old_y=pointer_y;pointer_x=a/2;pointer_y=b/2;printf("BROWSER|POINTER-ACK|x=%d|y=%d\n",pointer_x,pointer_y);if(open_select){request_redraw();return;}if(pointer_buttons)position_text_selection_from_pointer(true);if(pointer_x>=52&&pointer_x<748&&pointer_y>=92&&pointer_y<438){auto cx=pointer_x-52,cy=pointer_y-92;dispatch_pointer_at(cx,cy,cy+scroll_y,cx-(old_x-52),cy-(old_y-92),pointer_buttons);if(pointer_buttons&&range_drag_target)update_range_from_pointer();}request_redraw();return;}
  if(kind==5){dispatch_pointer_cancel(pointer_x-52,pointer_y-92,pointer_y-92+scroll_y);mouse_down_target=nullptr;mouse_down_element=nullptr;mouse_down_href={};mouse_control_click_dispatched=false;select_popup_press_consumed=false;open_select=nullptr;pointer_buttons=0;address_focused=select_all=false;if(!page_id)focus_control(nullptr);return;}
- if(kind==4){auto source_x=b,source_y=flags;if(source_x<52||source_x>=748||source_y<92||source_y>=438)return;auto client_x=source_x/2.f-52,client_y=source_y/2.f-92;pointer_x=source_x/2.f;pointer_y=source_y/2.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();return;}
+ if(kind==4){auto source_x=b,source_y=flags;if(source_x<52||source_x>=748||source_y<92||source_y>=438)return;auto client_x=source_x/2.f-52,client_y=source_y/2.f-92;pointer_x=source_x/2.f;pointer_y=source_y/2.f;auto delta_y=-a*45.f;if(!dispatch_wheel(client_x,client_y,client_y+scroll_y,delta_y)){printf("BROWSER|WHEEL|canceled=1\n");return;}cancel_scroll_restore();if(!scroll_overflow_ancestor(pointer_target_at(client_x,client_y+scroll_y),delta_y)){scroll_y=max(0.f,min(maximum_scroll,scroll_y+delta_y));synchronize_upstream_viewport_scroll(scroll_y);}update_pointer_boundary(client_x,client_y,client_y+scroll_y);printf("BROWSER|WHEEL|canceled=0|delta_y=%.0f\n",delta_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);input_scroll_redraw_pending=true;request_redraw();return;}
  if(kind==2){float x=pointer_x,y=pointer_y;
   if(select_popup_press_consumed&&!a){select_popup_press_consumed=false;return;}
   if(open_select&&a){float cx=x-52,cy=y-92;auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size()-min(select_popup_first,options.size()));if(cx>=select_popup_x&&cx<select_popup_x+select_popup_width&&cy>=select_popup_y&&cy<select_popup_y+rows*25.f){auto row=static_cast<size_t>((cy-select_popup_y)/25.f);choose_select_popup_option(select_popup_first+row);return;}open_select=nullptr;refresh_forms();}
@@ -1623,7 +1700,7 @@ void input(unsigned kind,int a,int b,int flags){
   if(x>=52&&x<748&&y>=92&&y<438){auto cx=x-52,cy=y-92,page_y=cy+scroll_y;auto hit=click_hit_at(cx,page_y);if(!https_document)printf("BROWSER|LOCAL-POINTER|phase=down|x=%.1f|y=%.1f|page_y=%.1f|scroll=%.1f|target=%u|link=%u\n",cx,cy,page_y,scroll_y,hit.element!=nullptr,!hit.href.is_empty());if(hit.element){mouse_down_element=hit.element;mouse_down_href=move(hit.href);dispatch_mouse(*hit.element,"mousedown"_fly_string,cx,cy,cx,page_y,pointer_buttons);}}
   request_redraw();return;
  }
- if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first)--select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;request_redraw();return;}cancel_scroll_restore();scroll_y=max(0.f,min(maximum_scroll,scroll_y-a*45.f));synchronize_upstream_viewport_scroll(scroll_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);request_redraw();return;}
+ if(kind==4){if(open_select){auto options=open_select->list_of_options();auto rows=min(select_popup_rows,options.size());if(a>0&&select_popup_first)--select_popup_first;else if(a<0&&select_popup_first+rows<options.size())++select_popup_first;request_redraw();return;}cancel_scroll_restore();scroll_y=max(0.f,min(maximum_scroll,scroll_y-a*45.f));synchronize_upstream_viewport_scroll(scroll_y);printf("BROWSER|SCROLL|y=%.0f\n",scroll_y);input_scroll_redraw_pending=true;request_redraw();return;}
 #endif
  if(kind!=3)return;
  if(address_focused&&b)printf("BROWSER|ADDRESS-KEY|code=%d|shift=%u|control=%u\n",a,flags&1?1:0,flags&2?1:0);
@@ -1887,7 +1964,7 @@ static bool yield_to_address_input()
 static void pump_page();
 extern "C" void native_browser_pump(){
  Web::HTML::MessagePort::poll_native_worker_ports();
- if (NativePaint::active_document && !yield_to_address_input())
+ if (NativePaint::active_document && !native_browser_input_pending() && !yield_to_address_input())
     pump_page();
 }
 
@@ -1916,7 +1993,7 @@ static void pump_page(){
  // and resource-completion tasks queued by upstream algorithms actually run.
  for(unsigned turn=0;turn<8&&web_loop.task_queue().has_runnable_tasks();++turn) {
     web_loop.process();
-    if (NativePaint::resources_loading && NativePaint::capture_count != initial_capture)
+    if (native_browser_input_pending() || (NativePaint::resources_loading && NativePaint::capture_count != initial_capture))
         break;
  }
  web_loop.perform_a_microtask_checkpoint();
@@ -1955,10 +2032,13 @@ static void pump_page(){
    }
   }
   Web::HTML::TemporaryExecutionContext context(document->realm(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+#ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
+  bool viewport_only = viewport_scrolled && document->pending_scroll_events().size() == 1;
+#endif
   document->run_the_scroll_steps();
 #ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
   if (document.ptr() == NativePaint::active_document.ptr() && document->layout_is_up_to_date())
-   NativeLayout::record_page_display_list(*document);
+   NativePaint::refresh_scroll_snapshot(*document, viewport_only);
 #endif
   scrolled = true;
  }
@@ -1988,22 +2068,25 @@ extern "C" void native_browser_frame(){
  native_browser_flush_mobile_toolbar();
 #endif
  // Present the scroll against the current page before running loading tasks.
- if(input_scroll_redraw_pending && resources_loading){
+ if(input_scroll_redraw_pending && (resources_loading || !active_document->layout_is_up_to_date())){
 #ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE
     if(active_document->layout_is_up_to_date() && active_document->url().scheme()!="about"sv)
-        NativeLayout::record_page_display_list(*active_document);
+        refresh_scroll_snapshot(*active_document, active_document->pending_scroll_events().is_empty()
+            || (active_document->pending_scroll_events().size() == 1 && active_document->pending_scroll_events().contains_slow(
+                Web::DOM::Document::PendingScrollEvent { *active_document, Web::HTML::EventNames::scroll })));
 #endif
     render(100,scroll_y);
  }
  if (address_redraw_pending && address_focused && resources_loading)
     render(100,scroll_y);
  Web::HTML::MessagePort::poll_native_worker_ports();
- if (!active_document || yield_to_address_input())
+ if (!active_document || yield_to_address_input() || yield_frame_to_input())
     return;
  auto previous_capture = capture_count;
  auto due = layout_frame_due(MonotonicTime::now());
  bool page_requested_frame = due && NativeWindow::consume_frame_request();
- if (due && (NativeWindow::has_pending_animation_frame_callbacks() || page_requested_frame
+ if (due && (deferred_layout_document.ptr()==active_document.ptr()
+     || NativeWindow::has_pending_animation_frame_callbacks() || page_requested_frame
 #ifdef LADYBIRD_MOBILE_WINDOW
      || mobile_rendering_update_pending || scroll_restore.active()
 #endif
@@ -2017,6 +2100,9 @@ extern "C" void native_browser_frame(){
  }
 
  pump_page();
+ // Leave the dirty document and redraw request intact until input is drained.
+ if (!NativePage::failure && yield_frame_to_input())
+    return;
 
  bool resources_pending = navigation_job || NativeHTTPS::pending() || NativeLinks::pending()
     || NativeScripts::pending() || NativeImages::pending() || NativeResources::pending()
@@ -2035,6 +2121,9 @@ extern "C" void native_browser_frame(){
     last_layout_frame = MonotonicTime::now();
     dirty_layout_since.clear();
  }
+ if (yield_frame_to_input())
+    return;
+ yielded_frames = 0;
  if (css_image_repaint_document.ptr()==active_document.ptr() && active_document->layout_is_up_to_date()) {
     css_image_repaint_document=nullptr;
 #ifdef LADYBIRD_SITE_UPSTREAM_DISPLAYLIST_CANDIDATE

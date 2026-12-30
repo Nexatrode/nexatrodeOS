@@ -332,7 +332,13 @@ void flush(Web::DOM::Document& document) {
         && !document.entire_subtree_needs_style_update();
     document.style_computer().reset_has_result_cache();
     document.style_computer().reset_ancestor_filter();
-    if(document.navigable())document.set_needs_full_layout_tree_update(true);
+    // A local state change on an existing leaf can use TreeBuilder's
+    // replacement path. Never downgrade a pending structural invalidation.
+    bool local_layout = incremental && document.navigable() && document.unsafe_layout_node()
+        && !document.needs_full_layout_tree_update() && !document.needs_layout_tree_update()
+        && !document.child_needs_layout_tree_update();
+    if (document.navigable() && !local_layout)
+        document.set_needs_full_layout_tree_update(true);
     unsigned count=0;
     unsigned reused=0;
     document.for_each_shadow_including_inclusive_descendant([&](DOM::Node& node){
@@ -365,6 +371,19 @@ void flush(Web::DOM::Document& document) {
         if(NativePage::failure)return TraversalDecision::Break;
         auto display=style->display();
         if(!display.is_none() && !display.is_contents() && !display.is_flow_inside() && !display.is_flow_root_inside()){printf("SITE|UNSUPPORTED-DISPLAY|%s\n",display.to_string().to_byte_string().characters());NativePage::fail("This CSS display mode is not supported yet");return TraversalDecision::Break;}
+        if (local_layout) {
+            auto previous = element.computed_properties();
+            // Preserve insertion order and anonymous wrappers. Propagation
+            // through an anonymous parent is handled by DOM::Node.
+            if (element.is_html_element() && !element.has_children() && element.unsafe_layout_node()
+                && !element.rendered_in_top_layer() && previous && previous->display() == display
+                && !display.is_none() && !display.is_contents() && !display.is_internal()) {
+                element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
+            } else {
+                local_layout = false;
+                document.set_needs_full_layout_tree_update(true);
+            }
+        }
         element.set_computed_properties({},style);
         element.set_needs_style_update(false);
         element.set_child_needs_style_update(false);

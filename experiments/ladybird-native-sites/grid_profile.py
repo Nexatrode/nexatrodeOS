@@ -98,8 +98,9 @@ def overlays(element: str, formatting: str, css: str) -> tuple[str, str, str]:
             }
         }
 '''
-    marker = "        element.set_computed_properties({},style);"
-    assert css.count(marker) == 1, "Grid overlay source drift: style assignment marker missing"
+    # Check resource limits before propagating partial layout invalidation.
+    marker = "        if (local_layout) {"
+    assert css.count(marker) == 1, "Grid overlay source drift: layout invalidation marker missing"
     css = '#include "grid_limits.h"\n' + css.replace(marker, admission + marker, 1)
     return element, formatting, css
 
