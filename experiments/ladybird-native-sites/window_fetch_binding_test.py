@@ -136,7 +136,6 @@ class WindowFetchBindingTest(unittest.TestCase):
             "FetchTrustedHTML.o",
             "FetchTrustedScriptURL.o",
             "FetchInjectionSink.o",
-            "FetchTrustedTypePolicy.o",
             "FetchTrustedTypePolicyFactory.o",
             "binding_PerformanceEntry.o",
             "binding_Performance.o",
@@ -146,6 +145,9 @@ class WindowFetchBindingTest(unittest.TestCase):
         )
         missing = [provider for provider in providers if not any(path.endswith(provider) for path in linked)]
         self.assertEqual(missing, [])
+        # The combined profile replaces the Fetch adapter with the full policy.
+        policies = {Path(path).name for path in linked} & {"FetchTrustedTypePolicy.o", "TrustedTypePolicy.o"}
+        self.assertEqual(len(policies), 1, policies)
 
     def test_runtime_fixture_checks_response_body_and_origin_denial(self):
         content = routes()
@@ -374,7 +376,7 @@ class WindowFetchBindingTest(unittest.TestCase):
     def test_fetch_candidate_traces_native_resource_loader_policy_and_completion(self):
         build = (ROOT / "experiments/ladybird-native-sites/build.py").read_text()
         loader = (ROOT / "experiments/ladybird-native-sites/resource_loader_profile.py").read_text()
-        self.assertIn("name in ('painter','ResourceLoader') and FETCH_API_ENABLED", build)
+        self.assertIn("name in ('HTTPS','painter','ResourceLoader') and FETCH_API_ENABLED", build)
         self.assertIn('NFETCH|LOADER|url=', loader)
         self.assertIn('NFETCH|LOADER-DENIED|cross-origin-policy', loader)
         self.assertIn('bool cross_origin=request.url()->scheme()=="https"sv && request.source_url().has_value()', loader)
@@ -384,8 +386,10 @@ class WindowFetchBindingTest(unittest.TestCase):
         self.assertIn('NFETCH|LOADER-CALLBACKS-RETURNED', loader)
         build_script = (ROOT / "experiments/ladybird-native-sites/build.py").read_text()
         self.assertIn("__nativeFetchCheck('same-origin-response',false,error.message)", build_script)
-        self.assertIn('NFETCH|PENDING|when-loaded|resolved=', build_script)
-        self.assertIn('NFETCH|PENDING|deferred-callback-entered', build_script)
+        self.assertIn('pending_response_source.write_text(instrument_pending_response(', build_script)
+        instrumentation = (ROOT / "experiments/ladybird-native-sites/pending_response_instrumentation.py").read_text()
+        self.assertIn('NFETCH|PENDING|when-loaded|resolved=', instrumentation)
+        self.assertIn('NFETCH|PENDING|deferred-callback-entered', instrumentation)
 
     @unittest.skipUnless(os.getenv("LADYBIRD_NATIVE_FETCH_CANDIDATE"), "candidate-only test")
     def test_native_fetch_request_is_kept_alive_until_completion_or_abort(self):

@@ -1863,9 +1863,36 @@ bool has_pointer_capture(Web::DOM::Element const& element,long pointer_id){
 }
 extern "C" void native_browser_form_navigate(char const* address){NativePaint::navigate_form(address);}
 extern "C" void native_browser_form_post(char const* address,unsigned char const* body,size_t body_length){NativePaint::navigate_form_post(address,body,body_length);}
+// A Web task may synchronously style, lay out and capture the whole page.
+// Let the input dispatcher run between captures. During an address edit give
+// the toolbar a short quiet interval, bounded even if keys keep arriving.
+static bool yield_to_address_input()
+{
+#if defined(LADYBIRD_DESKTOP_WINDOW) || defined(LADYBIRD_MOBILE_WINDOW)
+ using namespace NativePaint;
+ static Optional<MonotonicTime> deferred_since;
+ auto now = MonotonicTime::now();
+ if (resources_loading && address_focused && last_input.has_value()
+     && (now - *last_input) < AK::Duration::from_milliseconds(500)) {
+    if (!deferred_since.has_value())
+        deferred_since = now;
+    if ((now - *deferred_since) < AK::Duration::from_seconds(2))
+        return true;
+ }
+ deferred_since.clear();
+#endif
+ return false;
+}
+
+static void pump_page();
 extern "C" void native_browser_pump(){
  Web::HTML::MessagePort::poll_native_worker_ports();
- if(!NativePaint::active_document)return;
+ if (NativePaint::active_document && !yield_to_address_input())
+    pump_page();
+}
+
+static void pump_page(){
+ auto initial_capture = NativePaint::capture_count;
  static unsigned pump_sequence;
  auto trace_pump=(++pump_sequence%128)==1;
  if(trace_pump)printf("BROWSER|PUMP-BEGIN|sequence=%u|pending=%u|layout=%u|loading=%u|job=%u|https=%u|links=%u|scripts=%u|images=%u|resources=%u|parser=%u|upstream-nav=%u\n",pump_sequence,NativeHTTPS::pending()?1u:0u,NativePaint::active_document->layout_is_up_to_date()?1u:0u,NativePaint::resources_loading?1u:0u,NativePaint::navigation_job,NativePaint::https_document?1u:0u,NativeLinks::pending()?1u:0u,NativeScripts::pending()?1u:0u,NativeImages::pending()?1u:0u,NativeResources::pending()?1u:0u,NativeHTML::pending(*NativePaint::active_document)?1u:0u,NativePaint::upstream_navigation_pending?1u:0u);
@@ -1887,7 +1914,11 @@ extern "C" void native_browser_pump(){
  // The native host drives LibWeb rather than running Ladybird's usual platform
  // event-loop integration. Drain a small bounded batch so DOM events, timers,
  // and resource-completion tasks queued by upstream algorithms actually run.
- for(unsigned turn=0;turn<8&&web_loop.task_queue().has_runnable_tasks();++turn)web_loop.process();
+ for(unsigned turn=0;turn<8&&web_loop.task_queue().has_runnable_tasks();++turn) {
+    web_loop.process();
+    if (NativePaint::resources_loading && NativePaint::capture_count != initial_capture)
+        break;
+ }
  web_loop.perform_a_microtask_checkpoint();
  // The upstream render step normally clears FontFaceSet's environment-pending
  // flag. This headless native host does not drive that rendering callback, so
@@ -1901,7 +1932,8 @@ extern "C" void native_browser_pump(){
  }
  // Script tasks and Promise callbacks can enqueue Fetch requests. Dispatch
  // those requests in this pump turn instead of waiting for unrelated input.
- NativeHTTPS::poll();
+ if (!NativePaint::resources_loading || NativePaint::capture_count == initial_capture)
+    NativeHTTPS::poll();
  // Fetch and Promise completions can append session-history traversal steps
  // after the earlier Core drains. Process those deferred commits before
  // checking whether the upstream document became active.
@@ -1963,6 +1995,11 @@ extern "C" void native_browser_frame(){
 #endif
     render(100,scroll_y);
  }
+ if (address_redraw_pending && address_focused && resources_loading)
+    render(100,scroll_y);
+ Web::HTML::MessagePort::poll_native_worker_ports();
+ if (!active_document || yield_to_address_input())
+    return;
  auto previous_capture = capture_count;
  auto due = layout_frame_due(MonotonicTime::now());
  bool page_requested_frame = due && NativeWindow::consume_frame_request();
@@ -1979,14 +2016,14 @@ extern "C" void native_browser_frame(){
 #endif
  }
 
- native_browser_pump();
+ pump_page();
 
  bool resources_pending = navigation_job || NativeHTTPS::pending() || NativeLinks::pending()
     || NativeScripts::pending() || NativeImages::pending() || NativeResources::pending()
     || NativeHTML::pending(*active_document);
  // End-of-load settles queued layout immediately. Otherwise defer the
  // host's automatic pass until the next allowed rendering opportunity.
- if (!navigation_job && !active_document->layout_is_up_to_date()
+ if (!navigation_job && (!resources_pending || capture_count == previous_capture) && !active_document->layout_is_up_to_date()
      && (!resources_pending || layout_frame_due(MonotonicTime::now()))) {
     active_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
  }

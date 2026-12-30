@@ -228,7 +228,12 @@ class NativeGridProfileTests(unittest.TestCase):
         self.assertIn("generate_grid()", prepare)
         self.assertIn("GRID_PROPERTIES", inline)
         self.assertIn("GridFormattingContext.cpp", build)
-        self.assertIn("profile/NativeGridCSS.cpp", build)
+        # The table overlay extends the generated grid CSS before compilation.
+        table = (HERE / "table_profile.py").read_text()
+        self.assertLess(prepare.index("generate_grid()"), prepare.index("generate_tables()"))
+        self.assertIn('(profile / "NativeGridCSS.cpp").read_text()', table)
+        self.assertIn('(profile / "NativeTableCSS.cpp").write_text(css)', table)
+        self.assertIn("profile/NativeTableCSS.cpp", build)
         self.assertIn("profile/NativeGridAlgorithm.cpp", build)
 
 

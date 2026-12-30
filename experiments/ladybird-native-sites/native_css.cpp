@@ -7,6 +7,7 @@
 #include "linked_resource_limits.h"
 #include "page_limits.h"
 #include <AK/QuickSort.h>
+#include <AK/TemporaryChange.h>
 #include <LibGC/Root.h>
 #include <LibWeb/CSS/CSSRuleList.h>
 #include <LibWeb/CSS/CSSMediaRule.h>
@@ -33,6 +34,8 @@ static constexpr size_t max_media_depth=8;
 struct AttributeFingerprint {
     u64 value;
     bool within_limits;
+    bool has_shadow_tree;
+    bool missing_style;
 };
 static AttributeFingerprint attribute_fingerprint(Web::DOM::Document& document)
 {
@@ -50,10 +53,14 @@ static AttributeFingerprint attribute_fingerprint(Web::DOM::Document& document)
     };
     size_t elements = 0;
     bool within_limits = true;
+    bool has_shadow_tree = false;
+    bool missing_style = false;
     document.for_each_shadow_including_inclusive_descendant([&](Web::DOM::Node& node) {
         if (!node.is_element())
             return Web::TraversalDecision::Continue;
         auto& element = static_cast<Web::DOM::Element&>(node);
+        has_shadow_tree |= element.shadow_root() != nullptr;
+        missing_style |= !element.computed_properties();
         if (++elements > PageLimits::nodes) {
             within_limits = false;
             return Web::TraversalDecision::Break;
@@ -75,7 +82,7 @@ static AttributeFingerprint attribute_fingerprint(Web::DOM::Document& document)
         }
         return Web::TraversalDecision::Continue;
     });
-    return { hash, within_limits };
+    return { hash, within_limits, has_shadow_tree, missing_style };
 }
 // These singleton roots belong to exactly one top-level Document. A new
 // navigation may not install an author stylesheet (for example, a plain HTML
@@ -133,11 +140,23 @@ void install_ua(Web::DOM::Document& document,StringView css) {
     ua_sheet=Web::parse_css_stylesheet(Web::CSS::Parser::ParsingParams(document),css,{});
     VERIFY(ua_sheet->rules().length()<=32);document.set_needs_style_update(true);
 }
-Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::CSS::CascadeOrigin origin) {
+// The document and its active sheets keep rules alive for one synchronous
+// flush. Never reuse an index across script, media changes or navigation.
+struct FlushIndex {
+    Web::DOM::Document& document;
+    Web::CSS::RuleCache rules;
+    size_t selectors { 0 };
+    bool usable { true };
+    bool local_dependencies { true };
+};
+static FlushIndex* current_index;
+
+template<typename Visitor>
+static void visit_rules(Web::DOM::Document& document, Web::CSS::CascadeOrigin origin,
+    Web::DOM::ShadowRoot* shadow_root, Visitor visit)
+{
     using namespace Web;
-    Vector<CSS::MatchingRule> matches;
     size_t sheet_index=0;
-    auto& document=element.element().document();
     auto rule_limit = document.url().scheme() == "https"sv
         ? NativeCSSLimits::html_document_rule_visits
         : NativeCSSLimits::author_rule_visits;
@@ -156,15 +175,7 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
             }
             if(!is<CSS::CSSStyleRule>(*raw))continue;
             auto& rule=as<CSS::CSSStyleRule>(*raw);
-            CSS::Selector const* best=nullptr;
-            for(auto const& selector:rule.selectors()) {
-                SelectorEngine::MatchContext context;
-                context.style_sheet_for_rule=&selected;
-                if(SelectorEngine::matches(*selector,element,nullptr,context) && (!best || selector->specificity()>best->specificity()))best=selector.ptr();
-            }
-            if(best) {
-                matches.append(CSS::MatchingRule{.rule=&rule,.sheet=&selected,.selector=*best,.style_sheet_index=sheet_index,.rule_index=current_rule_index,.specificity=best->specificity(),.cascade_origin=origin});
-            }
+            visit(selected, rule, sheet_index, current_rule_index);
         }
     };
     size_t visited=0;
@@ -178,13 +189,93 @@ Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element,Web::C
             collect_matching_rules(collect_matching_rules,selected.rules(),selected,rule_index,visited,rule_limit,0);
         ++sheet_index;
     };
-    auto* shadow_root = as_if<DOM::ShadowRoot>(element.element().root());
     if (origin != CSS::CascadeOrigin::Author || !shadow_root || shadow_root->uses_document_style_sheets())
         for_each_sheet(document, origin, collect_sheet);
     if (origin == CSS::CascadeOrigin::Author && shadow_root) {
         shadow_root->for_each_active_css_style_sheet([&](auto& selected) {
             if (selected.media()->evaluate(document))
                 collect_sheet(selected);
+        });
+    }
+}
+
+static void build_index(FlushIndex& index)
+{
+    using namespace Web;
+    // Class matching in quirks mode is case-insensitive. The upstream class
+    // buckets use exact keys, so keep the direct matcher for these pages.
+    if (index.document.in_quirks_mode()) {
+        index.usable = false;
+        return;
+    }
+    visit_rules(index.document, CSS::CascadeOrigin::Author, nullptr,
+        [&](CSS::CSSStyleSheet& selected, CSS::CSSStyleRule& rule, size_t sheet_index, size_t rule_index) {
+            for (auto const& selector : rule.selectors()) {
+                // A single comma-separated rule can contain many selectors.
+                // Bound additional storage independently of the rule budget.
+                if (!index.usable || index.selectors >= 8192) {
+                    index.usable = false;
+                    return;
+                }
+                ++index.selectors;
+                for (auto const& compound : selector->compound_selectors()) {
+                    if (compound.combinator != CSS::Selector::Combinator::None)
+                        index.local_dependencies = false;
+                    for (auto const& simple : compound.simple_selectors) {
+                        if (simple.type == CSS::Selector::SimpleSelector::Type::PseudoClass
+                            || simple.type == CSS::Selector::SimpleSelector::Type::PseudoElement)
+                            index.local_dependencies = false;
+                    }
+                }
+                index.rules.add_rule({ .rule = &rule, .sheet = &selected, .selector = *selector,
+                    .style_sheet_index = sheet_index, .rule_index = rule_index,
+                    .specificity = selector->specificity(), .cascade_origin = CSS::CascadeOrigin::Author }, {}, false);
+            }
+        });
+}
+
+Vector<Web::CSS::MatchingRule> matching(Web::DOM::AbstractElement element, Web::CSS::CascadeOrigin origin)
+{
+    using namespace Web;
+    Vector<CSS::MatchingRule> matches;
+    auto& document = element.element().document();
+    auto* shadow_root = as_if<DOM::ShadowRoot>(element.element().root());
+    if (origin == CSS::CascadeOrigin::Author && current_index && current_index->usable
+        && &current_index->document == &document && !shadow_root) {
+        // A selector list may hit several buckets. Apply its declaration once
+        // at the highest matching specificity, then restore cascade order.
+        HashMap<u64, CSS::MatchingRule const*> winners;
+        current_index->rules.for_each_matching_rules(element, [&](auto const& candidates) {
+            for (auto const& candidate : candidates) {
+                // The same sheet may occur at multiple positions.
+                u64 position = (static_cast<u64>(candidate.style_sheet_index) << 32) | candidate.rule_index;
+                SelectorEngine::MatchContext context;
+                context.style_sheet_for_rule = candidate.sheet;
+                if (!SelectorEngine::matches(candidate.selector, element, nullptr, context))
+                    continue;
+                auto& best = winners.ensure(position);
+                if (!best || best->specificity < candidate.specificity)
+                    best = &candidate;
+            }
+            return IterationDecision::Continue;
+        });
+        for (auto const& winner : winners)
+            matches.append(*winner.value);
+    } else {
+        visit_rules(document, origin, shadow_root, [&](CSS::CSSStyleSheet& selected,
+            CSS::CSSStyleRule& rule, size_t sheet_index, size_t rule_index) {
+            CSS::Selector const* best = nullptr;
+            for (auto const& selector : rule.selectors()) {
+                SelectorEngine::MatchContext context;
+                context.style_sheet_for_rule = &selected;
+                if (SelectorEngine::matches(*selector, element, nullptr, context)
+                    && (!best || selector->specificity() > best->specificity()))
+                    best = selector.ptr();
+            }
+            if (best)
+                matches.append(CSS::MatchingRule { .rule = &rule, .sheet = &selected, .selector = *best,
+                    .style_sheet_index = sheet_index, .rule_index = rule_index,
+                    .specificity = best->specificity(), .cascade_origin = origin });
         });
     }
     Vector<size_t> order;for(size_t i=0;i<matches.size();++i)order.append(i);
@@ -226,21 +317,40 @@ void flush(Web::DOM::Document& document) {
         if(!missing_computed_properties)return;
     }
     if(NativePage::failure)return;
-    // All nodes are recomputed parent-first. This deliberately conservative
-    // policy handles inherited, descendant and sibling dependencies without
-    // pretending the production incremental invalidator is enabled yet.
-    // This is the sites profile's flush path (separate from the layout
-    // experiment adapter), so it must invalidate the selector caches before
-    // evaluating rules after DOM class/attribute mutations.
+    FlushIndex index { document };
+    build_index(index);
+    if (NativePage::failure)
+        return;
+    TemporaryChange active_index { current_index, &index };
+    // Node::set_needs_style_update propagates child dirtiness up to the
+    // document. Limit purely local state changes to the dirty subtrees.
+    // Structural, sheet, attribute and relational changes keep the full pass.
+    bool incremental = index.usable && index.local_dependencies
+        && !current_attribute_fingerprint.has_shadow_tree && !current_attribute_fingerprint.missing_style
+        && !dom_tree_changed && !attributes_changed && document.child_needs_style_update()
+        && !document.needs_full_style_update() && !document.needs_style_update()
+        && !document.entire_subtree_needs_style_update();
     document.style_computer().reset_has_result_cache();
     document.style_computer().reset_ancestor_filter();
     if(document.navigable())document.set_needs_full_layout_tree_update(true);
     unsigned count=0;
+    unsigned reused=0;
     document.for_each_shadow_including_inclusive_descendant([&](DOM::Node& node){
         if (!node.is_element())
             return TraversalDecision::Continue;
         auto& element = static_cast<DOM::Element&>(node);
         if(++count>PageLimits::nodes){NativePage::fail("Too many styled elements");return TraversalDecision::Break;}
+        if (incremental) {
+            auto parent = element.parent_element();
+            if (parent && parent->entire_subtree_needs_style_update())
+                element.set_entire_subtree_needs_style_update(true);
+            if (!element.needs_style_update() && !element.entire_subtree_needs_style_update()) {
+                ++reused;
+                return TraversalDecision::Continue;
+            }
+            // Inherited properties can change anywhere below this element.
+            element.set_entire_subtree_needs_style_update(true);
+        }
         if(auto inline_css=element.attribute("style"_fly_string);inline_css.has_value()){
             auto view=inline_css->bytes_as_string_view();
             auto oversized_grid_repeat=NativeGrid::contains_oversized_repeat(view.characters_without_null_termination(),view.length());
@@ -268,6 +378,7 @@ void flush(Web::DOM::Document& document) {
     document.set_needs_full_style_update(false);
     last_style_dom_tree_version=document.dom_tree_version();
     last_style_attribute_fingerprint=current_attribute_fingerprint.value;
+    printf("NATIVE-CSS|INDEX|selectors=%zu|active=%u|reused=%u\n", index.selectors, index.usable ? 1u : 0u, reused);
     printf("NATIVE-CSS|FLUSH-RETURN|count=%u|failed=%u\n",count,NativePage::failure?1u:0u);
 }
 }

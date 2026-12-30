@@ -2237,18 +2237,42 @@ __httpsCheck('grid-subgrid-track-geometry',ok,String([a.x,a.width,b.x,b.width]))
  content['/table-layout.html']=('text/html',b'''<!doctype html><html><body><table id="table-root" style="width:300px"><caption>Quarterly totals</caption><thead><tr><th id="table-span" colspan="2">Quarter</th></tr></thead><tbody><tr><td id="table-rowspan" rowspan="2">North</td><td id="table-top">12</td></tr><tr><td id="table-lower">14</td></tr></tbody></table></body></html>''')
  content['/stylesheet-table-layout.html']=('text/html',b'''<!doctype html><html><head><link rel="stylesheet" href="/table-layout.css"></head><body><table id="table-root"><caption>Quarterly totals</caption><thead><tr><th id="table-span" colspan="2">Quarter</th></tr></thead><tbody><tr><td id="table-rowspan" rowspan="2">North</td><td id="table-top">12</td></tr><tr><td id="table-lower">14</td></tr></tbody></table></body></html>''')
  content['/table-layout.css']=('text/css',b'''#table-root{width:300px;border-collapse:collapse}#table-root caption{height:20px}#table-root th,#table-root td{height:24px;padding:2px}''')
+ content['/queue-check.html']=('text/html',b'''<!doctype html><title>Checkbox invalidation</title>
+<style>p { color: #115533 } input { width: 30px }</style>
+<main>'''+b'<p>Stable paragraph</p>'*35+b'''</main><input type="checkbox" id="box"><script>
+addEventListener('load', () => {
+ const box=document.getElementById("box"),para=document.querySelector("p");
+ const old=para.getBoundingClientRect().width;
+ box.checked=true;
+ __httpsCheck("local-state",box.checked && getComputedStyle(box).width==="30px");
+ __httpsCheck("local-siblings",getComputedStyle(para).color==="rgb(17, 85, 51)" && para.getBoundingClientRect().width===old);
+});
+</script>''')
  content['/selector-lists.html']=('text/html',b'''<!doctype html><title>Selector lists</title>
 <style>
 :is(#absent, .match) { width: 130px }
 :where(.match) { height: 40px }
 .match:hover { width: 190px }
+.sample, #ranked { color: #aa3377 }
+.sample[data-mode] { color: #004488 }
+[data-mode] { width: 82px }
+.sample { width: 93px }
+@media (min-width: 300px) { .changed > span { color: #115533 } }
 </style>
 <div class="match" id="target">Selector lists</div>
+<div class="sample" id="ranked" data-mode="test"><span id="label">Inherited</span></div>
 <script>addEventListener('load', () => {
  const element = document.getElementById('target');
  const rect = element.getBoundingClientRect();
  __httpsCheck('selector-lists', rect.width === 130 && rect.height === 40 &&
      element.matches(':is(.absent, .match)') && element.matches(':where(.match)'));
+ const ranked = document.getElementById('ranked');
+ const label = document.getElementById('label');
+ __httpsCheck('selector-cascade', getComputedStyle(label).color === 'rgb(170, 51, 119)' &&
+     getComputedStyle(ranked).width === '93px');
+ ranked.setAttribute('class', 'changed');
+ __httpsCheck('selector-update', getComputedStyle(label).color === 'rgb(17, 85, 51)' &&
+     getComputedStyle(ranked).width === '82px');
 });</script>''')
  content['/rule-limit.html']=('text/html',b'<html><head><style>'+b'p{color:red}'*1537+b'</style></head><body><p>rules</p></body></html>')
  large_rule_css=[f'#unused-rule-{i}{{color:#123456}}'.encode() for i in range(300)]
